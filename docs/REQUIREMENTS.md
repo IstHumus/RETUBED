@@ -1,10 +1,10 @@
-# RETUBED: what you need and how to set it up
+# What you need and how to set up RETUBED
 
 RETUBED turns **your own copy** of the Meta Quest game *Hot Dogs, Horseshoes & Hand Grenades 2* into a game you
-can play on a Windows PC with a PC VR headset. It is an unofficial fan project. It contains none of the game's files:
-everything game-related is made on your PC from the files it copies off your own headset.
+can play on a Windows PC with a PC VR headset. It is an unofficial fan project. It contains none of the game's files.
+Everything game-related is made on your PC from the files it copies off your own headset.
 
-Only one game version is supported: **build v200596**. The setup checks this and stops if your copy is a different
+Only one game version is supported which is currently **build v200596**. The setup checks this and stops if your copy is a different
 version.
 
 ## 1. What you need
@@ -15,21 +15,17 @@ version.
 | Cable | a USB cable from the headset to the PC | only for the one-time copy |
 | Windows | 10 or 11, 64-bit | |
 | Graphics | a card that runs PC VR (Vulkan) | |
-| Memory | 16 GB | the build keeps to about 6 GB there; with more memory it uses more of it to finish sooner |
+| Memory | 16 GB | the build keeps to about 6 GB there. It will use more memory to build faster if you have it. |
 | Free disk | about 15 GB | your copy of the game 2.9 GB, the built game about 9 GB, work files |
-| Time | 10 to 30 minutes, once | 8 minutes on the development PC (16 processor threads, 96 GB); a PC with fewer threads or less memory takes longer |
+| Time | 10 to 30 minutes | a PC with more threads and more memory will go significantly faster |
 | PC VR app | Quest Link / Air Link, Virtual Desktop, or SteamVR | |
-
-Nothing else needs installing. The download brings its own tools, and no Unity installation is needed.
 
 ## 2. Get your Quest ready (once)
 
 1. **Developer mode.** In the Meta Horizon app on your phone: Devices, your headset, Headset settings,
-   Developer mode: on. The first time, Meta asks you to create a free developer account.
+   Developer mode, on. The first time, Meta asks you to create a free developer account.
 2. **Connect.** Plug the headset into the PC with the USB cable and put it on.
-3. **Allow.** When the headset asks "Allow USB debugging?", check "Always allow from this computer" and choose
-   **Allow**. This lets the PC read files from the headset. RETUBED only reads from it; the one exception is sending
-   your saves back to the headset, which happens only when you choose it (section 4).
+3. **Allow.** When the headset asks "Allow USB debugging?" select **Always allow from this computer**. This lets the PC read files from the headset.
 
 ## 3. Set up
 
@@ -39,16 +35,16 @@ Nothing else needs installing. The download brings its own tools, and no Unity i
    - it copies the game from your headset into `recompdata\game_files`, after checking that it is the supported
      build;
    - it brings your save slots over (uncheck "Bring my saves over from the Quest" if you do not want that);
-   - it builds the PC version (10 to 30 minutes) and shows how far it is. You can leave it running. If it is
-     interrupted, start `RETUBED.exe` again and press **Continue**: it carries on where it stopped.
+   - it builds the PC version and shows how far it is. You can leave it running. If it is
+     interrupted, start `RETUBED.exe` again and press **Continue**.
 
    Two other sources: **From Venture** if you have the game in the Venture emulator on this PC (RETUBED finds its
    files there), and **From this PC...** if you have the two game files in a folder (choose that folder).
-3. When it says **Ready to play**, start your PC VR app and press **Play**. From then on that is all there is to
+3. When it says **Ready to play**, start your PC VR app of choice and press **Play**. From then on that is all there is to
    it: double-click `RETUBED.exe`, press Play.
 
 To copy the game files again later, open **Options** in the window and choose **Set up the game again**.
-**Details** shows what RETUBED is doing, line by line. To start the game at once, without the window (a shortcut,
+**Details** shows what RETUBED is doing. To bypass the launcher and start the game immediately (a shortcut,
 or from inside the headset): `RETUBED.exe --play`.
 
 ## 4. Your saves
@@ -61,7 +57,7 @@ playtime) and when each was saved. Close the game on the PC first.
 - **Copy a save to the other device:** drag it onto a slot there (or click the save, then the slot). It asks before
   it overwrites a save.
 - **Swap two saves on the same device:** drag one onto the other. Onto an empty slot, the save moves there.
-- Whatever is replaced or moved is backed up on the PC first, and **Undo last on PC** / **Undo last on Quest** put
+- Whatever is replaced or moved is backed up on the PC first, and **Undo last on PC** / **Undo last on Quest** puts
   it back.
 - **Saves from Venture.** If you played the game in the Venture emulator on this PC, the setup brings those saves
   over too, into the slots that are still empty (nothing is replaced). Later, the **From Venture** button on the
@@ -95,12 +91,11 @@ and you play as before.
 
 A RETUBED release converts one version of the game, so there are two kinds of update:
 
-- The new RETUBED is for the **same version of the game**: it builds from the game files you already copied. No
+1. The new RETUBED is for the **same version of the game**: it builds from the game files you already copied. No
   headset is needed.
-- It is for a **newer version of the game**: the Update button says so beforehand. After the update the window asks
+2. It is for a **newer version of the game**: the Update button says so beforehand. After the update the window asks
   for your Quest, with the game updated on it, to copy the new game files first.
-- Either way you can press **Play as it is** and keep playing the game you have; the window offers the build again
-  next time.
+- Either way, you can press **Play as it is** and keep playing the game you have.
 
 **The game updated on your Quest, and there is no RETUBED for it yet.** Nothing to do: the game already built on
 this PC keeps working. If you press **From my Quest** in that state, RETUBED says that the game on the headset
