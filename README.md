@@ -6,7 +6,7 @@ frame rate.
 
 <!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
 <p align="center">
-  <img src="docs/media/retubed-combat.gif" alt="Fighting Sosigs in a Facility run" width="720">
+  <img src="docs/media/retubed-facility.webp" alt="Gameplay from a Facility run" width="720">
 </p>
 <!-- /gameplay -->
 
@@ -64,8 +64,8 @@ More detail: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
 <!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
 <p align="center">
-  <img src="docs/media/retubed-range.gif" alt="Shooting at the range: an AK, an M4 with a holo sight, a pistol, and a pile of shotgun shells" width="49%">
-  <img src="docs/media/retubed-facility.gif" alt="A Facility run: pulling the start lever, picking up weapons, and sneaking up on Sosigs" width="49%">
+  <img src="docs/media/retubed-range.webp" alt="Shooting at the range: an AK, an M4 with a holo sight, a pistol, and a pile of shotgun shells" width="49%">
+  <img src="docs/media/retubed-dynamic.webp" alt="A shooting course: paper targets around corners, finished with the END button" width="49%">
 </p>
 <!-- /gameplay -->
 
@@ -92,6 +92,12 @@ More detail: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
   **Update** button appears beside Play when a newer version is found. Updates are usually under 1 MB, and only the parts of the game that changed are built again. Your game files, saves, and settings are unaffected.
 
 The Index, PSVR2, and eye-tracking features were written without testing on actual hardware. If you have any of these, I would really appreciate a report.
+
+<!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
+<p align="center">
+  <img src="docs/media/retubed-targets.webp" alt="Shooting paper targets at the indoor range" width="480">
+</p>
+<!-- /gameplay -->
 
 ## Known issues
 
@@ -152,3 +158,9 @@ Third-party code and its licenses are listed in [NOTICE.md](NOTICE.md).
 RETUBED is an unofficial, independent fan project, not affiliated with or endorsed by RUST LTD, Meta, or Unity.
 No game files, keys, prebuilt game executables, or saves are distributed. RETUBED's own code is under the
 [MIT license](LICENSE).
+
+<!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
+<p align="center">
+  <img src="docs/media/retubed-more.webp" alt="A shotgun with far too many laser sights" width="480">
+</p>
+<!-- /gameplay -->

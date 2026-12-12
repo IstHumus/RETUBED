@@ -35,7 +35,7 @@ DEFAULT_PATCHED_SRC = [os.path.join(ROOT, 'port', 'src')]
 DEFAULT_EXCEPTIONS = os.path.join(ROOT, 'recomp', 'export', 'scan_exceptions.tsv')
 RULES = ['recovered-source', 'binary', 'vendor-file', 'secret', 'personal', 'abs-path', 'log', 'oversized']
 
-BINARY_OK = {'.gif', '.ico'}   # documentation images (the gameplay clips of the front page), the launcher's icon
+BINARY_OK = {'.webp', '.ico'}   # documentation images (the gameplay clips of the front page), the launcher's icon
 VENDOR_EXT = {'.dll', '.so', '.exe', '.pdb', '.bank', '.unity3d', '.hdog', '.apk', '.obb', '.assets', '.ress',
               '.resource', '.bundle', '.dylib', '.a', '.lib', '.jar', '.aar'}
 VENDOR_NAME = re.compile(r'fmod|atmoky|haptics_sdk|unityplayer|resonanceaudio|libil2cpp|global-metadata', re.I)

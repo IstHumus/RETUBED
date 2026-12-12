@@ -55,7 +55,7 @@ recomp/docs/NOTICE.md => NOTICE.md
 recomp/docs/README.md => README.md
 recomp/docs/*.md => docs/
 recomp/docs/torrents/*.torrent => torrents/   # the release zip by BitTorrent (recomp/release/make_torrent.py); linked from README.md
-recomp/docs/media/*.gif => docs/media/        # short gameplay clips shown on the front page (README.md)
+recomp/docs/media/*.webp => docs/media/        # short gameplay clips shown on the front page (README.md)
 
 # third-party license texts (also kept next to the patches that carry the code)
 also port/patches/135_odin_serializer_LICENSE.txt => LICENSES/OdinSerializer-Apache-2.0.txt
