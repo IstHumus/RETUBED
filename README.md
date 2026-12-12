@@ -59,7 +59,7 @@ More detail: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 - **The full game, offline**: the opening, the Hub, the ranges, challenges, and Facility runs, with your Quest saves
   brought over if you'd like.
 - **Native rendering** through Vulkan and OpenXR: no emulation layer, no code translation while you play.
-- **The Quest picture, at PC quality**: the game's own render pipeline and tone mapping, with full-resolution textures.
+- **PC quality with Quest parity**: the game's own render pipeline and tone mapping, with full-resolution textures.
 - **Recomp settings**, three new tabs in the VendOS ConfiguR menu:
   - *Recomp*: window mode, resolution, refresh rate, VSync, and which eye the desktop mirror shows.
   - *Recomp Spectator*: a desktop spectator camera with smoothing, field of view,
