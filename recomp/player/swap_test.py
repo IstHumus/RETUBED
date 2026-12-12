@@ -53,7 +53,7 @@ Done offline by wp-player on 2026-12-08 against stand-ins: steps 0 and 3 (lists 
 
  4. self-test (desktop probes; the test copy uses its own save folder, nothing under AppData is deleted)
     python recomp/player/selftest.py G
-    expect: boot PASS, bootflow 0 failed, fade 9/0, strings 0 failed, withdraw 0 failed, lodrender p/p; "ALL PASS".
+    expect: boot PASS, bootflow 0 failed, fade 9/0, strings 0 failed, withdraw 0 failed, lodrender p/p, comparers 0 failed; "ALL PASS".
     Then by hand with the headset: G/RETUBED.cmd
 """
 

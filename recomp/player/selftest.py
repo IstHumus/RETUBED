@@ -1,6 +1,6 @@
 """RETUBED self-test: the desktop probes against an assembled game folder, one command, one summary.
 
-    python selftest.py <assembled folder> [--only boot,bootflow,fade,strings,withdraw,lodrender] [--report <dir>]
+    python selftest.py <assembled folder> [--only boot,bootflow,fade,strings,withdraw,lodrender,comparers] [--report <dir>]
                        [--list] [--launcher-data <dir>]
 
 Runs the player (no headset: the OpenXR runtime is hidden from it, as the kit's run_boot.py does) once per probe, with
@@ -11,6 +11,7 @@ the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Ga
   strings    Hub, indoor range, StartScreen: localized texts                          "strings: N passed, 0 failed"
   withdraw   a Facility run's Vendo resource withdraw buttons                          "withdraw: N passed, 0 failed"
   lodrender  a Facility run: LOD / mip rendering of props at distances                "lodrender: RESULT p/t PASS"
+  comparers  the projectile hit comparer agrees with itself, sorts without throwing    "comparers: 3 passed, 0 failed"
 Each probe passes when its summary line says 0 failed (lodrender: p == t), the player exits without "Crash!!!", and
 (boot) a scene became active. Exceptions in the log are counted and shown.
 
@@ -35,6 +36,7 @@ PROBES = {   # name: (scene ref or None, extra flags, seconds, timeout, summary 
     'strings': (HUB, ['-porttest-strings'], 600, 900, r'\[PortTest\] strings: (\d+) passed, (\d+) failed'),
     'withdraw': (HUB, ['-porttest-facility', '-porttest-withdraw'], 300, 480, r'\[PortTest\] withdraw: (\d+) passed, (\d+) failed'),
     'lodrender': (HUB, ['-porttest-facility', '-porttest-lodrender'], 300, 480, r'\[PortTest\] lodrender: RESULT (\d+)/(\d+)'),
+    'comparers': (None, ['-porttest-comparers'], 40, 240, r'\[PortTest\] comparers: (\d+) passed, (\d+) failed'),
 }
 EXC = re.compile(r'^[A-Za-z.]+Exception\b|^[A-Za-z.]+Exception:')
 

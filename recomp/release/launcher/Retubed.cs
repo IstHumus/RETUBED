@@ -168,7 +168,7 @@ internal sealed class Launcher : Form
         ForeColor = Ink;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
-        ShowIcon = false;
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { ShowIcon = false; }   // the exe's own icon
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.None;
         using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f;

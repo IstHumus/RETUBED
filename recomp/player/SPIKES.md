@@ -242,7 +242,7 @@ Content run 3 with today's kit (#480 mip chains, loclanguages in the resources s
 byte-identical to port/unity_test_kit_out_full (loclanguages.json included) except the two gzip MTIME bytes groups.
 
 ### R2.5 Self-test (for the lead)
-`python recomp/player/selftest.py <assembled folder>`: boot, bootflow, fade, strings, withdraw, lodrender, one summary.
+`python recomp/player/selftest.py <assembled folder>`: boot, bootflow, fade, strings, withdraw, lodrender, comparers, one summary.
 It runs a hard-linked test copy (`<folder>_selftest`) whose product name is patched to the same length
 (RETUBED -> RETZTST), so its saves and recomp_settings.json live in their own LocalLow folder - the player's
 saves are never touched and nothing under AppData is deleted. Copy step tested here (patch read back by UnityPy); the

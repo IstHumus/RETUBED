@@ -87,6 +87,7 @@ recomp/export/*.tsv
 recomp/release/*.py
 recomp/release/*.json
 recomp/release/launcher/*.cs
+recomp/release/launcher/*.ico                 # the icon of RETUBED.exe (see NOTICE.md)
 recomp/release/licenses/*.txt
 
 # ---------------------------------------------------------------------------------------------------------------------

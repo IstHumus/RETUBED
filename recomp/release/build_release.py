@@ -527,7 +527,8 @@ def compile_launcher(stage, tools, top):
             raise SystemExit(f'.NET Framework 4 reference assemblies not found in {fw}')
         out = os.path.join(top, name)
         cmd = [os.path.join(stage, 'dotnet', 'dotnet.exe'), csc, '-noconfig', '-nologo', '-nostdlib+', '-target:winexe',
-               '-deterministic', '-optimize+', '-platform:anycpu', '-langversion:7.3', f'-out:{out}'] + \
+               '-deterministic', '-optimize+', '-platform:anycpu', '-langversion:7.3', f'-out:{out}',
+               '-win32icon:' + os.path.join(HERE, 'launcher', 'retubed.ico')] + \
               [f'-r:{r}' for r in refs] + [os.path.join(HERE, 'launcher', s) for s in sources]
         r = subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace', env=env)
         if r.returncode:

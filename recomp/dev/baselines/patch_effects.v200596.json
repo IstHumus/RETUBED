@@ -6194,6 +6194,19 @@
    "said": [
     "560: GridLevelGenerator.CreateLightProbes probe cage bounds re-lifted (4 ILSpy notes dropped)"
    ]
+  },
+  "561_distance_compare_rounded.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong.Ballistics/Footlong/Ballistics/RaycastHitComparer.cs": 1,
+    "Footlong/Footlong/PCG/LootPoint.cs": 1,
+    "Footlong/Footlong/SecuritySystem.cs": 1
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "561: distance comparers compare rounded floats: RaycastHitComparer.cs, SecuritySystem.cs, LootPoint.cs"
+   ]
   }
  }
 }

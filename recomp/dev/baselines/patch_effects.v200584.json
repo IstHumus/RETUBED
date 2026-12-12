@@ -6129,6 +6129,19 @@
    "said": [
     "557: float constants kept as integer values: GrabPoint flip, RoomProfile entrance yaw, WearableMenuSlot turn, Throwable multi-grab sort, AABB3 edge, MeleeBlade gizmo"
    ]
+  },
+  "561_distance_compare_rounded.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong.Ballistics/Footlong/Ballistics/RaycastHitComparer.cs": 1,
+    "Footlong/Footlong/PCG/LootPoint.cs": 1,
+    "Footlong/Footlong/SecuritySystem.cs": 1
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "561: distance comparers compare rounded floats: RaycastHitComparer.cs, SecuritySystem.cs, LootPoint.cs"
+   ]
   }
  }
 }

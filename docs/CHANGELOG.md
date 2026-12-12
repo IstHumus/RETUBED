@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.6, 2026-12-12
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- RETUBED.exe has an icon.
+- Fixed bullets getting lost when they hit two or more surfaces at once. This also stops the error messages that flooded the log during big firefights.
+
 ## 0.2.5, 2026-12-12
 
 For game build v200596 ("Update 2 - Patch 2").

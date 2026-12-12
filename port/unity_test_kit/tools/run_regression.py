@@ -30,6 +30,7 @@ PROBES = [
     ('logfix',       HUB,   200, '-porttest-facility -porttest-logfix', r'logfix: \d+ passed'),
     ('withdraw',     HUB,   300, '-porttest-facility -porttest-withdraw', r'withdraw: \d+ passed'),
     ('lodrender',    HUB,   200, '-porttest-facility -porttest-lodrender', r'lodrender: RESULT'),
+    ('comparers',    HUB,   40,  '-porttest-comparers', r'comparers: \d+ passed'),
     ('mbcost',       HUB,   900, '-porttest-recomp-mbcost -porttest-facility', r'mbcost: (CameraAndObjects|done)'),
     ('facility_gen', HUB,   150, '-porttest-facility -porttest-force-level extref://footlong.base/FLevel_Bunker1_UpperReach 733981073', r'facility: run started'),
 ]
