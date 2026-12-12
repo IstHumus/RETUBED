@@ -122,6 +122,15 @@ Every stage checks its inputs by hash and can be re-run; a stage whose inputs di
 **Contributing.**
 See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md). Changes are in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## AI Use
+
+AI was used heavily to speed up development. Some features pertaining to specific hardware remain untested, due to me not having the hardware available to test. Reports would be greatly appreciated.
+
+**Models Used**:
+- Claude Fable 5.2
+- Claude Opus 5.5
+- Qwen3.8-Flash-Next
+
 ## Credits
 
 H3VR2 is made by RUST LTD. Code recovery uses the Rewind IL2CPP decompiler.
