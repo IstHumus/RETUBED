@@ -1,0 +1,56 @@
+{
+ "about": "The one game build the converter supports, and the pinned tools it uses. Any other APK is refused.",
+ "game": {
+  "package": "com.rustltd.h3vr2",
+  "build": "v200596",
+  "apk_sha256": "9AC9EFEF30BC1BE5C9317202B7F6BAE309A10D3BC8E04BA2E75DD3774732E80C",
+  "apk_size": 111035876,
+  "unpack": {
+   "libil2cpp.so": "lib/arm64-v8a/libil2cpp.so",
+   "global-metadata.dat": "assets/bin/Data/Managed/Metadata/global-metadata.dat"
+  }
+ },
+ "rewind": {
+  "version": "0.1.240",
+  "commit": "bf1fba362e460f25f073bc2e0f61ee553490935b",
+  "license": "Apache-2.0 (keep its NOTICE)",
+  "release_asset": "https://github.com/ratman-bit/Rewind-IL2CPP-Decompiler/releases/download/v0.1.240/Rewind-main-Portable.zip",
+  "asset_size": 73569451,
+  "asset_sha256": "230E4CDEFFA6207054E5952E4440B5F3BCB08F76BAD6C921F19DDF2565D44778",
+  "exe": "current/rewind.exe",
+  "exe_sha256": "E91B2C3045142BD9FED568FAACBA0818E6BDB0D694CC372854DC114811E0FA93",
+  "folder_digest": "894FBE03F4EAF0909366AA4F822DF5D1D9280430685BD8F9E6252BD24A66D99E",
+  "folder_digest_about": "recomplib.manifest.tree_digest of current/ (277 files, 167,997,178 bytes) as unpacked from the release zip",
+  "args": ["--csharp", "9"],
+  "groups": [
+   ["Footlong", "FootlongAI", "Footlong.Ballistics", "Footlong.Content.Definitions", "Footlong.Content.System",
+    "Footlong.Damage", "Footlong.Save", "Footlong.Platforms.Meta",
+    "Assembly-CSharp",
+    "DOTween", "DOTween.Modules",
+    "Sirenix.Serialization", "Sirenix.Utilities", "Sirenix.OdinInspector.Attributes", "Sirenix.Serialization.Config",
+    "I2.Runtime",
+    "TechniePhysicsCreator",
+    "Oculus.Haptics",
+    "LoopScrollRect.Runtime",
+    "BrewedInk.MarkdownSupport", "BrewedInk.MarkdownSupport.Highlight", "BrewedInk.MarkdownSupport.Markdig",
+    "atmoky.truespatialfmod.runtime"]
+  ],
+  "stubs": ["BrainCloud", "BrainCloudPlugin", "Oculus.Platform", "Oculus.VR"]
+ },
+ "patch": {
+  "about": "guided_order: the assemblies the compiler-guided patches (028 ... 058) compile and rewrite, i.e. ugate.ORDER as of the last from-scratch replay (commit d719965). See recomplib/ugate_shim.py.",
+  "guided_order": ["I2.Runtime", "DOTween", "DOTween.Modules", "Sirenix.OdinInspector.Attributes", "Sirenix.Utilities",
+                   "Sirenix.Serialization.Config", "Sirenix.Serialization", "Footlong.Content.System", "Footlong.Save",
+                   "Footlong.Damage", "FootlongAI", "Footlong.Ballistics", "Footlong.Content.Definitions", "Footlong",
+                   "Footlong.Platforms.Meta", "Assembly-CSharp"]
+ },
+ "roslyn": {
+  "about": "csc.dll from the Microsoft.Net.Compilers.Toolset NuGet package (MIT). Unity 6000.3.3f1 itself uses Roslyn 4.3.1.",
+  "tested": ["Unity 6000.3.3f1 DotNetSdkRoslyn 4.3.1 (this machine only)", "Microsoft.Net.Compilers.Toolset 5.12.0"],
+  "toolset_5_12_0_nupkg_sha256": "1A498048DDC7BD5FDC2883E7C77F733A3727693E88518851CF8A8EF93CB5FA8D"
+ },
+ "generators": {
+  "entities": "com.unity.entities 1.4.2, folder Unity.Entities/SourceGenerators (package tarball from Unity's public registry)",
+  "unity": "Unity 6000.3.3f1 Editor/Data/Tools/BuildPipeline/Unity.SourceGenerators (editor install only; optional)"
+ }
+}

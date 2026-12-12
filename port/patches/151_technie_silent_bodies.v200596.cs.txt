@@ -1,0 +1,83 @@
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/Utils.cs
+//== METHOD (?m)^\t\tpublic static void Inflate\(Vector3 point, ref Vector3 min, ref Vector3 max\)
+		public static void Inflate(Vector3 point, ref Vector3 min, ref Vector3 max)
+		{
+			// 0x91A46C4: the inlined Vector3.Min / Vector3.Max (Mathf.Min a < b ? a : b, Mathf.Max a > b ? a : b, as bit
+			// selects). Rewind passed the selected float BIT PATTERNS as int arguments to new Vector3 (converted
+			// numerically: 1.0f became 1065353216f).
+			min = Vector3.Min(min, point);
+			max = Vector3.Max(max, point);
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/RotatedCapsuleFitter.cs
+//== METHOD (?m)^\t\tpublic static RotatedCapsule FitCapsule\(ConstructionPlane plane, Vector3\[\] points\)
+		public static RotatedCapsule FitCapsule(ConstructionPlane plane, Vector3[] points)
+		{
+			// 0x918C6B0: per point a = ProjectOntoAxis; (radius, height) = lane-wise Mathf.Max((radius, height),
+			// (Distance(a, p), 2 * Distance(center, a))) - fcmgt + bif at 0x918C828, start 0 (movi d14), stored at +0x18.
+			// Rewind kept both lanes as float bit patterns in ints and assigned the ints to radius / height numerically.
+			float radius = 0f;
+			float height = 0f;
+			for (int i = 0; i < points.Length; i++)
+			{
+				Vector3 vector = ProjectOntoAxis(plane, points[i]);
+				float num = Vector3.Distance(plane.center, vector);
+				float b = num + num;
+				float b2 = Vector3.Distance(vector, points[i]);
+				radius = Mathf.Max(radius, b2);
+				height = Mathf.Max(height, b);
+			}
+			RotatedCapsule result = default;
+			result.radius = radius;
+			result.height = height;
+			result.center = plane.center;
+			result.dir = plane.normal;
+			return result;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/Rigid/Hull.cs
+//== METHOD (?m)^\t\tprivate static float CalcRequiredArea\(
+		private static float CalcRequiredArea(float angleDeg, Vector3 primaryAxis, Vector3 primaryUp, Vector3[] vertices, out Vector3 min, out Vector3 max, out Quaternion outBasis)
+		{
+			// 0x91AA650: the vertices rotated into the basis LookRotation(axis, AngleAxis(angle, axis) * up), inverted;
+			// min / max are the inlined Vector3.Min / Vector3.Max. Rewind stored the selected float BIT PATTERNS into
+			// min.x / min.y / max.x / max.y as ints (numeric conversion).
+			if (vertices.Length != 0)
+			{
+				Quaternion quaternion = Quaternion.AngleAxis(angleDeg, primaryAxis);
+				Vector3 upwards = quaternion * primaryUp;
+				Quaternion quaternion2 = Quaternion.LookRotation(primaryAxis, upwards);
+				Quaternion quaternion3 = Quaternion.Inverse(quaternion2);
+				max = (min = quaternion3 * vertices[0]);
+				for (int i = 0; i < vertices.Length; i++)
+				{
+					Vector3 rhs = quaternion3 * vertices[i];
+					min = Vector3.Min(min, rhs);
+					max = Vector3.Max(max, rhs);
+				}
+				outBasis = quaternion2;
+				return (max.x - min.x) * (max.y - min.y);
+			}
+			min = Vector3.zero;
+			max = Vector3.zero;
+			outBasis = Quaternion.identity;
+			return 0f;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/QHull/Face.cs
+//== METHOD (?m)^\t\tprivate double areaSquared\(HalfEdge hedge0, HalfEdge hedge1\)
+		private double areaSquared(HalfEdge hedge0, HalfEdge hedge1)
+		{
+			// 0x91AC300 (re-read: Rewind rebuilt two of the doubles byte by byte): p0 = hedge0.prev.vertex.pnt,
+			// p1 = hedge0.vertex.pnt, p2 = hedge1.vertex.pnt; |Cross(p1 - p0, p2 - p0)|^2 summed as z^2 + (x^2 + y^2)
+			Point3d pnt = hedge0.vertex.pnt;
+			Point3d pnt2 = hedge0.prev.vertex.pnt;
+			Point3d pnt3 = hedge1.vertex.pnt;
+			double num = pnt.x - pnt2.x;
+			double num2 = pnt.y - pnt2.y;
+			double num3 = pnt.z - pnt2.z;
+			double num4 = pnt3.x - pnt2.x;
+			double num5 = pnt3.y - pnt2.y;
+			double num6 = pnt3.z - pnt2.z;
+			double num7 = num2 * num6 - num3 * num5;
+			double num8 = num3 * num4 - num * num6;
+			double num9 = num * num5 - num2 * num4;
+			return num9 * num9 + (num7 * num7 + num8 * num8);
+		}

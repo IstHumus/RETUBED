@@ -1,0 +1,13 @@
+{
+    "name": "PortTest.Editor",
+    "rootNamespace": "PortTest.Editor",
+    "references": [
+        "PortTest.Runtime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false
+}

@@ -1,0 +1,236 @@
+using System;
+using System.IO;
+using UnityEngine;
+
+namespace PortTest
+{
+    // PORT (wp-recomp, port/REPAIRS.md #400) - NOT recovered code: the PC-only settings behind the VendOS Configure page
+    // "Recomp" (RecompPage). The Quest build has none of this.
+    //
+    // Stored in <RecompPaths.PersistentDataPath>/recomp_settings.json (JsonUtility; Application.persistentDataPath, or
+    // <RECOMPLAUNCHER_DATA>\userdata under RecompLauncher: port/REPAIRS.md #550), not in the game's Settings save:
+    // that one is per save profile and is loaded after the first scene starts (Settings.Start / ActiveProfileChanged),
+    // while the window settings must be applied before the first scene, and they belong to the machine, not to a
+    // profile. The game's save format is untouched.
+    //
+    // Defaults: spectator camera off, smoothness 50 (of 0..100), FOV 75 deg vertical, eye Right, mirror eye not chosen
+    // (the XR mirror stays as the build shows it), window mode Borderless Windowed at the display's native resolution,
+    // refresh rate the highest for the chosen resolution, windowed size 1280 x 720.
+    [Serializable]
+    public sealed class RecompSettings
+    {
+        public const int CurrentVersion = 1;
+        public const float SmoothnessMin = 0f, SmoothnessMax = 100f;
+        public const float FovMin = 50f, FovMax = 120f;
+
+        public enum Eye { Left = 0, Centered = 1, Right = 2 }
+        public enum MirrorEye { Left = 0, Right = 1 }
+        public enum Lens { Rectilinear = 0, Barrel = 1 }
+        public enum WindowMode { FullScreen = 0, BorderlessWindowed = 1, Windowed = 2 }
+
+        public int version = CurrentVersion;
+        public bool spectator = false;
+        public float smoothness = 30f;        // 0 = locked to the eye pose, 100 = heaviest damping
+        public float fov = 75f;               // vertical degrees
+        public int eye = (int)Eye.Right;
+        public int lens = (int)Lens.Barrel;        // the spectator camera's lens (RecompSpectatorLens)
+        public float barrelStrength = 5f;          // 0..100, Barrel only
+        // spectator-only post-processing and shake (RecompSpectatorFx): Off by default
+        public bool bloom, chromaticAberration, filmGrain, depthOfField, cameraShake;
+        public enum MotionBlurMode { Off = 0, Camera = 1, CameraAndObjects = 2 }
+        public int motionBlurMode = (int)MotionBlurMode.Off;
+        // the Motion Blur row is Off / Low / High (user, 2026-12-09): High = Camera + Objects as before, Low = the same
+        // at half the intensity (blur length and trails). motionBlurMode stays what is rendered (a saved Camera choice
+        // keeps rendering as Camera until the row is moved); motionBlurStrength is 0.5 (Low) or 1 (High).
+        public float motionBlurStrength = 1f;
+        public int MotionBlurLevel
+        {
+            get => motionBlurMode == (int)MotionBlurMode.Off ? 0 : motionBlurStrength < 0.75f ? 1 : 2;
+            set
+            {
+                motionBlurMode = value <= 0 ? (int)MotionBlurMode.Off : (int)MotionBlurMode.CameraAndObjects;
+                if (value > 0) motionBlurStrength = value == 1 ? 0.5f : 1f;
+            }
+        }
+        // round 6 stored motion blur as a bool: read for migration (true -> Camera), always written false
+        public bool motionBlur;
+        public bool screenEffects = true;          // the game's screen effects in the spectator picture (On = today)
+        // the most often the spectator picture is rendered, frames per second; 0 = Unlimited (every headset frame)
+        public static readonly int[] FrameCapOptions = { 30, 60, 72, 90, 120, 144, 0 };
+        public int spectatorFrameCap = 120;
+        // VSync (RecompRuntime.ApplyVSync): the window is synchronized to the monitor when no headset paces the frames;
+        // with a headset the spectator picture is rendered at most once per monitor refresh
+        public bool vsync = true;
+        public int mirrorEye = -1;            // -1 = not chosen: leave the XR mirror blit mode as the build has it
+        public int windowMode = (int)WindowMode.BorderlessWindowed;
+        public int width, height;             // Full Screen resolution; 0 = the display's native resolution
+        public int refreshNumerator, refreshDenominator;   // Full Screen refresh rate; 0 = the highest for the resolution
+        public int windowedWidth = 1280, windowedHeight = 720;
+
+        // Recomp Graphics (RecompGraphics): the defaults are "Quest" = the engine value is not touched
+        public float lodBiasScale = 1f;       // QualitySettings.lodBias multiplier
+        public float renderScale = 0f;        // URP renderScale; 0 = Quest
+        public int msaa = 0;                  // URP MSAA samples; 0 = Quest
+        public int anisotropic = 0;           // 0 = Quest (per texture), 1 = forced on
+        public int foveation = 0;             // RecompFoveation: 0 = off (Quest picture), 1 Low, 2 Medium, 3 High
+        public bool foveationEyeTracking = true;   // follow the eyes when the headset tracks them (else fixed)
+        // not on the page (recomp_settings.json only): turn the rate image upside down. For a headset runtime whose eye
+        // pictures turn out to be stored the other way up than the desktop's (the sharp spot then moves down when the eyes
+        // look up); could not be checked without eye-tracking hardware
+        public bool foveationFlipVertical = false;
+
+        // not on the page (recomp_settings.json only): finger tracking works by itself on a controller that senses the
+        // fingers. RecompFingers: 0 = off (the Quest hand), 1 = automatic (every hand the runtime gives joints for), 2 = only
+        // hands holding an Index controller
+        public int fingerTracking = 1;
+
+        // Recomp PSVR2 (experimental; the tab exists only while the PSVR2 Toolkit driver is connected, RecompPsvr2)
+        public bool psvr2Triggers = true;          // adaptive triggers follow the held firearm's trigger
+        public float psvr2TriggerStrength = 75f;   // percent
+        public bool psvr2Rumble = true;            // headset motor: a pulse per shot and when hurt
+        public float psvr2RumbleStrength = 75f;    // percent (the motor has no strength: longer pulses)
+
+        static RecompSettings current;
+
+        // true when the settings came from a file (the window settings are only applied at boot if the user saved some)
+        public static bool LoadedFromFile { get; private set; }
+
+        public static event Action Changed;
+
+        // a probe points this at its own file so the user's settings file is never written by a test
+        public static string FilePathOverride;
+
+        public static string FilePath => FilePathOverride ?? Path.Combine(RecompPaths.PersistentDataPath, "recomp_settings.json");
+
+        public static RecompSettings Current
+        {
+            get
+            {
+                if (current == null)
+                {
+                    current = Load(FilePath, out bool fromFile);
+                    LoadedFromFile = fromFile;
+                }
+                return current;
+            }
+        }
+
+        public RecompSettings Clone() => JsonUtility.FromJson<RecompSettings>(JsonUtility.ToJson(this));
+
+        public void Sanitize()
+        {
+            if (float.IsNaN(smoothness)) smoothness = 30f;
+            if (float.IsNaN(fov)) fov = 75f;
+            smoothness = Mathf.Round(Mathf.Clamp(smoothness, SmoothnessMin, SmoothnessMax));
+            fov = Mathf.Round(Mathf.Clamp(fov, FovMin, FovMax));
+            if (eye < 0 || eye > 2) eye = (int)Eye.Right;
+            if (fingerTracking < 0 || fingerTracking > 2) fingerTracking = 1;
+            if (float.IsNaN(psvr2TriggerStrength)) psvr2TriggerStrength = 75f;
+            if (float.IsNaN(psvr2RumbleStrength)) psvr2RumbleStrength = 75f;
+            psvr2TriggerStrength = Mathf.Round(Mathf.Clamp(psvr2TriggerStrength, 10f, 100f));
+            psvr2RumbleStrength = Mathf.Round(Mathf.Clamp(psvr2RumbleStrength, 10f, 100f));
+            if (motionBlur) { if (motionBlurMode == (int)MotionBlurMode.Off) motionBlurMode = (int)MotionBlurMode.Camera; motionBlur = false; }
+            if (motionBlurMode < 0 || motionBlurMode > 2) motionBlurMode = (int)MotionBlurMode.Off;
+            motionBlurStrength = !float.IsNaN(motionBlurStrength) && motionBlurStrength < 0.75f ? 0.5f : 1f;
+            if (lens != (int)Lens.Rectilinear && lens != (int)Lens.Barrel) lens = (int)Lens.Barrel;
+            if (float.IsNaN(barrelStrength)) barrelStrength = 5f;
+            barrelStrength = Mathf.Round(Mathf.Clamp(barrelStrength, 0f, 100f));
+            if (Array.IndexOf(FrameCapOptions, spectatorFrameCap) < 0) spectatorFrameCap = 120;
+            if (mirrorEye < -1 || mirrorEye > 1) mirrorEye = -1;
+            if (windowMode < 0 || windowMode > 2) windowMode = (int)WindowMode.BorderlessWindowed;
+            if (width < 0 || height < 0 || (width == 0) != (height == 0)) width = height = 0;
+            if (refreshNumerator < 0 || refreshDenominator <= 0) refreshNumerator = refreshDenominator = 0;
+            if (windowedWidth < 320 || windowedHeight < 200) { windowedWidth = 1280; windowedHeight = 720; }
+            if (float.IsNaN(lodBiasScale) || Array.FindIndex(RecompGraphics.LodScales, x => Mathf.Approximately(x, lodBiasScale)) < 0) lodBiasScale = 1f;
+            if (float.IsNaN(renderScale) || renderScale < 0.5f || renderScale > 2f) renderScale = 0f;
+            if (msaa != 0 && msaa != 1 && msaa != 2 && msaa != 4 && msaa != 8) msaa = 0;
+            if (anisotropic != 0 && anisotropic != 1) anisotropic = 0;
+            version = CurrentVersion;
+        }
+
+        public static RecompSettings Load(string path, out bool fromFile)
+        {
+            fromFile = false;
+            var s = new RecompSettings();
+            try
+            {
+                if (File.Exists(path))
+                {
+                    JsonUtility.FromJsonOverwrite(File.ReadAllText(path), s);
+                    fromFile = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[Recomp] settings: {path} unreadable ({ex.Message}); using defaults");
+                s = new RecompSettings();
+                fromFile = false;
+            }
+            s.Sanitize();
+            return s;
+        }
+
+        public bool Save(string path)
+        {
+            try
+            {
+                Sanitize();
+                var dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                var tmp = path + ".tmp";
+                File.WriteAllText(tmp, JsonUtility.ToJson(this, true));
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(tmp, path);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[Recomp] settings: could not save {path}: {ex.Message}");
+                return false;
+            }
+        }
+
+        public void ResetGraphics()
+        {
+            var d = new RecompSettings();
+            lodBiasScale = d.lodBiasScale;
+            renderScale = d.renderScale;
+            msaa = d.msaa;
+            anisotropic = d.anisotropic;
+            foveation = d.foveation;
+            foveationEyeTracking = d.foveationEyeTracking;
+        }
+
+        public bool GraphicsAreDefault => Mathf.Approximately(lodBiasScale, 1f) && renderScale == 0f && msaa == 0 && anisotropic == 0 && foveation == 0;
+
+        public bool SameAs(RecompSettings o) => o != null && JsonUtility.ToJson(this) == JsonUtility.ToJson(o);
+
+        // the page and the probe change Current through this: applies the change (spectator camera, mirror, window) and
+        // saves (a slider drag is saved once, 0.5 s after the last change)
+        public static void NotifyChanged(bool saveNow = false)
+        {
+            Current.Sanitize();
+            RecompRuntime.ApplyCurrent();
+            RecompRuntime.RequestSave(saveNow);
+            try { Changed?.Invoke(); }
+            catch (Exception ex) { Debug.LogException(ex); }
+        }
+
+        // replaces the in-memory settings (probe: defaults, reload); does not save
+        public static void ReplaceCurrent(RecompSettings s)
+        {
+            current = s ?? new RecompSettings();
+            current.Sanitize();
+            RecompRuntime.ApplyCurrent();
+            try { Changed?.Invoke(); }
+            catch (Exception ex) { Debug.LogException(ex); }
+        }
+
+        public static void SaveNow() => Current.Save(FilePath);
+
+        public override string ToString() =>
+            $"spectator {spectator}, smoothness {smoothness}, fov {fov}, eye {(Eye)eye}, lens {(Lens)lens}{(lens == 1 ? $" {barrelStrength}" : "")}, fx mb {(MotionBlurMode)motionBlurMode} x{motionBlurStrength:0.#} bloom {bloom} ca {chromaticAberration} grain {filmGrain} dof {depthOfField} shake {cameraShake} screen {screenEffects}, frame cap {(spectatorFrameCap > 0 ? spectatorFrameCap.ToString() : "unlimited")}, vsync {vsync}, mirrorEye {(mirrorEye < 0 ? "default" : ((MirrorEye)mirrorEye).ToString())}, " +
+            $"graphics lod x{lodBiasScale}, renderScale {(renderScale > 0f ? renderScale.ToString("0.##") : "Quest")}, msaa {(msaa > 0 ? msaa.ToString() : "Quest")}, aniso {(anisotropic == 1 ? "forced" : "Quest")}, " +
+            $"window {(WindowMode)windowMode} {(width > 0 ? $"{width}x{height}" : "native")} @ {(refreshDenominator > 0 ? $"{(double)refreshNumerator / refreshDenominator:0.##} Hz" : "highest")}, windowed {windowedWidth}x{windowedHeight}";
+    }
+}

@@ -1,0 +1,1778 @@
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Func<FieldType>\ CreateStaticFieldGetter(?:<[^>]*>)?\(FieldInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Func<FieldType> CreateStaticFieldGetter<FieldType>(FieldInfo fieldInfo)
+		{
+			if (fieldInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			if (!fieldInfo.IsStatic)
+			{
+				throw new ArgumentException("Field must be static.");
+			}
+
+			fieldInfo = fieldInfo.DeAliasField();
+
+			if (fieldInfo.IsLiteral)
+			{
+				FieldType value = (FieldType)fieldInfo.GetValue(null);
+				return () => value;
+			}
+
+			// Platform does not support emitting dynamic code
+			return delegate ()
+			{
+				return (FieldType)fieldInfo.GetValue(null);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Action<FieldType>\ CreateStaticFieldSetter(?:<[^>]*>)?\(FieldInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Action<FieldType> CreateStaticFieldSetter<FieldType>(FieldInfo fieldInfo)
+		{
+			if (fieldInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			if (!fieldInfo.IsStatic)
+			{
+				throw new ArgumentException("Field must be static.");
+			}
+
+			fieldInfo = fieldInfo.DeAliasField();
+
+			if (fieldInfo.IsLiteral)
+			{
+				throw new ArgumentException("Field cannot be constant.");
+			}
+
+			// Platform does not support emitting dynamic code
+			return delegate (FieldType value)
+			{
+				fieldInfo.SetValue(null, value);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ ValueGetter<InstanceType,\ FieldType>\ CreateInstanceFieldGetter(?:<[^>]*>)?\(FieldInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static ValueGetter<InstanceType, FieldType> CreateInstanceFieldGetter<InstanceType, FieldType>(FieldInfo fieldInfo)
+		{
+			if (fieldInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			if (fieldInfo.IsStatic)
+			{
+				throw new ArgumentException("Field cannot be static.");
+			}
+
+			fieldInfo = fieldInfo.DeAliasField();
+
+			// Platform does not support emitting dynamic code
+			return delegate (ref InstanceType classInstance)
+			{
+				return (FieldType)fieldInfo.GetValue(classInstance);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ WeakValueGetter<FieldType>\ CreateWeakInstanceFieldGetter(?:<[^>]*>)?\(Type\s+\w+(?:\s*=[^,)]*)?,\s*FieldInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static WeakValueGetter<FieldType> CreateWeakInstanceFieldGetter<FieldType>(Type instanceType, FieldInfo fieldInfo)
+		{
+			if (fieldInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			if (instanceType == null)
+			{
+				throw new ArgumentNullException("instanceType");
+			}
+
+			if (fieldInfo.IsStatic)
+			{
+				throw new ArgumentException("Field cannot be static.");
+			}
+
+			fieldInfo = fieldInfo.DeAliasField();
+
+			// Platform does not support emitting dynamic code
+			return delegate (ref object classInstance)
+			{
+				return (FieldType)fieldInfo.GetValue(classInstance);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ ValueSetter<InstanceType,\ FieldType>\ CreateInstanceFieldSetter(?:<[^>]*>)?\(FieldInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static ValueSetter<InstanceType, FieldType> CreateInstanceFieldSetter<InstanceType, FieldType>(FieldInfo fieldInfo)
+		{
+			if (fieldInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			if (fieldInfo.IsStatic)
+			{
+				throw new ArgumentException("Field cannot be static.");
+			}
+
+			fieldInfo = fieldInfo.DeAliasField();
+
+			// Platform does not support emitting dynamic code
+			return delegate (ref InstanceType classInstance, FieldType value)
+			{
+				if (typeof(InstanceType).IsValueType)
+				{
+					// Box value type so that the value will be properly set via reflection
+					object obj = classInstance;
+					fieldInfo.SetValue(obj, value);
+					// Unbox the boxed value type that was changed
+					classInstance = (InstanceType)obj;
+				}
+				else
+				{
+					fieldInfo.SetValue(classInstance, value);
+				}
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ WeakValueSetter<FieldType>\ CreateWeakInstanceFieldSetter(?:<[^>]*>)?\(Type\s+\w+(?:\s*=[^,)]*)?,\s*FieldInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static WeakValueSetter<FieldType> CreateWeakInstanceFieldSetter<FieldType>(Type instanceType, FieldInfo fieldInfo)
+		{
+			if (fieldInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			if (instanceType == null)
+			{
+				throw new ArgumentNullException("instanceType");
+			}
+
+			if (fieldInfo.IsStatic)
+			{
+				throw new ArgumentException("Field cannot be static.");
+			}
+
+			fieldInfo = fieldInfo.DeAliasField();
+
+			// Platform does not support emitting dynamic code
+			return delegate (ref object classInstance, FieldType value)
+			{
+				fieldInfo.SetValue(classInstance, value);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Action<PropType>\ CreateStaticPropertySetter(?:<[^>]*>)?\(PropertyInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Action<PropType> CreateStaticPropertySetter<PropType>(PropertyInfo propertyInfo)
+		{
+			if (propertyInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			propertyInfo = propertyInfo.DeAliasProperty();
+
+			if (propertyInfo.GetIndexParameters().Length > 0)
+			{
+				throw new ArgumentException("Property must not have any index parameters");
+			}
+
+			MethodInfo setMethod = propertyInfo.GetSetMethod(true);
+
+			if (setMethod == null)
+			{
+				throw new ArgumentException("Property must have a set method.");
+			}
+
+			if (!setMethod.IsStatic)
+			{
+				throw new ArgumentException("Property must be static.");
+			}
+
+			// Platform does not support emitting dynamic code
+			return delegate (PropType value)
+			{
+				propertyInfo.SetValue(null, value, null);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Func<PropType>\ CreateStaticPropertyGetter(?:<[^>]*>)?\(PropertyInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Func<PropType> CreateStaticPropertyGetter<PropType>(PropertyInfo propertyInfo)
+		{
+			if (propertyInfo == null)
+			{
+				throw new ArgumentNullException("propertyInfo");
+			}
+
+			propertyInfo = propertyInfo.DeAliasProperty();
+
+			if (propertyInfo.GetIndexParameters().Length > 0)
+			{
+				throw new ArgumentException("Property must not have any index parameters");
+			}
+
+			MethodInfo getMethod = propertyInfo.GetGetMethod(true);
+
+			if (getMethod == null)
+			{
+				throw new ArgumentException("Property must have a get method.");
+			}
+
+			if (!getMethod.IsStatic)
+			{
+				throw new ArgumentException("Property must be static.");
+			}
+
+			// Platform does not support emitting dynamic code
+			return delegate ()
+			{
+				return (PropType)propertyInfo.GetValue(null, null);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ ValueSetter<InstanceType,\ PropType>\ CreateInstancePropertySetter(?:<[^>]*>)?\(PropertyInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static ValueSetter<InstanceType, PropType> CreateInstancePropertySetter<InstanceType, PropType>(PropertyInfo propertyInfo)
+		{
+			if (propertyInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			propertyInfo = propertyInfo.DeAliasProperty();
+
+			if (propertyInfo.GetIndexParameters().Length > 0)
+			{
+				throw new ArgumentException("Property must not have any index parameters");
+			}
+
+			MethodInfo setMethod = propertyInfo.GetSetMethod(true);
+
+			if (setMethod == null)
+			{
+				throw new ArgumentException("Property must have a set method.");
+			}
+
+			if (setMethod.IsStatic)
+			{
+				throw new ArgumentException("Property cannot be static.");
+			}
+
+			// Platform does not support emitting dynamic code
+			return delegate (ref InstanceType classInstance, PropType value)
+			{
+				if (typeof(InstanceType).IsValueType)
+				{
+					// Box value type so that the value will be properly set via reflection
+					object obj = classInstance;
+					propertyInfo.SetValue(obj, value, null);
+					// Unbox the boxed value type that was changed
+					classInstance = (InstanceType)obj;
+				}
+				else
+				{
+					propertyInfo.SetValue(classInstance, value, null);
+				}
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ ValueGetter<InstanceType,\ PropType>\ CreateInstancePropertyGetter(?:<[^>]*>)?\(PropertyInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static ValueGetter<InstanceType, PropType> CreateInstancePropertyGetter<InstanceType, PropType>(PropertyInfo propertyInfo)
+		{
+			if (propertyInfo == null)
+			{
+				throw new ArgumentNullException("propertyInfo");
+			}
+
+			propertyInfo = propertyInfo.DeAliasProperty();
+
+			if (propertyInfo.GetIndexParameters().Length > 0)
+			{
+				throw new ArgumentException("Property must not have any index parameters");
+			}
+
+			MethodInfo getMethod = propertyInfo.GetGetMethod(true);
+
+			if (getMethod == null)
+			{
+				throw new ArgumentException("Property must have a get method.");
+			}
+
+			if (getMethod.IsStatic)
+			{
+				throw new ArgumentException("Property cannot be static.");
+			}
+
+			// Platform does not support emitting dynamic code
+			return delegate (ref InstanceType classInstance)
+			{
+				return (PropType)propertyInfo.GetValue(classInstance, null);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Action<object,\ TArg1>\ CreateWeakInstanceMethodCaller(?:<[^>]*>)?\(MethodInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Action<object, TArg1> CreateWeakInstanceMethodCaller<TArg1>(MethodInfo methodInfo)
+		{
+			if (methodInfo == null)
+			{
+				throw new ArgumentNullException("methodInfo");
+			}
+
+			if (methodInfo.IsStatic)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' is static when it has to be an instance method.");
+			}
+
+			var parameters = methodInfo.GetParameters();
+
+			if (parameters.Length != 1)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' must have exactly one parameter.");
+			}
+
+			if (parameters[0].ParameterType != typeof(TArg1))
+			{
+				throw new ArgumentException("The first parameter of the method '" + methodInfo.Name + "' must be of type " + typeof(TArg1) + ".");
+			}
+
+			methodInfo = methodInfo.DeAliasMethod();
+
+			// Platform does not support emitting dynamic code
+			return (object classInstance, TArg1 arg) =>
+			{
+				methodInfo.Invoke(classInstance, new object[] { arg });
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Func<object,\ TArg1,\ TResult>\ CreateWeakInstanceMethodCaller(?:<[^>]*>)?\(MethodInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Func<object, TArg1, TResult> CreateWeakInstanceMethodCaller<TResult, TArg1>(MethodInfo methodInfo)
+		{
+			if (methodInfo == null)
+			{
+				throw new ArgumentNullException("methodInfo");
+			}
+
+			if (methodInfo.IsStatic)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' is static when it has to be an instance method.");
+			}
+
+			if (methodInfo.ReturnType != typeof(TResult))
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' must return type " + typeof(TResult) + ".");
+			}
+
+			var parameters = methodInfo.GetParameters();
+
+			if (parameters.Length != 1)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' must have exactly one parameter.");
+			}
+
+			if (typeof(TArg1).InheritsFrom(parameters[0].ParameterType) == false)
+			{
+				throw new ArgumentException("The first parameter of the method '" + methodInfo.Name + "' must be of type " + typeof(TArg1) + ".");
+			}
+
+			methodInfo = methodInfo.DeAliasMethod();
+
+			// Platform does not support emitting dynamic code
+			return (object classInstance, TArg1 arg1) =>
+			{
+				return (TResult)methodInfo.Invoke(classInstance, new object[] { arg1 });
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Func<object,\ TResult>\ CreateWeakInstanceMethodCallerFunc(?:<[^>]*>)?\(MethodInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Func<object, TResult> CreateWeakInstanceMethodCallerFunc<TResult>(MethodInfo methodInfo)
+		{
+			if (methodInfo == null)
+			{
+				throw new ArgumentNullException("methodInfo");
+			}
+
+			if (methodInfo.IsStatic)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' is static when it has to be an instance method.");
+			}
+
+			if (methodInfo.ReturnType != typeof(TResult))
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' must return type " + typeof(TResult) + ".");
+			}
+
+			var parameters = methodInfo.GetParameters();
+
+			if (parameters.Length != 0)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' must have no parameter.");
+			}
+
+			methodInfo = methodInfo.DeAliasMethod();
+
+			// Platform does not support emitting dynamic code
+			return (object classInstance) =>
+			{
+				return (TResult)methodInfo.Invoke(classInstance, null);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Func<object,\ TArg,\ TResult>\ CreateWeakInstanceMethodCallerFunc(?:<[^>]*>)?\(MethodInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Func<object, TArg, TResult> CreateWeakInstanceMethodCallerFunc<TArg, TResult>(MethodInfo methodInfo)
+		{
+			if (methodInfo == null)
+			{
+				throw new ArgumentNullException("methodInfo");
+			}
+
+			if (methodInfo.IsStatic)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' is static when it has to be an instance method.");
+			}
+
+			if (methodInfo.ReturnType != typeof(TResult))
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' must return type " + typeof(TResult) + ".");
+			}
+
+			var parameters = methodInfo.GetParameters();
+
+			if (parameters.Length != 1)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' must have one parameter.");
+			}
+
+			if (!parameters[0].ParameterType.IsAssignableFrom(typeof(TArg)))
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' has an invalid parameter type.");
+			}
+
+			methodInfo = methodInfo.DeAliasMethod();
+
+			// Platform does not support emitting dynamic code
+			return (object classInstance, TArg arg) =>
+			{
+				return (TResult)methodInfo.Invoke(classInstance, new object[] { arg });
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ WeakValueGetter\ CreateWeakInstanceFieldGetter(?:<[^>]*>)?\(Type\s+\w+(?:\s*=[^,)]*)?,\s*FieldInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static WeakValueGetter CreateWeakInstanceFieldGetter(Type instanceType, FieldInfo fieldInfo)
+		{
+			if (fieldInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			if (instanceType == null)
+			{
+				throw new ArgumentNullException("instanceType");
+			}
+
+			if (fieldInfo.IsStatic)
+			{
+				throw new ArgumentException("Field cannot be static.");
+			}
+
+			fieldInfo = fieldInfo.DeAliasField();
+
+			// Platform does not support emitting dynamic code
+			return delegate (ref object classInstance)
+			{
+				return fieldInfo.GetValue(classInstance);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ WeakValueSetter\ CreateWeakInstanceFieldSetter(?:<[^>]*>)?\(Type\s+\w+(?:\s*=[^,)]*)?,\s*FieldInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static WeakValueSetter CreateWeakInstanceFieldSetter(Type instanceType, FieldInfo fieldInfo)
+		{
+			if (fieldInfo == null)
+			{
+				throw new ArgumentNullException("fieldInfo");
+			}
+
+			if (instanceType == null)
+			{
+				throw new ArgumentNullException("instanceType");
+			}
+
+			if (fieldInfo.IsStatic)
+			{
+				throw new ArgumentException("Field cannot be static.");
+			}
+
+			fieldInfo = fieldInfo.DeAliasField();
+
+			// Platform does not support emitting dynamic code
+			return delegate (ref object classInstance, object value)
+			{
+				fieldInfo.SetValue(classInstance, value);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/EmitUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ Action<object>\ CreateWeakInstanceMethodCaller(?:<[^>]*>)?\(MethodInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Action<object> CreateWeakInstanceMethodCaller(MethodInfo methodInfo)
+		{
+			if (methodInfo == null)
+			{
+				throw new ArgumentNullException("methodInfo");
+			}
+
+			if (methodInfo.IsStatic)
+			{
+				throw new ArgumentException("Given method '" + methodInfo.Name + "' is static when it has to be an instance method.");
+			}
+
+			if (methodInfo.GetParameters().Length > 0)
+			{
+				throw new ArgumentException("Given method cannot have any parameters.");
+			}
+
+			methodInfo = methodInfo.DeAliasMethod();
+
+			// Platform does not support emitting dynamic code
+			return delegate (object classInstance)
+			{
+				methodInfo.Invoke(classInstance, null);
+			};
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/FieldInfoExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ FieldInfo\ DeAliasField(?:<[^>]*>)?\(this\ FieldInfo\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static FieldInfo DeAliasField(this FieldInfo fieldInfo, bool throwOnNotAliased = false)
+		{
+			MemberAliasFieldInfo aliasFieldInfo = fieldInfo as MemberAliasFieldInfo;
+
+			if (aliasFieldInfo != null)
+			{
+				while (aliasFieldInfo.AliasedField is MemberAliasFieldInfo)
+				{
+					aliasFieldInfo = aliasFieldInfo.AliasedField as MemberAliasFieldInfo;
+				}
+
+				return aliasFieldInfo.AliasedField;
+			}
+
+			if (throwOnNotAliased)
+			{
+				throw new ArgumentException("The field " + fieldInfo.GetNiceName() + " was not aliased.");
+			}
+
+			return fieldInfo;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs
+//== METHOD (?m)^[ \t]*public\ static\ DictionaryIterator<T1,\ T2>\ GFIterator(?:<[^>]*>)?\(this\ Dictionary<T1,\ T2>\s+\w+(?:\s*=[^,)]*)?\)
+		public static DictionaryIterator<T1, T2> GFIterator<T1, T2>(this Dictionary<T1, T2> dictionary)
+		{
+			return new DictionaryIterator<T1, T2>(dictionary);
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/LinqExtensions.cs
+//== METHOD (?m)^[ \t]*public\ unsafe\ static\ IEnumerable<T>\ ForEach(?:<[^>]*>)?\(this\ IEnumerable<T>\s+\w+(?:\s*=[^,)]*)?,\s*Action<T>\s+\w+(?:\s*=[^,)]*)?\)
+		public static IEnumerable<T> ForEach<T>(this IEnumerable<T> source, Action<T> action)
+		{
+			foreach (var item in source)
+			{
+				action(item);
+			}
+
+			return source;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/LinqExtensions.cs
+//== METHOD (?m)^[ \t]*public\ unsafe\ static\ IEnumerable<T>\ ForEach(?:<[^>]*>)?\(this\ IEnumerable<T>\s+\w+(?:\s*=[^,)]*)?,\s*Action<T,\ int>\s+\w+(?:\s*=[^,)]*)?\)
+		public static IEnumerable<T> ForEach<T>(this IEnumerable<T> source, Action<T, int> action)
+		{
+			int counter = 0;
+
+			foreach (var item in source)
+			{
+				action(item, counter++);
+			}
+
+			return source;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/MemberInfoExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ bool\ IsDefined(?:<[^>]*>)?\(this\ ICustomAttributeProvider\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static bool IsDefined<T>(this ICustomAttributeProvider member, bool inherit) where T : Attribute
+		{
+			try
+			{
+				return member.IsDefined(typeof(T), inherit);
+			}
+			catch
+			{
+				return false;
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/MemberInfoExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ IEnumerable<T>\ GetAttributes(?:<[^>]*>)?\(this\ ICustomAttributeProvider\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static IEnumerable<T> GetAttributes<T>(this ICustomAttributeProvider member, bool inherit) where T : Attribute
+		{
+			try
+			{
+				return member.GetCustomAttributes(typeof(T), inherit).Cast<T>();
+			}
+			catch
+			{
+				return new T[0];
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/MemberInfoExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ bool\ IsStatic(?:<[^>]*>)?\(this\ MemberInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static bool IsStatic(this MemberInfo member)
+		{
+			var field = member as FieldInfo;
+			if (field != null)
+			{
+				return field.IsStatic;
+			}
+
+			var property = member as PropertyInfo;
+			if (property != null)
+			{
+				return property.CanRead ? property.GetGetMethod(true).IsStatic : property.GetSetMethod(true).IsStatic;
+			}
+
+			var method = member as MethodBase;
+			if (method != null)
+			{
+				return method.IsStatic;
+			}
+
+			var @event = member as EventInfo;
+			if (@event != null)
+			{
+				return @event.GetRaiseMethod(true).IsStatic;
+			}
+
+			var type = member as Type;
+			if (type != null)
+			{
+				return type.IsSealed && type.IsAbstract;
+			}
+
+			string message = string.Format(
+				CultureInfo.InvariantCulture,
+				"Unable to determine IsStatic for member {0}.{1}" +
+				"MemberType was {2} but only fields, properties, methods, events and types are supported.",
+				member.DeclaringType.FullName,
+				member.Name,
+				member.GetType().FullName);
+
+			throw new NotSupportedException(message);
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/MethodInfoExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ MethodInfo\ DeAliasMethod(?:<[^>]*>)?\(this\ MethodInfo\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static MethodInfo DeAliasMethod(this MethodInfo methodInfo, bool throwOnNotAliased = false)
+		{
+			MemberAliasMethodInfo aliasMethodInfo = methodInfo as MemberAliasMethodInfo;
+
+			if (aliasMethodInfo != null)
+			{
+				while (aliasMethodInfo.AliasedMethod is MemberAliasMethodInfo)
+				{
+					aliasMethodInfo = aliasMethodInfo.AliasedMethod as MemberAliasMethodInfo;
+				}
+
+				return aliasMethodInfo.AliasedMethod;
+			}
+
+			if (throwOnNotAliased)
+			{
+				throw new ArgumentException("The method " + methodInfo.GetNiceName() + " was not aliased.");
+			}
+
+			return methodInfo;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/PropertyInfoExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ PropertyInfo\ DeAliasProperty(?:<[^>]*>)?\(this\ PropertyInfo\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static PropertyInfo DeAliasProperty(this PropertyInfo propertyInfo, bool throwOnNotAliased = false)
+		{
+			MemberAliasPropertyInfo aliasPropertyInfo = propertyInfo as MemberAliasPropertyInfo;
+
+			if (aliasPropertyInfo != null)
+			{
+				while (aliasPropertyInfo.AliasedProperty is MemberAliasPropertyInfo)
+				{
+					aliasPropertyInfo = aliasPropertyInfo.AliasedProperty as MemberAliasPropertyInfo;
+				}
+
+				return aliasPropertyInfo.AliasedProperty;
+			}
+
+			if (throwOnNotAliased)
+			{
+				throw new ArgumentException("The property " + propertyInfo.GetNiceName() + " was not aliased.");
+			}
+
+			return propertyInfo;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*private\ static\ string\ GetCachedNiceName(?:<[^>]*>)?\(Type\s+\w+(?:\s*=[^,)]*)?\)
+		private static string GetCachedNiceName(Type type)
+		{
+			string result;
+			lock (CachedNiceNames_LOCK)
+			{
+				if (!CachedNiceNames.TryGetValue(type, out result))
+				{
+					result = CreateNiceName(type);
+					CachedNiceNames.Add(type, result);
+				}
+			}
+			return result;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ bool\ IsValidIdentifier(?:<[^>]*>)?\(string\s+\w+(?:\s*=[^,)]*)?\)
+		public static bool IsValidIdentifier(string identifier)
+		{
+			if (identifier == null || identifier.Length == 0)
+			{
+				return false;
+			}
+
+			int dotIndex = identifier.IndexOf('.');
+
+			if (dotIndex >= 0)
+			{
+				string[] identifiers = identifier.Split('.');
+
+				for (int i = 0; i < identifiers.Length; i++)
+				{
+					if (!IsValidIdentifier(identifiers[i]))
+					{
+						return false;
+					}
+				}
+
+				return true;
+			}
+
+			if (ReservedCSharpKeywords.Contains(identifier))
+			{
+				return false;
+			}
+
+			if (!IsValidIdentifierStartCharacter(identifier[0]))
+			{
+				return false;
+			}
+
+			for (int i = 1; i < identifier.Length; i++)
+			{
+				if (!IsValidIdentifierPartCharacter(identifier[i]))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ unsafe\ static\ Func<T,\ T,\ bool>\ GetEqualityComparerDelegate(?:<[^>]*>)?\(\)
+		public static Func<T, T, bool> GetEqualityComparerDelegate<T>()
+		{
+			if (typeof(T) == typeof(float))
+				return (Func<T, T, bool>)(object)FloatEqualityComparerFunc;
+			else if (typeof(T) == typeof(double))
+				return (Func<T, T, bool>)(object)DoubleEqualityComparerFunc;
+			else if (typeof(T) == typeof(Quaternion))
+				return (Func<T, T, bool>)(object)QuaternionEqualityComparerFunc;
+
+			Func<T, T, bool> result = null;
+			MethodInfo equalityMethod;
+
+			if (typeof(IEquatable<T>).IsAssignableFrom(typeof(T)))
+			{
+				if (typeof(T).IsValueType)
+				{
+					result = (a, b) =>
+					{
+						return ((IEquatable<T>)a).Equals(b);
+					};
+				}
+				else
+				{
+					result = (a, b) =>
+					{
+						if (object.ReferenceEquals(a, b))
+						{
+							return true;
+						}
+						else if (object.ReferenceEquals(a, null))
+						{
+							return false;
+						}
+						else
+						{
+							return ((IEquatable<T>)a).Equals(b);
+						}
+					};
+				}
+			}
+			else
+			{
+				Type currentType = typeof(T);
+
+				while (currentType != null && currentType != typeof(object))
+				{
+					equalityMethod = currentType.GetOperatorMethod(Operator.Equality, currentType, currentType);
+
+					if (equalityMethod != null)
+					{
+						result = (Func<T, T, bool>)Delegate.CreateDelegate(typeof(Func<T, T, bool>), equalityMethod, true);
+						break;
+					}
+
+					currentType = currentType.BaseType;
+				}
+			}
+
+			if (result == null)
+			{
+				var comparer = EqualityComparer<T>.Default;
+				result = comparer.Equals;
+			}
+
+			return result;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ T\ GetAttribute(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static T GetAttribute<T>(this Type type, bool inherit) where T : Attribute
+		{
+			var attrs = type.GetCustomAttributes(typeof(T), inherit);
+
+			if (attrs.Length == 0)
+			{
+				return null;
+			}
+			else
+			{
+				return (T)attrs[0];
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ MethodInfo\ GetOperatorMethod(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*Operator\s+\w+(?:\s*=[^,)]*)?,\s*Type\s+\w+(?:\s*=[^,)]*)?,\s*Type\s+\w+(?:\s*=[^,)]*)?\)
+		public static MethodInfo GetOperatorMethod(this Type type, Operator op, Type leftOperand, Type rightOperand)
+		{
+			string methodName;
+
+			switch (op)
+			{
+				case Operator.Equality:
+					methodName = "op_Equality";
+					break;
+
+				case Operator.Inequality:
+					methodName = "op_Inequality";
+					break;
+
+				case Operator.Addition:
+					methodName = "op_Addition";
+					break;
+
+				case Operator.Subtraction:
+					methodName = "op_Subtraction";
+					break;
+
+				case Operator.Multiply:
+					methodName = "op_Multiply";
+					break;
+
+				case Operator.Division:
+					methodName = "op_Division";
+					break;
+
+				case Operator.LessThan:
+					methodName = "op_LessThan";
+					break;
+
+				case Operator.GreaterThan:
+					methodName = "op_GreaterThan";
+					break;
+
+				case Operator.LessThanOrEqual:
+					methodName = "op_LessThanOrEqual";
+					break;
+
+				case Operator.GreaterThanOrEqual:
+					methodName = "op_GreaterThanOrEqual";
+					break;
+
+				case Operator.Modulus:
+					methodName = "op_Modulus";
+					break;
+
+				case Operator.RightShift:
+					methodName = "op_RightShift";
+					break;
+
+				case Operator.LeftShift:
+					methodName = "op_LeftShift";
+					break;
+
+				case Operator.BitwiseAnd:
+					methodName = "op_BitwiseAnd";
+					break;
+
+				case Operator.BitwiseOr:
+					methodName = "op_BitwiseOr";
+					break;
+
+				case Operator.ExclusiveOr:
+					methodName = "op_ExclusiveOr";
+					break;
+
+				case Operator.BitwiseComplement:
+					methodName = "op_OnesComplement";
+					break;
+
+				case Operator.LogicalNot:
+					methodName = "op_LogicalNot";
+					break;
+
+				case Operator.LogicalAnd:
+				case Operator.LogicalOr:
+					return null; // Not overridable
+
+				default:
+					throw new NotImplementedException();
+			}
+
+			var types = TwoLengthTypeArray_Cached;
+
+			lock (types)
+			{
+				types[0] = leftOperand;
+				types[1] = rightOperand;
+
+				try
+				{
+					var result = type.GetMethod(methodName, Flags.StaticAnyVisibility, null, types, null);
+
+					if (result != null && result.ReturnType != typeof(bool)) return null;
+
+					return result;
+				}
+				catch (AmbiguousMatchException)
+				{
+					// We fallback to manual resolution
+					var methods = type.GetMethods(Flags.StaticAnyVisibility);
+
+					for (int i = 0; i < methods.Length; i++)
+					{
+						var method = methods[i];
+						if (method.Name != methodName) continue;
+						if (method.ReturnType != typeof(bool)) continue;
+						var parameters = method.GetParameters();
+						if (parameters.Length != 2) continue;
+						if (!parameters[0].ParameterType.IsAssignableFrom(leftOperand)) continue;
+						if (!parameters[1].ParameterType.IsAssignableFrom(rightOperand)) continue;
+
+						return method;
+					}
+
+					return null;
+				}
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ MethodInfo\ GetOperatorMethod(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*Operator\s+\w+(?:\s*=[^,)]*)?\)
+		public static MethodInfo GetOperatorMethod(this Type type, Operator op)
+		{
+			string methodName;
+
+			switch (op)
+			{
+				case Operator.Equality:
+					methodName = "op_Equality";
+					break;
+
+				case Operator.Inequality:
+					methodName = "op_Inequality";
+					break;
+
+				case Operator.Addition:
+					methodName = "op_Addition";
+					break;
+
+				case Operator.Subtraction:
+					methodName = "op_Subtraction";
+					break;
+
+				case Operator.Multiply:
+					methodName = "op_Multiply";
+					break;
+
+				case Operator.Division:
+					methodName = "op_Division";
+					break;
+
+				case Operator.LessThan:
+					methodName = "op_LessThan";
+					break;
+
+				case Operator.GreaterThan:
+					methodName = "op_GreaterThan";
+					break;
+
+				case Operator.LessThanOrEqual:
+					methodName = "op_LessThanOrEqual";
+					break;
+
+				case Operator.GreaterThanOrEqual:
+					methodName = "op_GreaterThanOrEqual";
+					break;
+
+				case Operator.Modulus:
+					methodName = "op_Modulus";
+					break;
+
+				case Operator.RightShift:
+					methodName = "op_RightShift";
+					break;
+
+				case Operator.LeftShift:
+					methodName = "op_LeftShift";
+					break;
+					
+				case Operator.BitwiseAnd:
+					methodName = "op_BitwiseAnd";
+					break;
+
+				case Operator.BitwiseOr:
+					methodName = "op_BitwiseOr";
+					break;
+
+				case Operator.ExclusiveOr:
+					methodName = "op_ExclusiveOr";
+					break;
+
+				case Operator.BitwiseComplement:
+					methodName = "op_OnesComplement";
+					break;
+
+				case Operator.LogicalNot:
+					methodName = "op_LogicalNot";
+					break;
+
+				case Operator.LogicalAnd:
+				case Operator.LogicalOr:
+					return null; // Not overridable
+
+				default:
+					throw new NotImplementedException();
+			}
+
+			return type.GetAllMembers<MethodInfo>(Flags.StaticAnyVisibility).FirstOrDefault(m => m.Name == methodName);
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ MethodInfo\[\]\ GetOperatorMethods(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*Operator\s+\w+(?:\s*=[^,)]*)?\)
+		public static MethodInfo[] GetOperatorMethods(this Type type, Operator op)
+		{
+			string methodName;
+
+			switch (op)
+			{
+				// TODO: Add Divide and other names for other .Net versions
+				case Operator.Equality:
+					methodName = "op_Equality";
+					break;
+
+				case Operator.Inequality:
+					methodName = "op_Inequality";
+					break;
+
+				case Operator.Addition:
+					methodName = "op_Addition";
+					break;
+
+				case Operator.Subtraction:
+					methodName = "op_Subtraction";
+					break;
+
+				case Operator.Multiply:
+					methodName = "op_Multiply";
+					break;
+
+				case Operator.Division:
+					methodName = "op_Division";
+					break;
+
+				case Operator.LessThan:
+					methodName = "op_LessThan";
+					break;
+
+				case Operator.GreaterThan:
+					methodName = "op_GreaterThan";
+					break;
+
+				case Operator.LessThanOrEqual:
+					methodName = "op_LessThanOrEqual";
+					break;
+
+				case Operator.GreaterThanOrEqual:
+					methodName = "op_GreaterThanOrEqual";
+					break;
+
+				case Operator.Modulus:
+					methodName = "op_Modulus";
+					break;
+
+				case Operator.RightShift:
+					methodName = "op_RightShift";
+					break;
+
+				case Operator.LeftShift:
+					methodName = "op_LeftShift";
+					break;
+
+				case Operator.BitwiseAnd:
+					methodName = "op_BitwiseAnd";
+					break;
+
+				case Operator.BitwiseOr:
+					methodName = "op_BitwiseOr";
+					break;
+
+				case Operator.ExclusiveOr:
+					methodName = "op_ExclusiveOr";
+					break;
+
+				case Operator.BitwiseComplement:
+					methodName = "op_OnesComplement";
+					break;
+
+				case Operator.LogicalNot:
+					methodName = "op_LogicalNot";
+					break;
+
+				case Operator.LogicalAnd:
+				case Operator.LogicalOr:
+					return null; // Not overridable
+
+				default:
+					throw new NotImplementedException();
+			}
+			
+			return type.GetAllMembers<MethodInfo>(Flags.StaticAnyVisibility).Where(x => x.Name == methodName).ToArray();
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ IEnumerable<T>\ GetAllMembers(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*BindingFlags\s+\w+(?:\s*=[^,)]*)?\)
+		public static IEnumerable<T> GetAllMembers<T>(this Type type, BindingFlags flags = BindingFlags.Default) where T : MemberInfo
+		{
+			if (type == null) throw new ArgumentNullException("type");
+			if (type == typeof(object)) yield break;
+
+			Type currentType = type;
+
+			if ((flags & BindingFlags.DeclaredOnly) == BindingFlags.DeclaredOnly)
+			{
+				foreach (var member in currentType.GetMembers(flags))
+				{
+					var found = member as T;
+
+					if (found != null)
+					{
+						yield return found;
+					}
+				}
+			}
+			else
+			{
+				flags |= BindingFlags.DeclaredOnly;
+
+				do
+				{
+					foreach (var member in currentType.GetMembers(flags))
+					{
+						var found = member as T;
+
+						if (found != null)
+						{
+							yield return found;
+						}
+					}
+
+					currentType = currentType.BaseType;
+				}
+				while (currentType != null);
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ T\ GetCustomAttribute(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static T GetCustomAttribute<T>(this Type type, bool inherit) where T : Attribute
+		{
+			var attrs = type.GetCustomAttributes(typeof(T), inherit);
+			if (attrs.Length == 0) return null;
+			return attrs[0] as T;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ IEnumerable<T>\ GetCustomAttributes(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static IEnumerable<T> GetCustomAttributes<T>(this Type type, bool inherit) where T : Attribute
+		{
+			var attrs = type.GetCustomAttributes(typeof(T), inherit);
+
+			for (int i = 0; i < attrs.Length; i++)
+			{
+				yield return attrs[i] as T;
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ bool\ IsDefined(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?\)
+		public static bool IsDefined<T>(this Type type) where T : Attribute
+		{
+			return type.IsDefined(typeof(T), false);
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ bool\ IsDefined(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static bool IsDefined<T>(this Type type, bool inherit) where T : Attribute
+		{
+			return type.IsDefined(typeof(T), inherit);
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ bool\ InheritsFrom(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?\)
+		public static bool InheritsFrom<TBase>(this Type type)
+		{
+			return type.InheritsFrom(typeof(TBase));
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ Type\ GetReturnType(?:<[^>]*>)?\(this\ MemberInfo\s+\w+(?:\s*=[^,)]*)?\)
+		public static Type GetReturnType(this MemberInfo memberInfo)
+		{
+			var fieldInfo = memberInfo as FieldInfo;
+			if (fieldInfo != null)
+			{
+				return fieldInfo.FieldType;
+			}
+
+			var propertyInfo = memberInfo as PropertyInfo;
+			if (propertyInfo != null)
+			{
+				return propertyInfo.PropertyType;
+			}
+
+			var methodInfo = memberInfo as MethodInfo;
+			if (methodInfo != null)
+			{
+				return methodInfo.ReturnType;
+			}
+
+			var eventInfo = memberInfo as EventInfo;
+			if (eventInfo != null)
+			{
+				return eventInfo.EventHandlerType;
+			}
+			return null;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ object\ GetMemberValue(?:<[^>]*>)?\(this\ MemberInfo\s+\w+(?:\s*=[^,)]*)?,\s*object\s+\w+(?:\s*=[^,)]*)?\)
+		public static object GetMemberValue(this MemberInfo member, object obj)
+		{
+			if (member is FieldInfo)
+			{
+				return (member as FieldInfo).GetValue(obj);
+			}
+			else if (member is PropertyInfo)
+			{
+				return (member as PropertyInfo).GetGetMethod(true).Invoke(obj, null);
+			}
+			else
+			{
+				throw new ArgumentException("Can't get the value of a " + member.GetType().Name);
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ void\ SetMemberValue(?:<[^>]*>)?\(this\ MemberInfo\s+\w+(?:\s*=[^,)]*)?,\s*object\s+\w+(?:\s*=[^,)]*)?,\s*object\s+\w+(?:\s*=[^,)]*)?\)
+		public static void SetMemberValue(this MemberInfo member, object obj, object value)
+		{
+			if (member is FieldInfo)
+			{
+				(member as FieldInfo).SetValue(obj, value);
+			}
+			else if (member is PropertyInfo)
+			{
+				var method = (member as PropertyInfo).GetSetMethod(true);
+
+				if (method != null)
+				{
+					method.Invoke(obj, new object[] { value });
+				}
+				else
+				{
+					throw new ArgumentException("Property " + member.Name + " has no setter");
+				}
+			}
+			else
+			{
+				throw new ArgumentException("Can't set the value of a " + member.GetType().Name);
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ bool\ TryInferGenericParameters(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*out\ Type\[\]\s+\w+(?:\s*=[^,)]*)?,\s*params\ Type\[\]\s+\w+(?:\s*=[^,)]*)?\)
+		public static bool TryInferGenericParameters(this Type genericTypeDefinition, out Type[] inferredParams, params Type[] knownParameters)
+		{
+			// NOTE: When modifying this method, also remember to modify Sirenix.Utilities.TypeExtensions.TryInferGenericParameters
+			// and GenericParameterInferenceTypeMatcher.TryInferGenericParameters!
+
+			if (genericTypeDefinition == null)
+			{
+				throw new ArgumentNullException("genericTypeDefinition");
+			}
+
+			if (knownParameters == null)
+			{
+				throw new ArgumentNullException("knownParameters");
+			}
+
+			if (!genericTypeDefinition.IsGenericType)
+			{
+				throw new ArgumentException("The genericTypeDefinition parameter must be a generic type.");
+			}
+
+			lock (GenericConstraintsSatisfaction_LOCK)
+			{
+				Dictionary<Type, Type> matches = GenericConstraintsSatisfactionInferredParameters;
+				matches.Clear();
+
+				HashSet<Type> typesToCheck = GenericConstraintsSatisfactionTypesToCheck;
+				typesToCheck.Clear();
+
+				List<Type> typesToCheck_ToAdd = GenericConstraintsSatisfactionTypesToCheck_ToAdd;
+				typesToCheck_ToAdd.Clear();
+
+				for (int i = 0; i < knownParameters.Length; i++)
+				{
+					typesToCheck.Add(knownParameters[i]);
+				}
+
+				Type[] definitions = genericTypeDefinition.GetGenericArguments();
+
+				if (!genericTypeDefinition.IsGenericTypeDefinition)
+				{
+					Type[] constructedParameters = definitions;
+					genericTypeDefinition = genericTypeDefinition.GetGenericTypeDefinition();
+					definitions = genericTypeDefinition.GetGenericArguments();
+
+					int unknownCount = 0;
+
+					for (int i = 0; i < constructedParameters.Length; i++)
+					{
+						if (!constructedParameters[i].IsGenericParameter && (!constructedParameters[i].IsGenericType || constructedParameters[i].IsFullyConstructedGenericType()))
+						{
+							matches[definitions[i]] = constructedParameters[i];
+						}
+						else
+						{
+							unknownCount++;
+						}
+					}
+
+					if (unknownCount == knownParameters.Length)
+					{
+						int count = 0;
+
+						for (int i = 0; i < constructedParameters.Length; i++)
+						{
+							if (constructedParameters[i].IsGenericParameter)
+							{
+								constructedParameters[i] = knownParameters[count++];
+							}
+						}
+
+						if (genericTypeDefinition.AreGenericConstraintsSatisfiedBy(constructedParameters))
+						{
+							inferredParams = constructedParameters;
+							return true;
+						}
+					}
+				}
+
+				if (definitions.Length == knownParameters.Length && genericTypeDefinition.AreGenericConstraintsSatisfiedBy(knownParameters))
+				{
+					inferredParams = knownParameters;
+					return true;
+				}
+
+				foreach (var typeArg in definitions)
+				{
+					//if (matches.ContainsKey(type)) continue;
+
+					var constraints = typeArg.GetGenericParameterConstraints();
+
+					foreach (var constraint in constraints)
+					{
+						foreach (var parameter in typesToCheck)
+						{
+							if (!constraint.IsGenericType)
+							{
+								continue;
+							}
+
+							Type constraintDefinition = constraint.GetGenericTypeDefinition();
+
+							var constraintParams = constraint.GetGenericArguments();
+							Type[] paramParams;
+
+							if (parameter.IsGenericType && constraintDefinition == parameter.GetGenericTypeDefinition())
+							{
+								paramParams = parameter.GetGenericArguments();
+							}
+							else if (constraintDefinition.IsInterface && parameter.ImplementsOpenGenericInterface(constraintDefinition))
+							{
+								paramParams = parameter.GetArgumentsOfInheritedOpenGenericInterface(constraintDefinition);
+							}
+							else if (constraintDefinition.IsClass && parameter.ImplementsOpenGenericClass(constraintDefinition))
+							{
+								paramParams = parameter.GetArgumentsOfInheritedOpenGenericClass(constraintDefinition);
+							}
+							else
+							{
+								continue;
+							}
+
+							matches[typeArg] = parameter;
+							typesToCheck_ToAdd.Add(parameter);
+
+							for (int i = 0; i < constraintParams.Length; i++)
+							{
+								if (constraintParams[i].IsGenericParameter)
+								{
+									matches[constraintParams[i]] = paramParams[i];
+									typesToCheck_ToAdd.Add(paramParams[i]);
+								}
+							}
+						}
+
+						foreach (var type in typesToCheck_ToAdd)
+						{
+							typesToCheck.Add(type);
+						}
+
+						typesToCheck_ToAdd.Clear();
+					}
+				}
+
+				if (matches.Count == definitions.Length)
+				{
+					inferredParams = new Type[matches.Count];
+
+					for (int i = 0; i < definitions.Length; i++)
+					{
+						inferredParams[i] = matches[definitions[i]];
+					}
+
+					if (AreGenericConstraintsSatisfiedBy(genericTypeDefinition, inferredParams))
+					{
+						return true;
+					}
+				}
+
+				inferredParams = null;
+				return false;
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ IEnumerable<MemberInfo>\ GetAllMembers(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*BindingFlags\s+\w+(?:\s*=[^,)]*)?\)
+		public static IEnumerable<MemberInfo> GetAllMembers(this Type type, BindingFlags flags = BindingFlags.Default)
+		{
+			Type currentType = type;
+
+			if ((flags & BindingFlags.DeclaredOnly) == BindingFlags.DeclaredOnly)
+			{
+				foreach (var member in currentType.GetMembers(flags))
+				{
+					yield return member;
+				}
+			}
+			else
+			{
+				flags |= BindingFlags.DeclaredOnly;
+
+				do
+				{
+					foreach (var member in currentType.GetMembers(flags))
+					{
+						yield return member;
+					}
+
+					currentType = currentType.BaseType;
+				}
+				while (currentType != null);
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/TypeExtensions.cs
+//== METHOD (?m)^[ \t]*public\ static\ IEnumerable<MemberInfo>\ GetAllMembers(?:<[^>]*>)?\(this\ Type\s+\w+(?:\s*=[^,)]*)?,\s*string\s+\w+(?:\s*=[^,)]*)?,\s*BindingFlags\s+\w+(?:\s*=[^,)]*)?\)
+		public static IEnumerable<MemberInfo> GetAllMembers(this Type type, string name, BindingFlags flags = BindingFlags.Default)
+		{
+			foreach (var member in type.GetAllMembers(flags))
+			{
+				if (member.Name != name) continue;
+				yield return member;
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/Unsafe/UnsafeUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ T\[\]\ StructArrayFromBytes(?:<[^>]*>)?\(byte\[\]\s+\w+(?:\s*=[^,)]*)?,\s*int\s+\w+(?:\s*=[^,)]*)?\)
+		public static unsafe T[] StructArrayFromBytes<T>(byte[] bytes, int byteLength) where T : struct
+		{
+			return StructArrayFromBytes<T>(bytes, 0, 0);
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/Unsafe/UnsafeUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ byte\[\]\ StructArrayToBytes(?:<[^>]*>)?\(T\[\]\s+\w+(?:\s*=[^,)]*)?\)
+		public static unsafe byte[] StructArrayToBytes<T>(T[] array) where T : struct
+		{
+			byte[] bytes = null;
+			return StructArrayToBytes(array, ref bytes, 0);
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/Unsafe/UnsafeUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ string\ StringFromBytes(?:<[^>]*>)?\(byte\[\]\s+\w+(?:\s*=[^,)]*)?,\s*int\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static unsafe string StringFromBytes(byte[] buffer, int charLength, bool needs16BitSupport)
+		{
+			int byteCount = needs16BitSupport ? charLength * 2 : charLength;
+
+			if (buffer.Length < byteCount)
+			{
+				throw new ArgumentException("Buffer is not large enough to contain the given string; a size of at least " + byteCount + " is required.");
+			}
+
+			GCHandle toHandle = default(GCHandle);
+			string result = new string(' ', charLength); // Creaty empty string of required length
+
+			try
+			{
+				toHandle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+
+				if (needs16BitSupport)
+				{
+					if (BitConverter.IsLittleEndian)
+					{
+						fixed (char* charPtr1 = result)
+						{
+							ushort* fromPtr1 = (ushort*)toHandle.AddrOfPinnedObject().ToPointer();
+							ushort* toPtr1 = (ushort*)charPtr1;
+
+							for (int i = 0; i < byteCount; i += sizeof(ushort))
+							{
+								*toPtr1++ = *fromPtr1++;
+							}
+						}
+					}
+					else
+					{
+						fixed (char* charPtr2 = result)
+						{
+							byte* fromPtr2 = (byte*)toHandle.AddrOfPinnedObject().ToPointer();
+							byte* toPtr2 = (byte*)charPtr2;
+
+							for (int i = 0; i < byteCount; i += sizeof(ushort))
+							{
+								*toPtr2 = *(fromPtr2 + 1);
+								*(toPtr2 + 1) = *fromPtr2;
+
+								fromPtr2 += 2;
+								toPtr2 += 2;
+							}
+						}
+					}
+				}
+				else
+				{
+					if (BitConverter.IsLittleEndian)
+					{
+						fixed (char* charPtr3 = result)
+						{
+							byte* fromPtr3 = (byte*)toHandle.AddrOfPinnedObject().ToPointer();
+							byte* toPtr3 = (byte*)charPtr3;
+
+							for (int i = 0; i < byteCount; i += sizeof(byte))
+							{
+								*toPtr3++ = *fromPtr3++;
+								toPtr3++; // Skip every other string byte
+							}
+						}
+					}
+					else
+					{
+						fixed (char* charPtr4 = result)
+						{
+							byte* fromPtr4 = (byte*)toHandle.AddrOfPinnedObject().ToPointer();
+							byte* toPtr4 = (byte*)charPtr4;
+
+							for (int i = 0; i < byteCount; i += sizeof(byte))
+							{
+								toPtr4++; // Skip every other string byte
+								*toPtr4++ = *fromPtr4++;
+							}
+						}
+					}
+				}
+			}
+			finally
+			{
+				if (toHandle.IsAllocated)
+				{
+					toHandle.Free();
+				}
+			}
+
+			// Retrieve proper string reference from the intern pool.
+			// This code removed for now, as the slight decrease in memory use is not considered worth the performance cost of the intern lookup and the potential extra garbage to be collected.
+			// Might eventually become a global config option, if this is considered necessary.
+			//result = string.Intern(result);
+
+			return result;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/Unsafe/UnsafeUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ int\ StringToBytes(?:<[^>]*>)?\(byte\[\]\s+\w+(?:\s*=[^,)]*)?,\s*string\s+\w+(?:\s*=[^,)]*)?,\s*bool\s+\w+(?:\s*=[^,)]*)?\)
+		public static unsafe int StringToBytes(byte[] buffer, string value, bool needs16BitSupport)
+		{
+			int byteCount = needs16BitSupport ? value.Length * 2 : value.Length;
+
+			if (buffer.Length < byteCount)
+			{
+				throw new ArgumentException("Buffer is not large enough to contain the given string; a size of at least " + byteCount + " is required.");
+			}
+
+			GCHandle toHandle = default(GCHandle);
+
+			try
+			{
+				toHandle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+
+				if (needs16BitSupport)
+				{
+					if (BitConverter.IsLittleEndian)
+					{
+						fixed (char* charPtr1 = value)
+						{
+							ushort* fromPtr1 = (ushort*)charPtr1;
+							ushort* toPtr1 = (ushort*)toHandle.AddrOfPinnedObject().ToPointer();
+
+							for (int i = 0; i < byteCount; i += sizeof(ushort))
+							{
+								*toPtr1++ = *fromPtr1++;
+							}
+						}
+					}
+					else
+					{
+						fixed (char* charPtr2 = value)
+						{
+							byte* fromPtr2 = (byte*)charPtr2;
+							byte* toPtr2 = (byte*)toHandle.AddrOfPinnedObject().ToPointer();
+
+							for (int i = 0; i < byteCount; i += sizeof(ushort))
+							{
+								*toPtr2 = *(fromPtr2 + 1);
+								*(toPtr2 + 1) = *fromPtr2;
+
+								fromPtr2 += 2;
+								toPtr2 += 2;
+							}
+						}
+					}
+				}
+				else
+				{
+					if (BitConverter.IsLittleEndian)
+					{
+						fixed (char* charPtr3 = value)
+						{
+							byte* fromPtr3 = (byte*)charPtr3;
+							byte* toPtr3 = (byte*)toHandle.AddrOfPinnedObject().ToPointer();
+
+							for (int i = 0; i < byteCount; i += sizeof(byte))
+							{
+								fromPtr3++; // Skip every other string byte
+								*toPtr3++ = *fromPtr3++;
+							}
+						}
+					}
+					else
+					{
+						fixed (char* charPtr4 = value)
+						{
+							byte* fromPtr4 = (byte*)charPtr4;
+							byte* toPtr4 = (byte*)toHandle.AddrOfPinnedObject().ToPointer();
+
+							for (int i = 0; i < byteCount; i += sizeof(byte))
+							{
+								*toPtr4++ = *fromPtr4++;
+								fromPtr4++; // Skip every other string byte
+							}
+						}
+					}
+				}
+			}
+			finally
+			{
+				if (toHandle.IsAllocated)
+				{
+					toHandle.Free();
+				}
+			}
+
+			return byteCount;
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/Unsafe/UnsafeUtilities.cs
+//== METHOD (?m)^[ \t]*public\ static\ void\ MemoryCopy(?:<[^>]*>)?\(object\s+\w+(?:\s*=[^,)]*)?,\s*object\s+\w+(?:\s*=[^,)]*)?,\s*int\s+\w+(?:\s*=[^,)]*)?,\s*int\s+\w+(?:\s*=[^,)]*)?,\s*int\s+\w+(?:\s*=[^,)]*)?\)
+		public static unsafe void MemoryCopy(object from, object to, int byteCount, int fromByteOffset, int toByteOffset)
+		{
+			GCHandle fromHandle = default(GCHandle);
+			GCHandle toHandle = default(GCHandle);
+
+			if (fromByteOffset % sizeof(ulong) != 0 || toByteOffset % sizeof(ulong) != 0)
+			{
+				throw new ArgumentException("Byte offset must be divisible by " + sizeof(ulong) + " (IE, sizeof(ulong))");
+			}
+
+			try
+			{
+				int restBytes = byteCount % sizeof(ulong);
+				int ulongCount = (byteCount - restBytes) / sizeof(ulong);
+				int fromOffsetCount = fromByteOffset / sizeof(ulong);
+				int toOffsetCount = toByteOffset / sizeof(ulong);
+
+				fromHandle = GCHandle.Alloc(from, GCHandleType.Pinned);
+				toHandle = GCHandle.Alloc(to, GCHandleType.Pinned);
+
+				ulong* fromUlongPtr = (ulong*)fromHandle.AddrOfPinnedObject().ToPointer();
+				ulong* toUlongPtr = (ulong*)toHandle.AddrOfPinnedObject().ToPointer();
+
+				if (fromOffsetCount > 0)
+				{
+					fromUlongPtr += fromOffsetCount;
+				}
+
+				if (toOffsetCount > 0)
+				{
+					toUlongPtr += toOffsetCount;
+				}
+
+				for (int i = 0; i < ulongCount; i++)
+				{
+					*toUlongPtr++ = *fromUlongPtr++;
+				}
+
+				if (restBytes > 0)
+				{
+					byte* fromBytePtr = (byte*)fromUlongPtr;
+					byte* toBytePtr = (byte*)toUlongPtr;
+
+					for (int i = 0; i < restBytes; i++)
+					{
+						*toBytePtr++ = *fromBytePtr++;
+					}
+				}
+			}
+			finally
+			{
+				if (fromHandle.IsAllocated)
+				{
+					fromHandle.Free();
+				}
+
+				if (toHandle.IsAllocated)
+				{
+					toHandle.Free();
+				}
+			}
+		}

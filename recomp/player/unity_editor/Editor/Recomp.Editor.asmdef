@@ -1,0 +1,12 @@
+{
+    "name": "Recomp.Editor",
+    "rootNamespace": "Recomp.Editor",
+    "references": [
+        "PortTest.Editor",
+        "PortTest.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false
+}

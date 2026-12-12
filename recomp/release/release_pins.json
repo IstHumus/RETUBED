@@ -1,0 +1,54 @@
+{
+ "about": "What the Windows release zip carries besides RETUBED's own files, where each piece comes from and under which license. recomp/release/build_release.py builds the zip from a local cache only; it downloads (with --fetch) only entries whose url is given, and refuses an archive whose sha256 differs from a pinned one. sha256 null = not pinned yet: the first --fetch prints the hash for the lead to pin. Tools shared with the converter's bootstrap (rewind, roslyn, netstandard-ref, the Unity packages) are pinned in recomp/pins.json and referenced here by name.",
+ "game": {
+  "about": "The input checks recomplauncher.json carries for the one supported build. sha256 and size: recomp/supported.json (APK) and recomp/player/convert_content.py SUPPORTED (content file). crc32 of the APK: computed from the file with that SHA-256 (zlib.crc32), for RecompLauncher's dumps (verified-copy badge).",
+  "apk_crc32": "744556e2",
+  "content_size": 2783160088
+ },
+ "components": {
+  "python": {
+   "version": "3.12.10", "kind": "python-embed", "dest": "python",
+   "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip", "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3",
+   "license": "PSF-2.0 (Python Software Foundation License)", "license_files": ["LICENSE.txt"],
+   "about": "python.org's Windows embeddable package. build_release.py unpacks python312.zip into Lib/ and drops python312._pth, so python.exe finds its standard library by the Lib/os.py landmark and puts the script's folder on sys.path like a normal installation (the converter's scripts rely on that)."
+  },
+  "python-packages": {
+   "kind": "wheels", "dest": "python/Lib/site-packages", "requirements": "recomp/player/requirements-content.txt",
+   "wheels_sha256": {"archspec-0.2.9-py3-none-any.whl": "67351c3a1284f965d3c610ba0c1f793718c207ecb9b071779090372eb2884c6c", "astc_encoder_py-0.1.12-cp37-abi3-win_amd64.whl": "a45d375fc6b0ff2cd3d772aab3eef19a6b7f3e067306e11fab37820ea9576121", "attrs-26.1.0-py3-none-any.whl": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309", "brotli-1.2.1-cp312-cp312-win_amd64.whl": "f5342b8256476554b4045db8b7bf4dc4044d0405485f220f0cd80764bc0d7faf", "etcpak-0.9.15-cp37-abi3-win_amd64.whl": "669d902eeb774bc6d4df226183c09c3d03c9fc0f47b4c0c20030fc2b39eec2f2", "fmod_toolkit-0.1.3-cp38-abi3.abi3t-win_amd64.whl": "a56432c291d0cfbf9e88dcb94e144bc9f244672590871398f8e1891d5d6f3c2e", "fsspec-2024.6.1-py3-none-any.whl": "3cb443f8bcd2efb31295a5b9fdb02aee81d8452c80d28f97a6d0959e6cee101e", "lz4-4.4.5-cp312-cp312-win_amd64.whl": "713a777de88a73425cf08eb11f742cd2c98628e79a8673d6a52e3c5f0c116f33", "pillow-11.0.0-cp312-cp312-win_amd64.whl": "8ec4a89295cd6cd4d1058a5e6aec6bf51e0eaaf9714774e1bfac7cfc9051db47", "texture2ddecoder-1.0.6-cp311-abi3-win_amd64.whl": "1bad8209d9dfbfc7daf13ea2e545236ea2bbc1e423b2992b6e7563909975a47b", "unitypy-1.25.4-cp312-cp312-win_amd64.whl": "5e3f6fa44e23e7fc52a32f128d709a97901e0d10e3d87e0b602c5f5a58e3a4ef"},
+   "license": "per package (THIRD_PARTY/THIRD_PARTY.md): UnityPy MIT, astc-encoder-py MIT, Pillow MIT-CMU, ...",
+   "about": "--fetch: pip download --only-binary=:all: --platform win_amd64 --python-version 3.12 of the pinned requirements (and their dependencies); each wheel is unpacked into site-packages. wheels_sha256 is filled from the first fetch."
+  },
+  "dotnet": {
+   "version": "10.0.15", "kind": "zip", "dest": "dotnet",
+   "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-win-x64.zip", "sha256": "c9f219ad2ec570478f4b1950ae56f88a48e76cabba75e7f54764a1d8a9009e87",
+   "license": "MIT (.NET runtime; third-party notices in ThirdPartyNotices.txt)", "license_files": ["LICENSE.txt", "ThirdPartyNotices.txt"],
+   "about": "The .NET runtime (no SDK) that runs Roslyn's csc.dll and the converter's helper tools (IlppHost, MetaSurface, QuietStubs, built at conversion time). Rewind is a self-contained .NET program and brings its own."
+  },
+  "rewind": {"pins": "rewind", "dest": "tools/rewind", "parts": ["current"], "license": "Apache-2.0 (NOTICE kept: current/licenses)"},
+  "roslyn": {"pins": "roslyn", "dest": "tools/roslyn", "license": "MIT"},
+  "netstandard-ref": {"pins": "netstandard-ref", "dest": "tools/netstandard-ref", "license": "MIT"},
+  "com.unity.entities": {"pins": "com.unity.entities", "dest": "tools/unity-packages/com.unity.entities", "license": "Unity Companion License"},
+  "com.unity.collections": {"pins": "com.unity.collections", "dest": "tools/unity-packages/com.unity.collections", "license": "Unity Companion License"},
+  "com.unity.nuget.mono-cecil": {"pins": "com.unity.nuget.mono-cecil", "dest": "tools/unity-packages/com.unity.nuget.mono-cecil", "license": "Unity Companion License (Mono.Cecil: MIT)"},
+  "empty-player": {
+   "kind": "folder", "dest": "player/RETUBED", "exclude": ["*_DoNotShip"],
+   "license": "Unity runtime (Unity terms of service; runtime distribution with a Unity-made application) and Unity packages (Unity Companion License); RETUBED kit assemblies MIT",
+   "about": "Built by the project with Unity 6000.3.3f1 (recomp/player/unity_editor, RECOMP_VENDOR=strip, RECOMP_GAME_SETTINGS=apk). No game code, no vendor binaries."
+  },
+  "vendor": {
+   "kind": "folder", "dest": "vendor", "variant": "bundled",
+   "files": ["fmodstudio.dll", "resonanceaudio.dll", "atmokyTrueSpatial.dll", "FMODUnity.dll", "FMODUnityResonance.dll",
+             "FMODUnityHaptics.dll"],
+   "license": "FMOD for Unity 2.03.12: FMOD EULA (Firelight Technologies); atmoky trueSpatial for FMOD 2.2.1: atmoky license",
+   "credits": ["Made with FMOD Studio by Firelight Technologies Pty Ltd.", "Spatial audio by atmoky trueSpatial (atmoky GmbH)."],
+   "about": "User decision 2026-12-09: FMOD and atmoky are packaged in the release zip (never in the source tree, the export or git). The folder is recomp/player/build_vendor.py's output without haptics_sdk.dll (Meta haptics stay optional: fetched during the build when the player ticks the option). The native DLLs are checked against build_vendor.py's NATIVE hashes; the three FMOD for Unity assemblies are compiled by build_vendor.py (their hashes depend on the compiler and the empty player, so they are recorded in RELEASE_FILES.tsv only)."
+  },
+  "platform-tools": {
+   "version": "35.0.2", "kind": "zip", "dest": "platform-tools", "optional": "build_release.py --no-platform-tools leaves it out",
+   "url": "https://dl.google.com/android/repository/platform-tools_r35.0.2-win.zip", "sha256": "2975a3eac0b19182748d64195375ad056986561d994fffbdc64332a516300bb9",
+   "license": "Apache-2.0 (adb source, AOSP; third-party notices in NOTICE.txt); the prebuilt download is offered under Google's Android SDK terms",
+   "license_files": ["NOTICE.txt"],
+   "about": "Google's SDK Platform-Tools for Windows: only adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll, NOTICE.txt and source.properties go into platform-tools/, where recomp/headset.py (RETUBED-headset.cmd) looks first. On by default (user decision 2026-12-09); the download page asks to accept the Android SDK terms. The URL follows Google's versioned naming and was not fetched while writing this pin (no downloads in that work package): the first --fetch confirms it and prints the SHA-256 to put here."
+  }
+ }
+}

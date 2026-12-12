@@ -1,0 +1,35 @@
+// Port-added (port/REPAIRS.md #049) - NOT recovered code. Footlong only: package structs (Input System, TextMeshPro)
+// whose internal fields the inlined package code reads. Field lists read from Unity.InputSystem.dll and
+// Unity.TextMeshPro.dll (Library/ScriptAssemblies) with System.Reflection.Metadata; see 028_portraw_template.cs.txt.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Footlong.PortCompat
+{
+	internal static unsafe partial class __CLASS__
+	{
+		[StructLayout(LayoutKind.Sequential)]
+		public struct InternedStringRaw
+		{
+			public string m_StringOriginalCase;
+			public string m_StringLowerCase;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct TMP_LinkInfoRaw
+		{
+			public TMPro.TMP_Text textComponent;
+			public int hashCode;
+			public int linkIdFirstCharacterIndex;
+			public int linkIdLength;
+			public int linkTextfirstCharacterIndex;
+			public int linkTextLength;
+			public char[] linkID;
+		}
+
+		public static ref InternedStringRaw Of(ref UnityEngine.InputSystem.Utilities.InternedString x) => ref Unsafe.As<UnityEngine.InputSystem.Utilities.InternedString, InternedStringRaw>(ref x);
+		public static InternedStringRaw Get(UnityEngine.InputSystem.Utilities.InternedString x) => Unsafe.As<UnityEngine.InputSystem.Utilities.InternedString, InternedStringRaw>(ref x);
+		public static ref TMP_LinkInfoRaw Of(ref TMPro.TMP_LinkInfo x) => ref Unsafe.As<TMPro.TMP_LinkInfo, TMP_LinkInfoRaw>(ref x);
+		public static TMP_LinkInfoRaw Get(TMPro.TMP_LinkInfo x) => Unsafe.As<TMPro.TMP_LinkInfo, TMP_LinkInfoRaw>(ref x);
+	}
+}

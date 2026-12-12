@@ -1,0 +1,28 @@
+{
+    "name": "PortTest.Game",
+    "rootNamespace": "PortTest",
+    "references": [
+        "Footlong",
+        "Footlong.Content.System",
+        "Footlong.Content.Definitions",
+        "Unity.XR.CoreUtils",
+        "Unity.XR.Management",
+        "UnityEngine.SpatialTracking",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "FMODUnity",
+        "Footlong.Ballistics",
+        "Unity.Entities",
+        "Unity.Collections",
+        "DOTween",
+        "DOTween.Modules",
+        "Sirenix.Serialization",
+        "Sirenix.Serialization.Config",
+        "Sirenix.Utilities",
+        "Sirenix.OdinInspector.Attributes",
+        "LoopScrollRect.Runtime",
+        "UnityEngine.UI"
+    ],
+    "autoReferenced": true,
+    "allowUnsafeCode": false
+}

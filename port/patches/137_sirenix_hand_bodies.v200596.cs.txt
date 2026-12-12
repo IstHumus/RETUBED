@@ -1,0 +1,1745 @@
+//== FILE Sirenix.Serialization/Sirenix/Serialization/Utilities/GarbageFreeIterators.cs
+//== TYPE (?m)^[ \t]*public\ struct\ ListIterator\b
+		public struct ListIterator<T> : IDisposable
+		{
+			private bool isNull;
+			private List<T> list;
+			private List<T>.Enumerator enumerator;
+
+			/// <summary>
+			/// Creates a list iterator.
+			/// </summary>
+			public ListIterator(List<T> list)
+			{
+				this.isNull = list == null;
+				if (this.isNull)
+				{
+					this.list = null;
+					this.enumerator = new List<T>.Enumerator();
+				}
+				else
+				{
+					this.list = list;
+					this.enumerator = this.list.GetEnumerator();
+				}
+			}
+
+			/// <summary>
+			/// Gets the enumerator.
+			/// </summary>
+			public ListIterator<T> GetEnumerator()
+			{
+				return this;
+			}
+
+			/// <summary>
+			/// Gets the current value.
+			/// </summary>
+			public T Current
+			{
+				get
+				{
+					return this.enumerator.Current;
+				}
+			}
+
+			/// <summary>
+			/// Moves to the next value.
+			/// </summary>
+			public bool MoveNext()
+			{
+				if (this.isNull)
+				{
+					return false;
+				}
+				return this.enumerator.MoveNext();
+			}
+
+			/// <summary>
+			/// Disposes the iterator.
+			/// </summary>
+			public void Dispose()
+			{
+				this.enumerator.Dispose();
+			}
+		}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/Utilities/GarbageFreeIterators.cs
+//== TYPE (?m)^[ \t]*public\ struct\ HashsetIterator\b
+		public struct HashsetIterator<T> : IDisposable
+		{
+			private bool isNull;
+			private HashSet<T> hashset;
+			private HashSet<T>.Enumerator enumerator;
+
+			/// <summary>
+			/// Creates a hashset iterator.
+			/// </summary>
+			public HashsetIterator(HashSet<T> hashset)
+			{
+				this.isNull = hashset == null;
+				if (this.isNull)
+				{
+					this.hashset = null;
+					this.enumerator = new HashSet<T>.Enumerator();
+				}
+				else
+				{
+					this.hashset = hashset;
+					this.enumerator = this.hashset.GetEnumerator();
+				}
+			}
+
+			/// <summary>
+			/// Gets the enumerator.
+			/// </summary>
+			public HashsetIterator<T> GetEnumerator()
+			{
+				return this;
+			}
+
+			/// <summary>
+			/// Gets the current value.
+			/// </summary>
+			public T Current
+			{
+				get
+				{
+					return this.enumerator.Current;
+				}
+			}
+
+			/// <summary>
+			/// Moves to the next value.
+			/// </summary>
+			public bool MoveNext()
+			{
+				if (this.isNull)
+				{
+					return false;
+				}
+				return this.enumerator.MoveNext();
+			}
+
+			/// <summary>
+			/// Disposes the iterator.
+			/// </summary>
+			public void Dispose()
+			{
+				this.enumerator.Dispose();
+			}
+		}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/Utilities/GarbageFreeIterators.cs
+//== TYPE (?m)^[ \t]*public\ struct\ DictionaryIterator\b
+		public struct DictionaryIterator<T1, T2> : IDisposable
+		{
+			private Dictionary<T1, T2> dictionary;
+			private Dictionary<T1, T2>.Enumerator enumerator;
+			private bool isNull;
+
+			/// <summary>
+			/// Creates a dictionary iterator.
+			/// </summary>
+			public DictionaryIterator(Dictionary<T1, T2> dictionary)
+			{
+				this.isNull = dictionary == null;
+
+				if (this.isNull)
+				{
+					this.dictionary = null;
+					this.enumerator = new Dictionary<T1, T2>.Enumerator();
+				}
+				else
+				{
+					this.dictionary = dictionary;
+					this.enumerator = this.dictionary.GetEnumerator();
+				}
+			}
+
+			/// <summary>
+			/// Gets the enumerator.
+			/// </summary>
+			public DictionaryIterator<T1, T2> GetEnumerator()
+			{
+				return this;
+			}
+
+			/// <summary>
+			/// Gets the current value.
+			/// </summary>
+			public KeyValuePair<T1, T2> Current
+			{
+				get
+				{
+					return this.enumerator.Current;
+				}
+			}
+
+			/// <summary>
+			/// Moves to the next value.
+			/// </summary>
+			public bool MoveNext()
+			{
+				if (this.isNull)
+				{
+					return false;
+				}
+				return this.enumerator.MoveNext();
+			}
+
+			/// <summary>
+			/// Disposes the iterator.
+			/// </summary>
+			public void Dispose()
+			{
+				this.enumerator.Dispose();
+			}
+		}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/Utilities/GarbageFreeIterators.cs
+//== TYPE (?m)^[ \t]*public\ struct\ DictionaryValueIterator\b
+		public struct DictionaryValueIterator<T1, T2> : IDisposable
+		{
+			private Dictionary<T1, T2> dictionary;
+			private Dictionary<T1, T2>.Enumerator enumerator;
+			private bool isNull;
+
+			/// <summary>
+			/// Creates a dictionary value iterator.
+			/// </summary>
+			public DictionaryValueIterator(Dictionary<T1, T2> dictionary)
+			{
+				this.isNull = dictionary == null;
+
+				if (this.isNull)
+				{
+					this.dictionary = null;
+					this.enumerator = new Dictionary<T1, T2>.Enumerator();
+				}
+				else
+				{
+					this.dictionary = dictionary;
+					this.enumerator = this.dictionary.GetEnumerator();
+				}
+			}
+
+			/// <summary>
+			/// Gets the enumerator.
+			/// </summary>
+			public DictionaryValueIterator<T1, T2> GetEnumerator()
+			{
+				return this;
+			}
+
+			/// <summary>
+			/// Gets the current value.
+			/// </summary>
+			public T2 Current
+			{
+				get
+				{
+					return this.enumerator.Current.Value;
+				}
+			}
+
+			/// <summary>
+			/// Moves to the next value.
+			/// </summary>
+			public bool MoveNext()
+			{
+				if (this.isNull)
+				{
+					return false;
+				}
+				return this.enumerator.MoveNext();
+			}
+
+			/// <summary>
+			/// Disposes the iterator.
+			/// </summary>
+			public void Dispose()
+			{
+				this.enumerator.Dispose();
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs
+//== TYPE (?m)^[ \t]*public\ struct\ ListIterator\b
+		public struct ListIterator<T> : IDisposable
+		{
+			private bool isNull;
+			private List<T> list;
+			private List<T>.Enumerator enumerator;
+
+			/// <summary>
+			/// Creates a list iterator.
+			/// </summary>
+			public ListIterator(List<T> list)
+			{
+				this.isNull = list == null;
+				if (this.isNull)
+				{
+					this.list = null;
+					this.enumerator = new List<T>.Enumerator();
+				}
+				else
+				{
+					this.list = list;
+					this.enumerator = this.list.GetEnumerator();
+				}
+			}
+
+			/// <summary>
+			/// Gets the enumerator.
+			/// </summary>
+			public ListIterator<T> GetEnumerator()
+			{
+				return this;
+			}
+
+			/// <summary>
+			/// Gets the current value.
+			/// </summary>
+			public T Current
+			{
+				get
+				{
+					return this.enumerator.Current;
+				}
+			}
+
+			/// <summary>
+			/// Moves to the next value.
+			/// </summary>
+			public bool MoveNext()
+			{
+				if (this.isNull)
+				{
+					return false;
+				}
+				return this.enumerator.MoveNext();
+			}
+
+			/// <summary>
+			/// Disposes the iterator.
+			/// </summary>
+			public void Dispose()
+			{
+				this.enumerator.Dispose();
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs
+//== TYPE (?m)^[ \t]*public\ struct\ HashsetIterator\b
+		public struct HashsetIterator<T> : IDisposable
+		{
+			private bool isNull;
+			private HashSet<T> hashset;
+			private HashSet<T>.Enumerator enumerator;
+
+			/// <summary>
+			/// Creates a hashset iterator.
+			/// </summary>
+			public HashsetIterator(HashSet<T> hashset)
+			{
+				this.isNull = hashset == null;
+				if (this.isNull)
+				{
+					this.hashset = null;
+					this.enumerator = new HashSet<T>.Enumerator();
+				}
+				else
+				{
+					this.hashset = hashset;
+					this.enumerator = this.hashset.GetEnumerator();
+				}
+			}
+
+			/// <summary>
+			/// Gets the enumerator.
+			/// </summary>
+			public HashsetIterator<T> GetEnumerator()
+			{
+				return this;
+			}
+
+			/// <summary>
+			/// Gets the current value.
+			/// </summary>
+			public T Current
+			{
+				get
+				{
+					return this.enumerator.Current;
+				}
+			}
+
+			/// <summary>
+			/// Moves to the next value.
+			/// </summary>
+			public bool MoveNext()
+			{
+				if (this.isNull)
+				{
+					return false;
+				}
+				return this.enumerator.MoveNext();
+			}
+
+			/// <summary>
+			/// Disposes the iterator.
+			/// </summary>
+			public void Dispose()
+			{
+				this.enumerator.Dispose();
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs
+//== TYPE (?m)^[ \t]*public\ struct\ DictionaryIterator\b
+		public struct DictionaryIterator<T1, T2> : IDisposable
+		{
+			private Dictionary<T1, T2> dictionary;
+			private Dictionary<T1, T2>.Enumerator enumerator;
+			private bool isNull;
+
+			/// <summary>
+			/// Creates a dictionary iterator.
+			/// </summary>
+			public DictionaryIterator(Dictionary<T1, T2> dictionary)
+			{
+				this.isNull = dictionary == null;
+
+				if (this.isNull)
+				{
+					this.dictionary = null;
+					this.enumerator = new Dictionary<T1, T2>.Enumerator();
+				}
+				else
+				{
+					this.dictionary = dictionary;
+					this.enumerator = this.dictionary.GetEnumerator();
+				}
+			}
+
+			/// <summary>
+			/// Gets the enumerator.
+			/// </summary>
+			public DictionaryIterator<T1, T2> GetEnumerator()
+			{
+				return this;
+			}
+
+			/// <summary>
+			/// Gets the current value.
+			/// </summary>
+			public KeyValuePair<T1, T2> Current
+			{
+				get
+				{
+					return this.enumerator.Current;
+				}
+			}
+
+			/// <summary>
+			/// Moves to the next value.
+			/// </summary>
+			public bool MoveNext()
+			{
+				if (this.isNull)
+				{
+					return false;
+				}
+				return this.enumerator.MoveNext();
+			}
+
+			/// <summary>
+			/// Disposes the iterator.
+			/// </summary>
+			public void Dispose()
+			{
+				this.enumerator.Dispose();
+			}
+		}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs
+//== TYPE (?m)^[ \t]*public\ struct\ DictionaryValueIterator\b
+		public struct DictionaryValueIterator<T1, T2> : IDisposable
+		{
+			private Dictionary<T1, T2> dictionary;
+			private Dictionary<T1, T2>.Enumerator enumerator;
+			private bool isNull;
+
+			/// <summary>
+			/// Creates a dictionary value iterator.
+			/// </summary>
+			public DictionaryValueIterator(Dictionary<T1, T2> dictionary)
+			{
+				this.isNull = dictionary == null;
+
+				if (this.isNull)
+				{
+					this.dictionary = null;
+					this.enumerator = new Dictionary<T1, T2>.Enumerator();
+				}
+				else
+				{
+					this.dictionary = dictionary;
+					this.enumerator = this.dictionary.GetEnumerator();
+				}
+			}
+
+			/// <summary>
+			/// Gets the enumerator.
+			/// </summary>
+			public DictionaryValueIterator<T1, T2> GetEnumerator()
+			{
+				return this;
+			}
+
+			/// <summary>
+			/// Gets the current value.
+			/// </summary>
+			public T2 Current
+			{
+				get
+				{
+					return this.enumerator.Current.Value;
+				}
+			}
+
+			/// <summary>
+			/// Moves to the next value.
+			/// </summary>
+			public bool MoveNext()
+			{
+				if (this.isNull)
+				{
+					return false;
+				}
+				return this.enumerator.MoveNext();
+			}
+
+			/// <summary>
+			/// Disposes the iterator.
+			/// </summary>
+			public void Dispose()
+			{
+				this.enumerator.Dispose();
+			}
+		}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/DictionaryKeyUtility.cs
+//== TYPE (?m)^[ \t]*private\ class\ UnityObjectKeyComparer\b
+		private class UnityObjectKeyComparer<T> : IComparer<T>
+		{
+			public int Compare(T x, T y)
+			{
+				var a = (UnityEngine.Object)(object)x;
+				var b = (UnityEngine.Object)(object)y;
+
+				if (a == null && b == null) return 0;
+
+				if (a == null) return 1;
+				if (b == null) return -1;
+
+				return a.name.CompareTo(b.name);
+			}
+		}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/DictionaryKeyUtility.cs
+//== TYPE (?m)^[ \t]*private\ class\ FallbackKeyComparer\b
+		private class FallbackKeyComparer<T> : IComparer<T>
+		{
+			public int Compare(T x, T y)
+			{
+				return GetDictionaryKeyString(x).CompareTo(GetDictionaryKeyString(y));
+			}
+		}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/DictionaryKeyUtility.cs
+//== TYPE (?m)^[ \t]*public\ class\ KeyComparer\b
+		public class KeyComparer<T> : IComparer<T>
+		{
+			public readonly static KeyComparer<T> Default = new KeyComparer<T>();
+
+			private readonly IComparer<T> actualComparer;
+
+			public KeyComparer()
+			{
+				IDictionaryKeyPathProvider provider;
+
+				if (TypeToKeyPathProviders.TryGetValue(typeof(T), out provider))
+				{
+					this.actualComparer = (IComparer<T>)provider;
+				}
+				else if (typeof(IComparable).IsAssignableFrom(typeof(T)) || typeof(IComparable<T>).IsAssignableFrom(typeof(T)))
+				{
+					this.actualComparer = Comparer<T>.Default;
+				}
+				else if (typeof(UnityEngine.Object).IsAssignableFrom(typeof(T)))
+				{
+					this.actualComparer = new UnityObjectKeyComparer<T>();
+				}
+				else
+				{
+					this.actualComparer = new FallbackKeyComparer<T>();
+				}
+			}
+
+			/// <summary>
+			/// Not yet documented.
+			/// </summary>
+			/// <param name="x">Not yet documented.</param>
+			/// <param name="y">Not yet documented.</param>
+			/// <returns>Not yet documented.</returns>
+			public int Compare(T x, T y)
+			{
+				return this.actualComparer.Compare(x, y);
+			}
+		}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/Utilities/ImmutableList.cs
+//== TYPE (?m)^[ \t]*internal\ sealed\ class\ ImmutableList\ :\ IImmutableList<object>,\ IImmutableList,\ IList,\ ICollection,\ IEnumerable,\ IList<object>,\ ICollection<object>,\ IEnumerable<object>
+	internal sealed class ImmutableList : IImmutableList<object>
+	{
+		[SerializeField]
+		private IList innerList;
+
+		/// <summary>
+		/// Creates an immutable list around another list.
+		/// </summary>
+		public ImmutableList(IList innerList)
+		{
+			if (innerList == null)
+			{
+				throw new ArgumentNullException("innerList");
+			}
+
+			this.innerList = innerList;
+		}
+
+		/// <summary>
+		/// Number of items in the list.
+		/// </summary>
+		public int Count { get { return this.innerList.Count; } }
+
+		/// <summary>
+		///	Immutable list cannot be changed directly, so it's size is always fixed.
+		/// </summary>
+		public bool IsFixedSize { get { return true; } }
+
+		/// <summary>
+		/// Immutable list are always readonly.
+		/// </summary>
+		public bool IsReadOnly { get { return true; } }
+
+		/// <summary>
+		/// Returns <c>true</c> if the inner list is synchronized.
+		/// </summary>
+		public bool IsSynchronized { get { return this.innerList.IsSynchronized; } }
+
+		/// <summary>
+		/// Gets the sync root object.
+		/// </summary>
+		public object SyncRoot { get { return this.innerList.SyncRoot; } }
+
+		object IList.this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		object IList<object>.this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		/// <summary>
+		/// Index accessor.
+		/// </summary>
+		/// <param name="index">Index.</param>
+		public object this[int index] { get { return this.innerList[index]; } }
+
+		/// <summary>
+		/// Returns <c>true</c> if the item is contained in the list.
+		/// </summary>
+		/// <param name="value">The item's value.</param>
+		public bool Contains(object value)
+		{
+			return this.innerList.Contains(value);
+		}
+
+		/// <summary>
+		/// Copy the list to an array,
+		/// </summary>
+		/// <param name="array">Target array.</param>
+		/// <param name="arrayIndex">Index.</param>
+		public void CopyTo(object[] array, int arrayIndex)
+		{
+			this.innerList.CopyTo(array, arrayIndex);
+		}
+
+		/// <summary>
+		/// Copy the list to an array,
+		/// </summary>
+		/// <param name="array">Target array.</param>
+		/// <param name="index">Index.</param>
+		public void CopyTo(Array array, int index)
+		{
+			this.innerList.CopyTo(array, index);
+		}
+
+		/// <summary>
+		/// Gets an enumerator.
+		/// </summary>
+		public IEnumerator GetEnumerator()
+		{
+			return this.innerList.GetEnumerator();
+		}
+
+		IEnumerator IEnumerable.GetEnumerator()
+		{
+			return this.GetEnumerator();
+		}
+
+		IEnumerator<object> IEnumerable<object>.GetEnumerator()
+		{
+			foreach (var obj in this.innerList)
+			{
+				yield return obj;
+			}
+		}
+
+		int IList.Add(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Insert(int index, object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Remove(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Get the index of a value.
+		/// </summary>
+		/// <param name="value">The item's value.</param>
+		public int IndexOf(object value)
+		{
+			return this.innerList.IndexOf(value);
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		/// <param name="index">Index.</param>
+		void IList<object>.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		/// <param name="index">Index.</param>
+		/// <param name="item">Item.</param>
+		void IList<object>.Insert(int index, object item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		/// <param name="item">Item.</param>
+		void ICollection<object>.Add(object item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		void ICollection<object>.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		/// <param name="item">Item.</param>
+		bool ICollection<object>.Remove(object item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+	}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/Utilities/ImmutableList_1.cs
+//== TYPE (?m)^[ \t]*public\ sealed\ class\ ImmutableList<T>\ :\ IImmutableList<T>,\ IImmutableList,\ IList,\ ICollection,\ IEnumerable,\ IList<T>,\ ICollection<T>,\ IEnumerable<T>
+	public sealed class ImmutableList<T> : IImmutableList<T>
+	{
+		[SerializeField]
+		private IList<T> innerList;
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public ImmutableList(IList<T> innerList)
+		{
+			if (innerList == null)
+			{
+				throw new ArgumentNullException("innerList");
+			}
+
+			this.innerList = innerList;
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public int Count { get { return this.innerList.Count; } }
+
+		bool ICollection.IsSynchronized { get { return false; } }
+		object ICollection.SyncRoot { get { return null; } }
+		bool IList.IsFixedSize { get { return true; } }
+		bool IList.IsReadOnly { get { return true; } }
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public bool IsReadOnly { get { return true; } }
+
+		object IList.this[int index]
+		{
+			get
+			{
+				return this[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		T IList<T>.this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public T this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public bool Contains(T item)
+		{
+			return this.innerList.Contains(item);
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public void CopyTo(T[] array, int arrayIndex)
+		{
+			this.innerList.CopyTo(array, arrayIndex);
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public IEnumerator<T> GetEnumerator()
+		{
+			return this.innerList.GetEnumerator();
+		}
+
+		void ICollection.CopyTo(Array array, int index)
+		{
+			this.innerList.CopyTo((T[])array, index);
+		}
+
+		void ICollection<T>.Add(T item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void ICollection<T>.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		bool ICollection<T>.Remove(T item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		IEnumerator IEnumerable.GetEnumerator()
+		{
+			return this.GetEnumerator();
+		}
+
+		int IList.Add(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		bool IList.Contains(object value)
+		{
+			return this.innerList.Contains((T)value);
+		}
+
+		int IList.IndexOf(object value)
+		{
+			return this.innerList.IndexOf((T)value);
+		}
+
+		void IList.Insert(int index, object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Remove(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList<T>.Insert(int index, T item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public int IndexOf(T item)
+		{
+			return this.innerList.IndexOf(item);
+		}
+
+		void IList<T>.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+	}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/Utilities/ImmutableList_2.cs
+//== TYPE (?m)^[ \t]*public\ sealed\ class\ ImmutableList<TList,\ TElement>\ :\ IImmutableList<TElement>,\ IImmutableList,\ IList,\ ICollection,\ IEnumerable,\ IList<TElement>,\ ICollection<TElement>,\ IEnumerable<TElement>\ where\ TList\ :\ IList<TElement>
+	public sealed class ImmutableList<TList, TElement> : IImmutableList<TElement> where TList : IList<TElement>
+	{
+		private TList innerList;
+
+		/// <summary>
+		/// Creates an immutable list around another list.
+		/// </summary>
+		public ImmutableList(TList innerList)
+		{
+			if (innerList == null)
+			{
+				throw new ArgumentNullException("innerList");
+			}
+
+			this.innerList = innerList;
+		}
+
+		/// <summary>
+		/// Number of items in the list.
+		/// </summary>
+		public int Count { get { return this.innerList.Count; } }
+
+		bool ICollection.IsSynchronized { get { return false; } }
+		object ICollection.SyncRoot { get { return null; } }
+		bool IList.IsFixedSize { get { return true; } }
+		bool IList.IsReadOnly { get { return true; } }
+
+		/// <summary>
+		/// Immutable list are always readonly.
+		/// </summary>
+		public bool IsReadOnly { get { return true; } }
+
+		object IList.this[int index]
+		{
+			get
+			{
+				return this[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		TElement IList<TElement>.this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		/// <summary>
+		/// Index accessor.
+		/// </summary>
+		/// <param name="index">Index.</param>
+		public TElement this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+		}
+
+		/// <summary>
+		/// Returns <c>true</c> if the item is contained in the list.
+		/// </summary>
+		public bool Contains(TElement item)
+		{
+			return this.innerList.Contains(item);
+		}
+
+		/// <summary>
+		/// Copies the list to an array.
+		/// </summary>
+		public void CopyTo(TElement[] array, int arrayIndex)
+		{
+			this.innerList.CopyTo(array, arrayIndex);
+		}
+
+		/// <summary>
+		/// Gets an enumerator.
+		/// </summary>
+		public IEnumerator<TElement> GetEnumerator()
+		{
+			return this.innerList.GetEnumerator();
+		}
+
+		void ICollection.CopyTo(Array array, int index)
+		{
+			this.innerList.CopyTo((TElement[])array, index);
+		}
+
+		void ICollection<TElement>.Add(TElement item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void ICollection<TElement>.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		bool ICollection<TElement>.Remove(TElement item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		IEnumerator IEnumerable.GetEnumerator()
+		{
+			return this.GetEnumerator();
+		}
+
+		int IList.Add(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		bool IList.Contains(object value)
+		{
+			return this.innerList.Contains((TElement)value);
+		}
+
+		int IList.IndexOf(object value)
+		{
+			return this.innerList.IndexOf((TElement)value);
+		}
+
+		void IList.Insert(int index, object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Remove(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList<TElement>.Insert(int index, TElement item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Gets the index of an item.
+		/// </summary>
+		public int IndexOf(TElement item)
+		{
+			return this.innerList.IndexOf(item);
+		}
+
+		void IList<TElement>.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+	}
+//== FILE Sirenix.Serialization/Sirenix/Serialization/BaseDictionaryKeyPathProvider_1.cs
+//== TYPE (?m)^[ \t]*public\ abstract\ class\ BaseDictionaryKeyPathProvider<T>\ :\ IDictionaryKeyPathProvider<T>,\ IDictionaryKeyPathProvider,\ IComparer<T>
+	public abstract class BaseDictionaryKeyPathProvider<T> : IDictionaryKeyPathProvider<T>, IComparer<T>
+	{
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public abstract string ProviderID { get; }
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		/// <param name="pathStr">Not yet documented.</param>
+		/// <returns>Not yet documented.</returns>
+		public abstract T GetKeyFromPathString(string pathStr);
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		/// <param name="key">Not yet documented.</param>
+		/// <returns>Not yet documented.</returns>
+		public abstract string GetPathStringFromKey(T key);
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		/// <param name="x">Not yet documented.</param>
+		/// <param name="y">Not yet documented.</param>
+		/// <returns>Not yet documented.</returns>
+		public abstract int Compare(T x, T y);
+
+		int IDictionaryKeyPathProvider.Compare(object x, object y)
+		{
+			return this.Compare((T)x, (T)y);
+		}
+
+		object IDictionaryKeyPathProvider.GetKeyFromPathString(string pathStr)
+		{
+			return this.GetKeyFromPathString(pathStr);
+		}
+
+		string IDictionaryKeyPathProvider.GetPathStringFromKey(object key)
+		{
+			return this.GetPathStringFromKey((T)key);
+		}
+	}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/ImmutableList.cs
+//== TYPE (?m)^[ \t]*public\ sealed\ class\ ImmutableList\ :\ IImmutableList<object>,\ IImmutableList,\ IList,\ ICollection,\ IEnumerable,\ IList<object>,\ ICollection<object>,\ IEnumerable<object>
+	public sealed class ImmutableList : IImmutableList<object>
+	{
+		[SerializeField]
+		private IList innerList;
+
+		/// <summary>
+		/// Creates an immutable list around another list.
+		/// </summary>
+		public ImmutableList(IList innerList)
+		{
+			if (innerList == null)
+			{
+				throw new ArgumentNullException("innerList");
+			}
+
+			this.innerList = innerList;
+		}
+
+		/// <summary>
+		/// Number of items in the list.
+		/// </summary>
+		public int Count { get { return this.innerList.Count; } }
+
+		/// <summary>
+		///	Immutable list cannot be changed directly, so it's size is always fixed.
+		/// </summary>
+		public bool IsFixedSize { get { return true; } }
+
+		/// <summary>
+		/// Immutable list are always readonly.
+		/// </summary>
+		public bool IsReadOnly { get { return true; } }
+
+		/// <summary>
+		/// Returns <c>true</c> if the inner list is synchronized.
+		/// </summary>
+		public bool IsSynchronized { get { return this.innerList.IsSynchronized; } }
+
+		/// <summary>
+		/// Gets the sync root object.
+		/// </summary>
+		public object SyncRoot { get { return this.innerList.SyncRoot; } }
+
+		object IList.this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		object IList<object>.this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		/// <summary>
+		/// Index accessor.
+		/// </summary>
+		/// <param name="index">Index.</param>
+		public object this[int index] { get { return this.innerList[index]; } }
+
+		/// <summary>
+		/// Returns <c>true</c> if the item is contained in the list.
+		/// </summary>
+		/// <param name="value">The item's value.</param>
+		public bool Contains(object value)
+		{
+			return this.innerList.Contains(value);
+		}
+
+		/// <summary>
+		/// Copy the list to an array,
+		/// </summary>
+		/// <param name="array">Target array.</param>
+		/// <param name="arrayIndex">Index.</param>
+		public void CopyTo(object[] array, int arrayIndex)
+		{
+			this.innerList.CopyTo(array, arrayIndex);
+		}
+
+		/// <summary>
+		/// Copy the list to an array,
+		/// </summary>
+		/// <param name="array">Target array.</param>
+		/// <param name="index">Index.</param>
+		public void CopyTo(Array array, int index)
+		{
+			this.innerList.CopyTo(array, index);
+		}
+
+		/// <summary>
+		/// Gets an enumerator.
+		/// </summary>
+		public IEnumerator GetEnumerator()
+		{
+			return this.innerList.GetEnumerator();
+		}
+
+		IEnumerator IEnumerable.GetEnumerator()
+		{
+			return this.GetEnumerator();
+		}
+
+		IEnumerator<object> IEnumerable<object>.GetEnumerator()
+		{
+			foreach (var obj in this.innerList)
+			{
+				yield return obj;
+			}
+		}
+
+		int IList.Add(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Insert(int index, object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Remove(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Get the index of a value.
+		/// </summary>
+		/// <param name="value">The item's value.</param>
+		public int IndexOf(object value)
+		{
+			return this.innerList.IndexOf(value);
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		/// <param name="index">Index.</param>
+		void IList<object>.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		/// <param name="index">Index.</param>
+		/// <param name="item">Item.</param>
+		void IList<object>.Insert(int index, object item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		/// <param name="item">Item.</param>
+		void ICollection<object>.Add(object item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		void ICollection<object>.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Immutable list cannot be edited.
+		/// </summary>
+		/// <param name="item">Item.</param>
+		bool ICollection<object>.Remove(object item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+	}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/ImmutableList_1.cs
+//== TYPE (?m)^[ \t]*public\ sealed\ class\ ImmutableList<T>\ :\ IImmutableList<T>,\ IImmutableList,\ IList,\ ICollection,\ IEnumerable,\ IList<T>,\ ICollection<T>,\ IEnumerable<T>
+	public sealed class ImmutableList<T> : IImmutableList<T>
+	{
+		[SerializeField]
+		private IList<T> innerList;
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public ImmutableList(IList<T> innerList)
+		{
+			if (innerList == null)
+			{
+				throw new ArgumentNullException("innerList");
+			}
+
+			this.innerList = innerList;
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public int Count { get { return this.innerList.Count; } }
+
+		bool ICollection.IsSynchronized { get { return false; } }
+		object ICollection.SyncRoot { get { return null; } }
+		bool IList.IsFixedSize { get { return true; } }
+		bool IList.IsReadOnly { get { return true; } }
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public bool IsReadOnly { get { return true; } }
+
+		object IList.this[int index]
+		{
+			get
+			{
+				return this[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		T IList<T>.this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public T this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public bool Contains(T item)
+		{
+			return this.innerList.Contains(item);
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public void CopyTo(T[] array, int arrayIndex)
+		{
+			this.innerList.CopyTo(array, arrayIndex);
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public IEnumerator<T> GetEnumerator()
+		{
+			return this.innerList.GetEnumerator();
+		}
+
+		void ICollection.CopyTo(Array array, int index)
+		{
+			this.innerList.CopyTo((T[])array, index);
+		}
+
+		void ICollection<T>.Add(T item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void ICollection<T>.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		bool ICollection<T>.Remove(T item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		IEnumerator IEnumerable.GetEnumerator()
+		{
+			return this.GetEnumerator();
+		}
+
+		int IList.Add(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		bool IList.Contains(object value)
+		{
+			return this.innerList.Contains((T)value);
+		}
+
+		int IList.IndexOf(object value)
+		{
+			return this.innerList.IndexOf((T)value);
+		}
+
+		void IList.Insert(int index, object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Remove(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList<T>.Insert(int index, T item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Not yet documented.
+		/// </summary>
+		public int IndexOf(T item)
+		{
+			return this.innerList.IndexOf(item);
+		}
+
+		void IList<T>.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+	}
+//== FILE Sirenix.Utilities/Sirenix/Utilities/ImmutableList_2.cs
+//== TYPE (?m)^[ \t]*public\ sealed\ class\ ImmutableList<TList,\ TElement>\ :\ IImmutableList<TElement>,\ IImmutableList,\ IList,\ ICollection,\ IEnumerable,\ IList<TElement>,\ ICollection<TElement>,\ IEnumerable<TElement>\ where\ TList\ :\ IList<TElement>
+	public sealed class ImmutableList<TList, TElement> : IImmutableList<TElement> where TList : IList<TElement>
+	{
+		private TList innerList;
+
+		/// <summary>
+		/// Creates an immutable list around another list.
+		/// </summary>
+		public ImmutableList(TList innerList)
+		{
+			if (innerList == null)
+			{
+				throw new ArgumentNullException("innerList");
+			}
+
+			this.innerList = innerList;
+		}
+
+		/// <summary>
+		/// Number of items in the list.
+		/// </summary>
+		public int Count { get { return this.innerList.Count; } }
+
+		bool ICollection.IsSynchronized { get { return false; } }
+		object ICollection.SyncRoot { get { return null; } }
+		bool IList.IsFixedSize { get { return true; } }
+		bool IList.IsReadOnly { get { return true; } }
+
+		/// <summary>
+		/// Immutable list are always readonly.
+		/// </summary>
+		public bool IsReadOnly { get { return true; } }
+
+		object IList.this[int index]
+		{
+			get
+			{
+				return this[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		TElement IList<TElement>.this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+
+			set
+			{
+				throw new NotSupportedException("Immutable Lists cannot be edited.");
+			}
+		}
+
+		/// <summary>
+		/// Index accessor.
+		/// </summary>
+		/// <param name="index">Index.</param>
+		public TElement this[int index]
+		{
+			get
+			{
+				return this.innerList[index];
+			}
+		}
+
+		/// <summary>
+		/// Returns <c>true</c> if the item is contained in the list.
+		/// </summary>
+		public bool Contains(TElement item)
+		{
+			return this.innerList.Contains(item);
+		}
+
+		/// <summary>
+		/// Copies the list to an array.
+		/// </summary>
+		public void CopyTo(TElement[] array, int arrayIndex)
+		{
+			this.innerList.CopyTo(array, arrayIndex);
+		}
+
+		/// <summary>
+		/// Gets an enumerator.
+		/// </summary>
+		public IEnumerator<TElement> GetEnumerator()
+		{
+			return this.innerList.GetEnumerator();
+		}
+
+		void ICollection.CopyTo(Array array, int index)
+		{
+			this.innerList.CopyTo((TElement[])array, index);
+		}
+
+		void ICollection<TElement>.Add(TElement item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void ICollection<TElement>.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		bool ICollection<TElement>.Remove(TElement item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		IEnumerator IEnumerable.GetEnumerator()
+		{
+			return this.GetEnumerator();
+		}
+
+		int IList.Add(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Clear()
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		bool IList.Contains(object value)
+		{
+			return this.innerList.Contains((TElement)value);
+		}
+
+		int IList.IndexOf(object value)
+		{
+			return this.innerList.IndexOf((TElement)value);
+		}
+
+		void IList.Insert(int index, object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.Remove(object value)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList<TElement>.Insert(int index, TElement item)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		void IList.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+
+		/// <summary>
+		/// Gets the index of an item.
+		/// </summary>
+		public int IndexOf(TElement item)
+		{
+			return this.innerList.IndexOf(item);
+		}
+
+		void IList<TElement>.RemoveAt(int index)
+		{
+			throw new NotSupportedException("Immutable Lists cannot be edited.");
+		}
+	}

@@ -1,0 +1,38 @@
+# Exceptions for scan_public.py: <path glob in the public tree> TAB <rule> TAB <sha256 of the file or *> TAB <reason>
+# Each entry was reviewed. A sha256 pins the exact audited content: any change to the file is scanned again.
+# Never add an exception for game code or game data that the patch audit (recomp/audit) has not cleared, and never for
+# a secret other than a hash pin. The FMOD key variable rule cannot be excepted.
+port/patches/135_sirenix_bodies.v200596.cs.txt	recovered-source	d9afbf5ed308755d9f28d795d016f408ec10c01b44ec7665f544002c6e76c0c1	Odin Serializer rev ba19025 method bodies (Apache-2.0, LICENSES/OdinSerializer-Apache-2.0.txt); the game ships this open-source code, so it equals the recovered text (audit #135, class e)
+port/patches/137_sirenix_hand_bodies.v200596.cs.txt	recovered-source	18109a56addf91f1b030b9685dcf9768088b4dc161bc590a84bd9168ad18e3dc	Odin Serializer rev ba19025 types (Apache-2.0); audit #137, class e
+port/patches/138_sirenix_utilities_bodies.v200596.cs.txt	recovered-source	d78cf2efab08a32053188c50fc86d2abf06d80c67517b4769c6860095d1abcb6	Sirenix.Utilities bodies whose every non-trivial line is Odin Serializer rev ba19025 Utilities source (Apache-2.0); audit #138, class e
+port/patches/180_loopscrollrect_source.v200596.cs.txt	recovered-source	dcd462109e82a121cb256cd5b750aaa26181aac8104c9e1a1cb453d3895f35d0	LoopScrollRect source at cb18906 (MIT, LICENSES/LoopScrollRect-MIT.txt); audit #180, class e
+port/patches/181_markdig_source.v200596.cs.txt	recovered-source	29bdc48fcc53201a14a4a9abcdcc1c12d636d1ae382a15cd31d597d12a7ac057	Markdig source at 8e22754 down-leveled to C# 9 (BSD-2-Clause, LICENSES/Markdig-BSD-2-Clause.txt); audit #181, class e
+port/patches/181_markdig_source.v200596.cs.txt	oversized	29bdc48fcc53201a14a4a9abcdcc1c12d636d1ae382a15cd31d597d12a7ac057	the whole Markdig assembly in one table (1.2 MB of BSD-2-Clause source)
+port/patches/181_markdig_source.v200596.cs.txt	secret	29bdc48fcc53201a14a4a9abcdcc1c12d636d1ae382a15cd31d597d12a7ac057	a Markdig git commit id inside Markdig's own source (BSD-2-Clause), not a key
+port/patches/181_Markdig_reference_source.py	secret	d151a86223e47473cf0355cf3798069db4c7c3c36d50dc8d081bc9abc3005420	the Markdig commit id the reference source is pinned to (provenance), not a key
+recomp/SPIKES.md	secret	28a7f3de532b7b6a294a9059596c853ee28211bf870b949311e8c9d2b49d26e1	the Rewind release's git commit id in its version string (provenance), not a key
+recomp/pins.json	secret	1d17fad22d708ef8cd54ffc3cc1b2bb0d20dc5c7368f5f1cb0a720fc1e52df2e	sha256 pins of the tools the bootstrap downloads (integrity checks), not keys
+recomp/supported.json	secret	24dce575f43d133061c78953f532d69fa805c7fde8e793d537dee59d5d326de7	sha256 of the supported APK / container and of the pinned Rewind release, one git commit id: integrity pins, not keys
+recomp/player/build_vendor.py	secret	79c15f4eb4f1af26683406602d73aa676ad668b0e2c79f6ad55fc5c7cfc6cbbd	sha256 pins of the vendor downloads the player supplies (FMOD, atmoky, haptics), not keys
+recomp/player/convert_content.py	secret	5fd64f9912f2b1795f61a788f9dc76c657b85ecf981e03e86a4f0820a47437fd	sha256 of the supported APK, data.unity3d and content container (the version check), not keys
+recomp/tests/test_recomp.py	secret	4ece099c4fe2e47bdd61c56e4ee880aa9069b34ac5c3596313eb10c6a89a6741	sha256("abc"), the public FIPS 180-2 test vector of a unit test (pinned to the file after fixes/recomp__tests__test_recomp.py.diff)
+port/patches/016_Audio_fmod_callbacks.py	vendor-file	1f31043a304db1a50bda900398ea00c6c50272c7a58cad1368402f3d8ace513f	our repair script, named after the FMOD calls it fixes: source text, not a vendor file
+port/patches/066_global_fmod_try_get_event_description.py	vendor-file	02eb190a5d162e3aab39ac1fe68e93f4f92accbdb2a28e1d91d7d177de081728	our repair script named after an FMOD call: source text, not a vendor file
+port/patches/068_Audio_keep_fmod_file_callbacks_alive.py	vendor-file	0e1f0d77e4d12f9c15ab94da7a6b6c70c578d40fe5fd3f3c076ece94bbae5eb0	our repair script named after FMOD callbacks: source text, not a vendor file
+port/patches/083_global_fmod_guid_data4.py	vendor-file	7b5f0d7c0ba1c85ca5bc345b93c6d0b47b2473e1d8bbb5ac2b605449a4ae0066	our repair script named after FMOD GUIDs: source text, not a vendor file
+port/patches/318_atmoky_runtime_repairs.py	vendor-file	9ddd2f6b192a13e485287576d016a1f5cb82f0b828b501300e80c7ae998f8712	our repair of the recovered atmoky managed code: source text, not a vendor file
+port/unity_test_kit/Assets/PortTest/Editor/FmodPluginsSetup.cs	vendor-file	b3f3fbf186bc4e0d1351a83e02c8ea0a702d1ef0f19e0394c5fb89eb67cbe84a	our editor script that registers FMOD plugins: source text, not a vendor file
+port/unity_test_kit/Assets/PortTest/Fmod/FmodBankSmokeTest.cs	vendor-file	407a5581bc22d98f80d1ad526efec0de7e8bcb18e3949e3ee5ea8c7284bf1bcb	our probe of FMOD banks: source text, not a vendor file
+port/unity_test_kit/Assets/PortTest/Fmod/PortTest.Fmod.asmdef	vendor-file	e1d37760571f0adfe3935b53bd24a778ff000af1345bbd9ac9072e4f4aca946e	our assembly definition for the FMOD probe: text, not a vendor file
+port/unity_test_kit/Assets/PortTest/Game/AtmokyProbe.cs	vendor-file	486b9470247c986beb7c00d31544f442c80b6c46daf80165c758ea985b577244	our probe of the atmoky plugin: source text, not a vendor file
+port/unity_test_kit/Assets/PortTest/Game/FmodKeyBoot.cs	vendor-file	b89294378c9698d41c0a54ae9325ca723e1fe0c0f2ea9b63f2069218a45f9626	our boot hook that hands the key derived at run time to FMOD; holds no key: source text, not a vendor file
+port/unity_test_kit/tools/fmod_key.py	vendor-file	735f882da47a1b5beb23d689a9f9b28f44789d6064b57576d90e9063218d27df	our tool that derives the key from the player's files in memory and never writes it: source text, not a vendor file
+port/vendor_patches/patch_fmod_for_unity.py	vendor-file	4f7b1e301e11f1b2a8d24034e9fe7b1545d9a53e336e1bdb7a5ff4bf125b070c	our patch script for the FMOD for Unity package the player downloads: source text, not a vendor file
+MANIFEST.tsv	secret	*	the export manifest: sha256 of every exported file, written by export_public.py
+recomp/export/scan_exceptions.tsv	secret	*	this file: sha256 pins of the audited payloads above
+recomp/release/recomplauncher.json	secret	47839bc5685f3658dc3f44a51eeb40fdc333a5133e7e958269b846bf38918a25	RecompLauncher manifest: sha256 of the supported APK and content file (checked when the player picks them), not keys
+recomplauncher.json	secret	47839bc5685f3658dc3f44a51eeb40fdc333a5133e7e958269b846bf38918a25	the root copy of recomp/release/recomplauncher.json: the same two sha256 pins, not keys
+recomp/release/release_pins.json	secret	850b0aa871743aeca2bed675bcdc506e4699d5472a57d0553f6ffc75f0534762	sha256 pins of the packages the release zip carries (integrity checks), not keys
+port/unity_test_kit/tools/perf_sampler.py	abs-path	5d48bb59285ff621ab11103cb1ec32ca0b482c08646906483fb61e10b84a4b94	generic tool locations only (the adb install folder and Virtual Desktop's shared log); no user path
+README.md	secret	85db756a090ff0b0a359f79d26b6f037ec0042fbfc65165428d7446acc78b5f7	the BitTorrent info-hash of the release zip in its magnet link: public by design
+torrents/RETUBED-v0.2.4-Windows-x64.zip.torrent	binary	bbd6d7ffabe94a1723c013a889ba8e5c621604721788ddd106dcdbc8741f7eac	the .torrent of the published v0.2.4

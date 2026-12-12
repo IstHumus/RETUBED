@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.XR;
+
+namespace PortTest
+{
+    // PORT (wp-recomp, port/REPAIRS.md #400) - NOT recovered code: the PC-only graphics levers of the "Recomp Graphics"
+    // Configure page. Rule: every lever's first option is "Quest (...)" = the engine value the build already runs with
+    // (the Quest pipeline values RenderParity put into the project; the game's own Graphics tab untouched), and while a
+    // lever is at "Quest" this class does not touch the engine value at all - so the defaults reproduce today's picture
+    // by construction. A lever that was changed and is set back to Quest restores the exact value read before the first
+    // change. All levers apply at run time (no restart, no scene reload).
+    //
+    //   LOD Distance        QualitySettings.lodBias x {Quest 1x, 1.5, 2, 3, 4, 8}: LODGroup switch distances (pop-in).
+    //   Render Scale        URP asset renderScale: XR eye-buffer scale (URP sets XRDisplaySubsystem.scaleOfAllRenderTargets
+    //                       from it for every XR camera; also the spectator / desktop cameras). Quest value = 1.0 on PC
+    //                       (GraphicsSetter, which sets 1.2 on Quest, is only on the Android/Deckard platform prefabs).
+    //                       The game's own Graphics > Resolution Scale (XRSettings.renderViewportScale = choice /
+    //                       eyeTextureResolutionScale, capped at 1, computed when that choice changes) still applies.
+    //   Anti-Aliasing       URP asset msaaSampleCount (Quest 2x): URP passes it to the XR display every frame.
+    //   Anisotropic         QualitySettings.anisotropicFiltering: Quest = Enable (per texture), or ForceEnable (Unity's
+    //   Filtering           default global limits; never changed here, so going back is exact).
+    public static class RecompGraphics
+    {
+        public static readonly float[] LodScales = { 1f, 1.5f, 2f, 3f, 4f, 8f };
+        static readonly float[] RenderScaleSteps = { 0.8f, 1f, 1.2f, 1.4f, 1.6f, 1.8f, 2f };
+        static readonly int[] MsaaSteps = { 1, 2, 4, 8 };
+
+        public struct Snapshot
+        {
+            public float lodBias;
+            public int maximumLODLevel;
+            public int mipmapLimit;
+            public AnisotropicFiltering anisotropic;
+            public int qualityAntiAliasing;
+            public float renderScale;
+            public int msaa;
+            public float eyeTextureScale;
+
+            // eyeTextureScale is left out: with XR running URP writes it from renderScale every frame (derived, logged only)
+            public bool SameAs(Snapshot o) =>
+                lodBias == o.lodBias && maximumLODLevel == o.maximumLODLevel && mipmapLimit == o.mipmapLimit && anisotropic == o.anisotropic
+                && qualityAntiAliasing == o.qualityAntiAliasing && renderScale == o.renderScale && msaa == o.msaa;
+
+            public override string ToString() =>
+                $"lodBias {lodBias:0.###}, maxLOD {maximumLODLevel}, mipLimit {mipmapLimit}, aniso {anisotropic}, QS.antiAliasing {qualityAntiAliasing}, " +
+                $"URP renderScale {renderScale:0.###}, URP msaa {msaa}, XR eyeTextureScale {eyeTextureScale:0.###}";
+        }
+
+        public static UniversalRenderPipelineAsset Asset => GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+
+        public static Snapshot Read()
+        {
+            var a = Asset;
+            return new Snapshot
+            {
+                lodBias = QualitySettings.lodBias,
+                maximumLODLevel = QualitySettings.maximumLODLevel,
+                mipmapLimit = QualitySettings.globalTextureMipmapLimit,
+                anisotropic = QualitySettings.anisotropicFiltering,
+                qualityAntiAliasing = QualitySettings.antiAliasing,
+                renderScale = a != null ? a.renderScale : -1f,
+                msaa = a != null ? a.msaaSampleCount : -1,
+                eyeTextureScale = XRSettings.eyeTextureResolutionScale,
+            };
+        }
+
+        // the engine values before this class changed anything (read once, at boot: RenderParity's / the build's values)
+        public static Snapshot Base { get; private set; }
+        static bool haveBase;
+        static bool lodOver, scaleOver, msaaOver, anisoOver;
+
+        public static void CaptureBase()
+        {
+            if (haveBase) return;
+            Base = Read();
+            haveBase = true;
+            Debug.Log("[Recomp] graphics: build values (the \"Quest\" options) " + Base);
+        }
+
+        // ------------------------------------------------------------------ options
+
+        public static string[] LodLabels()
+        {
+            var a = new string[LodScales.Length];
+            for (int i = 0; i < a.Length; i++) a[i] = i == 0 ? "Quest (1x)" : LodScales[i].ToString("0.#", CultureInfo.InvariantCulture) + "x";
+            return a;
+        }
+
+        public static int LodIndex()
+        {
+            int i = Array.FindIndex(LodScales, x => Mathf.Approximately(x, RecompSettings.Current.lodBiasScale));
+            return i < 0 ? 0 : i;
+        }
+
+        // Render Scale: option 0 = Quest (0 in the settings), then the steps that differ from the build's value
+        public static List<float> RenderScaleOptions()
+        {
+            CaptureBase();
+            // in order of scale, the Quest option (0 = the build's value, untouched) in its place: 0.8x | Quest (1.0x) |
+            // 1.2x ... (user, 2026-12-09). The setting stores the scale (0 = Quest), never the option index.
+            var l = new List<float>();
+            bool placed = false;
+            foreach (var x in RenderScaleSteps)
+            {
+                if (!placed && x >= Base.renderScale - 0.001f) { l.Add(0f); placed = true; }
+                if (Mathf.Abs(x - Base.renderScale) > 0.001f) l.Add(x);
+            }
+            if (!placed) l.Add(0f);
+            return l;
+        }
+
+        public static string[] RenderScaleLabels(List<float> opts)
+        {
+            var a = new string[opts.Count];
+            for (int i = 0; i < a.Length; i++)
+                a[i] = opts[i] == 0f ? $"Quest ({Base.renderScale.ToString("0.0#", CultureInfo.InvariantCulture)}x)" : opts[i].ToString("0.0#", CultureInfo.InvariantCulture) + "x";
+            return a;
+        }
+
+        public static List<int> MsaaOptions()
+        {
+            CaptureBase();
+            // ordered by sample count, the Quest option (0 = the build's value, untouched) in its place: Off | Quest (2x
+            // MSAA) | 4x | 8x (user, round 12). The setting stores the sample count (0 = Quest), never the option index,
+            // so the order can change without touching saved choices.
+            var l = new List<int> { 0 };
+            foreach (var x in MsaaSteps) if (x != Base.msaa) l.Add(x);
+            l.Sort((a, b) => (a == 0 ? Base.msaa : a).CompareTo(b == 0 ? Base.msaa : b));
+            return l;
+        }
+
+        public static string MsaaName(int samples) => samples <= 1 ? "Off" : samples + "x MSAA";
+
+        public static string[] MsaaLabels(List<int> opts)
+        {
+            var a = new string[opts.Count];
+            // the label follows the option's VALUE (0 = Quest), never its position: one table (MsaaOptions) for both
+            // (recomp12: the labels still said Quest at position 0 after the options were reordered)
+            for (int i = 0; i < a.Length; i++) a[i] = opts[i] == 0 ? $"Quest ({MsaaName(Base.msaa)})" : MsaaName(opts[i]);
+            return a;
+        }
+
+        public static readonly string[] AnisotropicLabels = { "Quest (Per Texture)", "Forced On" };
+
+        // ------------------------------------------------------------------ apply
+
+        public static void Apply(RecompSettings s)
+        {
+            CaptureBase();
+            var a = Asset;
+            // LOD distance
+            if (!Mathf.Approximately(s.lodBiasScale, 1f))
+            {
+                float want = Base.lodBias * s.lodBiasScale;
+                if (QualitySettings.lodBias != want) QualitySettings.lodBias = want;
+                lodOver = true;
+            }
+            else if (lodOver)
+            {
+                QualitySettings.lodBias = Base.lodBias;
+                lodOver = false;
+            }
+            // render scale
+            if (a != null)
+            {
+                if (s.renderScale > 0f)
+                {
+                    if (a.renderScale != s.renderScale) a.renderScale = s.renderScale;
+                    scaleOver = true;
+                }
+                else if (scaleOver)
+                {
+                    a.renderScale = Base.renderScale;
+                    scaleOver = false;
+                }
+                // anti-aliasing
+                if (s.msaa > 0)
+                {
+                    if (a.msaaSampleCount != s.msaa) a.msaaSampleCount = s.msaa;
+                    msaaOver = true;
+                }
+                else if (msaaOver)
+                {
+                    a.msaaSampleCount = Base.msaa;
+                    msaaOver = false;
+                }
+            }
+            // anisotropic filtering
+            if (s.anisotropic == 1)
+            {
+                if (QualitySettings.anisotropicFiltering != AnisotropicFiltering.ForceEnable) QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+                anisoOver = true;
+            }
+            else if (anisoOver)
+            {
+                QualitySettings.anisotropicFiltering = Base.anisotropic;
+                anisoOver = false;
+            }
+        }
+
+        public static bool AnyOverride => lodOver || scaleOver || msaaOver || anisoOver;
+    }
+}

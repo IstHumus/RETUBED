@@ -1,0 +1,267 @@
+// Port-added (port/REPAIRS.md #028) - NOT recovered code.
+// IL2CPP inlined Unity engine code (NativeArray indexers/enumerators, RaycastHit/Ray/CombineInstance accessors, ...)
+// into the game, so the recovered code reads and writes those structs' PRIVATE fields. This class views a value of
+// such a struct through a mirror with the identical field layout (Unity 6000.3; checked by reflection on the engine
+// assemblies), which reproduces exactly what the shipped code did. Of(ref x) for variables (reads and writes),
+// Get(x) for values (reads). NativeArray/NativeSlice carry extra safety fields when ENABLE_UNITY_COLLECTIONS_CHECKS is
+// defined (editor, development players) - the mirrors follow the same define as the engine.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Jobs;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Footlong.PortCompat
+{
+	internal static unsafe partial class __CLASS__
+	{
+		[StructLayout(LayoutKind.Sequential)]
+		public struct NativeArrayRaw
+		{
+			public void* m_Buffer;
+			public int m_Length;
+#if ENABLE_UNITY_COLLECTIONS_CHECKS
+			public int m_MinIndex;
+			public int m_MaxIndex;
+			public AtomicSafetyHandle m_Safety;
+#endif
+			public Allocator m_AllocatorLabel;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct NativeArrayEnumeratorRaw<T> where T : struct
+		{
+			public NativeArray<T> m_Array;
+			public int m_Index;
+			public T value;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct NativeSliceRaw
+		{
+			public byte* m_Buffer;
+			public int m_Stride;
+			public int m_Length;
+#if ENABLE_UNITY_COLLECTIONS_CHECKS
+			public int m_MinIndex;
+			public int m_MaxIndex;
+			public AtomicSafetyHandle m_Safety;
+#endif
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct NativeSliceEnumeratorRaw<T> where T : struct
+		{
+			public NativeSlice<T> m_Array;
+			public int m_Index;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct RaycastHitRaw
+		{
+			public Vector3 m_Point;
+			public Vector3 m_Normal;
+			public uint m_FaceID;
+			public float m_Distance;
+			public Vector2 m_UV;
+			public EntityId m_Collider;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct RayRaw
+		{
+			public Vector3 m_Origin;
+			public Vector3 m_Direction;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct CombineInstanceRaw
+		{
+			public int m_MeshInstanceID;
+			public int m_SubMeshIndex;
+			public Matrix4x4 m_Transform;
+			public Vector4 m_LightmapScaleOffset;
+			public Vector4 m_RealtimeLightmapScaleOffset;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct EntityIdRaw
+		{
+			public int m_Data;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct JobHandleRaw
+		{
+			public ulong jobGroup;
+			public int version;
+			public int debugVersion;
+			public System.IntPtr debugInfo;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct SphericalHarmonicsL2Raw
+		{
+			public float shr0, shr1, shr2, shr3, shr4, shr5, shr6, shr7, shr8;
+			public float shg0, shg1, shg2, shg3, shg4, shg5, shg6, shg7, shg8;
+			public float shb0, shb1, shb2, shb3, shb4, shb5, shb6, shb7, shb8;
+		}
+
+		// Field lists read from the Unity 6000.3 engine assemblies (UnityEngine.CoreModule, ParticleSystemModule) with
+		// System.Reflection.Metadata (port/REPAIRS.md #049); identical declarations, identical layouts.
+		[StructLayout(LayoutKind.Sequential)]
+		public struct RenderTargetIdentifierRaw
+		{
+			public BuiltinRenderTextureType m_Type;
+			public int m_NameID;
+			public int m_InstanceID;
+			public System.IntPtr m_BufferPointer;
+			public int m_MipLevel;
+			public CubemapFace m_CubeFace;
+			public int m_DepthSlice;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct RenderTextureDescriptorRaw
+		{
+			public int width, height, msaaSamples, volumeDepth, mipCount;
+			public UnityEngine.Experimental.Rendering.GraphicsFormat _graphicsFormat;
+			public UnityEngine.Experimental.Rendering.GraphicsFormat stencilFormat;
+			public UnityEngine.Experimental.Rendering.GraphicsFormat depthStencilFormat;
+			public TextureDimension dimension;
+			public ShadowSamplingMode shadowSamplingMode;
+			public VRTextureUsage vrUsage;
+			public RenderTextureCreationFlags _flags;
+			public RenderTextureMemoryless memoryless;
+		}
+
+		[StructLayout(LayoutKind.Explicit)]
+		public struct Color32Raw
+		{
+			[FieldOffset(0)] public int rgba;
+			[FieldOffset(0)] public byte r;
+			[FieldOffset(1)] public byte g;
+			[FieldOffset(2)] public byte b;
+			[FieldOffset(3)] public byte a;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct MinMaxCurveRaw
+		{
+			public ParticleSystemCurveMode m_Mode;
+			public float m_CurveMultiplier;
+			public AnimationCurve m_CurveMin;
+			public AnimationCurve m_CurveMax;
+			public float m_ConstantMin;
+			public float m_ConstantMax;
+		}
+
+		// BCL value types (Mono corlib field lists)
+		public struct KeyValuePairRaw<TKey, TValue>
+		{
+			public TKey key;
+			public TValue value;
+		}
+
+		public struct NullableRaw<T> where T : struct
+		{
+			public bool hasValue;
+			public T value;
+		}
+
+		public static ref RenderTargetIdentifierRaw Of(ref RenderTargetIdentifier x) => ref Unsafe.As<RenderTargetIdentifier, RenderTargetIdentifierRaw>(ref x);
+		public static RenderTargetIdentifierRaw Get(RenderTargetIdentifier x) => Unsafe.As<RenderTargetIdentifier, RenderTargetIdentifierRaw>(ref x);
+		public static ref RenderTextureDescriptorRaw Of(ref RenderTextureDescriptor x) => ref Unsafe.As<RenderTextureDescriptor, RenderTextureDescriptorRaw>(ref x);
+		public static RenderTextureDescriptorRaw Get(RenderTextureDescriptor x) => Unsafe.As<RenderTextureDescriptor, RenderTextureDescriptorRaw>(ref x);
+		public static ref Color32Raw Of(ref Color32 x) => ref Unsafe.As<Color32, Color32Raw>(ref x);
+		public static Color32Raw Get(Color32 x) => Unsafe.As<Color32, Color32Raw>(ref x);
+		public static ref MinMaxCurveRaw Of(ref ParticleSystem.MinMaxCurve x) => ref Unsafe.As<ParticleSystem.MinMaxCurve, MinMaxCurveRaw>(ref x);
+		public static MinMaxCurveRaw Get(ParticleSystem.MinMaxCurve x) => Unsafe.As<ParticleSystem.MinMaxCurve, MinMaxCurveRaw>(ref x);
+		public static ref KeyValuePairRaw<TKey, TValue> Of<TKey, TValue>(ref System.Collections.Generic.KeyValuePair<TKey, TValue> x) => ref Unsafe.As<System.Collections.Generic.KeyValuePair<TKey, TValue>, KeyValuePairRaw<TKey, TValue>>(ref x);
+		public static KeyValuePairRaw<TKey, TValue> Get<TKey, TValue>(System.Collections.Generic.KeyValuePair<TKey, TValue> x) => Unsafe.As<System.Collections.Generic.KeyValuePair<TKey, TValue>, KeyValuePairRaw<TKey, TValue>>(ref x);
+		public static ref NullableRaw<T> Of<T>(ref T? x) where T : struct => ref Unsafe.As<T?, NullableRaw<T>>(ref x);
+		public static NullableRaw<T> Get<T>(T? x) where T : struct => Unsafe.As<T?, NullableRaw<T>>(ref x);
+
+		// Copies of the engine's private static vectors (Vector3.upVector, ...) for code that takes a `ref` to them
+		// (#036): a property (Vector3.up) cannot be referenced. Same values.
+		public static Vector2 Vector2_zero = Vector2.zero, Vector2_one = Vector2.one, Vector2_up = Vector2.up, Vector2_down = Vector2.down, Vector2_left = Vector2.left, Vector2_right = Vector2.right;
+		public static Vector3 Vector3_zero = Vector3.zero, Vector3_one = Vector3.one, Vector3_up = Vector3.up, Vector3_down = Vector3.down, Vector3_left = Vector3.left, Vector3_right = Vector3.right, Vector3_forward = Vector3.forward, Vector3_back = Vector3.back;
+
+		// BCL collections (Unity's Mono corlib field lists, read from MonoBleedingEdge/lib/mono/4.5): identical
+		// declarations get identical layouts from the runtime. List<T> is a class: its mirror is a class viewed through
+		// the same reference.
+		public sealed class ListRaw<T>
+		{
+			public T[] _items;
+			public int _size;
+			public int _version;
+			public object _syncRoot;
+		}
+
+		public struct ListEnumeratorRaw<T>
+		{
+			public System.Collections.Generic.List<T> _list;
+			public int _index;
+			public int _version;
+			public T _current;
+		}
+
+		public struct HashSetEnumeratorRaw<T>
+		{
+			public System.Collections.Generic.HashSet<T> _set;
+			public int _index;
+			public int _version;
+			public T _current;
+		}
+
+		public struct DictionaryKeyEnumeratorRaw<TKey, TValue>
+		{
+			public System.Collections.Generic.Dictionary<TKey, TValue> _dictionary;
+			public int _index;
+			public int _version;
+			public TKey _currentKey;
+		}
+
+		public struct DictionaryEnumeratorRaw<TKey, TValue>
+		{
+			public System.Collections.Generic.Dictionary<TKey, TValue> _dictionary;
+			public int _version;
+			public int _index;
+			public System.Collections.Generic.KeyValuePair<TKey, TValue> _current;
+			public int _getEnumeratorRetType;
+		}
+
+		public static ListRaw<T> Of<T>(System.Collections.Generic.List<T> x) => Unsafe.As<ListRaw<T>>(x);
+		public static ref ListEnumeratorRaw<T> Of<T>(ref System.Collections.Generic.List<T>.Enumerator x) => ref Unsafe.As<System.Collections.Generic.List<T>.Enumerator, ListEnumeratorRaw<T>>(ref x);
+		public static ListEnumeratorRaw<T> Get<T>(System.Collections.Generic.List<T>.Enumerator x) => Unsafe.As<System.Collections.Generic.List<T>.Enumerator, ListEnumeratorRaw<T>>(ref x);
+		public static ref HashSetEnumeratorRaw<T> Of<T>(ref System.Collections.Generic.HashSet<T>.Enumerator x) => ref Unsafe.As<System.Collections.Generic.HashSet<T>.Enumerator, HashSetEnumeratorRaw<T>>(ref x);
+		public static HashSetEnumeratorRaw<T> Get<T>(System.Collections.Generic.HashSet<T>.Enumerator x) => Unsafe.As<System.Collections.Generic.HashSet<T>.Enumerator, HashSetEnumeratorRaw<T>>(ref x);
+		public static ref DictionaryKeyEnumeratorRaw<TKey, TValue> Of<TKey, TValue>(ref System.Collections.Generic.Dictionary<TKey, TValue>.KeyCollection.Enumerator x) => ref Unsafe.As<System.Collections.Generic.Dictionary<TKey, TValue>.KeyCollection.Enumerator, DictionaryKeyEnumeratorRaw<TKey, TValue>>(ref x);
+		public static DictionaryKeyEnumeratorRaw<TKey, TValue> Get<TKey, TValue>(System.Collections.Generic.Dictionary<TKey, TValue>.KeyCollection.Enumerator x) => Unsafe.As<System.Collections.Generic.Dictionary<TKey, TValue>.KeyCollection.Enumerator, DictionaryKeyEnumeratorRaw<TKey, TValue>>(ref x);
+		public static ref DictionaryEnumeratorRaw<TKey, TValue> Of<TKey, TValue>(ref System.Collections.Generic.Dictionary<TKey, TValue>.Enumerator x) => ref Unsafe.As<System.Collections.Generic.Dictionary<TKey, TValue>.Enumerator, DictionaryEnumeratorRaw<TKey, TValue>>(ref x);
+		public static DictionaryEnumeratorRaw<TKey, TValue> Get<TKey, TValue>(System.Collections.Generic.Dictionary<TKey, TValue>.Enumerator x) => Unsafe.As<System.Collections.Generic.Dictionary<TKey, TValue>.Enumerator, DictionaryEnumeratorRaw<TKey, TValue>>(ref x);
+
+		public static ref NativeArrayRaw Of<T>(ref NativeArray<T> x) where T : struct => ref Unsafe.As<NativeArray<T>, NativeArrayRaw>(ref x);
+		public static NativeArrayRaw Get<T>(NativeArray<T> x) where T : struct => Unsafe.As<NativeArray<T>, NativeArrayRaw>(ref x);
+		public static ref NativeArrayEnumeratorRaw<T> Of<T>(ref NativeArray<T>.Enumerator x) where T : struct => ref Unsafe.As<NativeArray<T>.Enumerator, NativeArrayEnumeratorRaw<T>>(ref x);
+		public static NativeArrayEnumeratorRaw<T> Get<T>(NativeArray<T>.Enumerator x) where T : struct => Unsafe.As<NativeArray<T>.Enumerator, NativeArrayEnumeratorRaw<T>>(ref x);
+		public static ref NativeSliceRaw Of<T>(ref NativeSlice<T> x) where T : struct => ref Unsafe.As<NativeSlice<T>, NativeSliceRaw>(ref x);
+		public static NativeSliceRaw Get<T>(NativeSlice<T> x) where T : struct => Unsafe.As<NativeSlice<T>, NativeSliceRaw>(ref x);
+		public static ref NativeSliceEnumeratorRaw<T> Of<T>(ref NativeSlice<T>.Enumerator x) where T : struct => ref Unsafe.As<NativeSlice<T>.Enumerator, NativeSliceEnumeratorRaw<T>>(ref x);
+		public static NativeSliceEnumeratorRaw<T> Get<T>(NativeSlice<T>.Enumerator x) where T : struct => Unsafe.As<NativeSlice<T>.Enumerator, NativeSliceEnumeratorRaw<T>>(ref x);
+		public static ref RaycastHitRaw Of(ref RaycastHit x) => ref Unsafe.As<RaycastHit, RaycastHitRaw>(ref x);
+		public static RaycastHitRaw Get(RaycastHit x) => Unsafe.As<RaycastHit, RaycastHitRaw>(ref x);
+		public static ref RayRaw Of(ref Ray x) => ref Unsafe.As<Ray, RayRaw>(ref x);
+		public static RayRaw Get(Ray x) => Unsafe.As<Ray, RayRaw>(ref x);
+		public static ref CombineInstanceRaw Of(ref CombineInstance x) => ref Unsafe.As<CombineInstance, CombineInstanceRaw>(ref x);
+		public static CombineInstanceRaw Get(CombineInstance x) => Unsafe.As<CombineInstance, CombineInstanceRaw>(ref x);
+		public static ref EntityIdRaw Of(ref EntityId x) => ref Unsafe.As<EntityId, EntityIdRaw>(ref x);
+		public static EntityIdRaw Get(EntityId x) => Unsafe.As<EntityId, EntityIdRaw>(ref x);
+		public static ref JobHandleRaw Of(ref JobHandle x) => ref Unsafe.As<JobHandle, JobHandleRaw>(ref x);
+		public static JobHandleRaw Get(JobHandle x) => Unsafe.As<JobHandle, JobHandleRaw>(ref x);
+		public static ref SphericalHarmonicsL2Raw Of(ref SphericalHarmonicsL2 x) => ref Unsafe.As<SphericalHarmonicsL2, SphericalHarmonicsL2Raw>(ref x);
+		public static SphericalHarmonicsL2Raw Get(SphericalHarmonicsL2 x) => Unsafe.As<SphericalHarmonicsL2, SphericalHarmonicsL2Raw>(ref x);
+	}
+}

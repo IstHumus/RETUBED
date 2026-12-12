@@ -1,0 +1,788 @@
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/PaintingData.cs
+//== METHOD (?m)^\t\tpublic void RemoveAllHulls\(\)
+		public void RemoveAllHulls()
+		{
+			// 0x91956D4: Destroy() every hull (hulls re-read each pass, NRE on a null element), then the inlined
+			// List.Clear (_size = 0, _version++, Array.Clear(_items, 0, size) when size >= 1)
+			for (int i = 0; i < hulls.Count; i++)
+			{
+				hulls[i].Destroy();
+			}
+			hulls.Clear();
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/AxisAlignedBoxFitter.cs
+//== METHOD (?m)^\t\tpublic void Fit\(Hull hull, Vector3\[\] meshVertices, int\[\] meshIndices\)
+		public void Fit(Hull hull, Vector3[] meshVertices, int[] meshIndices)
+		{
+			// 0x918CA94: the inlined ConstructionPlane(c, n, t) - Vector3 statics zero (+0x0), up (+0x18), right (+0x3C)
+			Vector3[] selectedVertices = hull.GetSelectedVertices(meshVertices, meshIndices);
+			ConstructionPlane plane = new ConstructionPlane(Vector3.zero, Vector3.up, Vector3.right);
+			RotatedBoxFitter.ApplyToHull(RotatedBoxFitter.FindTightestBox(plane, selectedVertices), hull);
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/AlignedCapsuleFitter.cs
+//== METHOD (?m)^\t\tpublic CapsuleDef Fit\(Hull hull, Vector3\[\] meshVertices, int\[\] meshIndices\)
+		public CapsuleDef Fit(Hull hull, Vector3[] meshVertices, int[] meshIndices)
+		{
+			// 0x918BEC8: the inner Fit is called with x0 left undefined (it never reads `this`) - the receiver is `this`
+			Vector3[] hullVertices = null;
+			int[] hullIndices = null;
+			hull.FindConvexHull(meshVertices, meshIndices, out hullVertices, out hullIndices, showErrorInLog: false);
+			if (hullVertices != null && hullVertices.Length != 0)
+			{
+				return Fit(hullVertices, hullIndices);
+			}
+			return default;
+		}
+//== METHOD (?m)^\t\tpublic CapsuleDef Fit\(Vector3\[\] hullVertices, int\[\] hullIndices\)
+		public CapsuleDef Fit(Vector3[] hullVertices, int[] hullIndices)
+		{
+			// 0x918BF5C: x > y && x > z: normal right, tangent forward, X; else y > z: up / right, Y; else forward / right, Z.
+			// The plane is the inlined ConstructionPlane(c, n, t); result fields as stored at 0x918C2BC..0x918C2D8.
+			if (hullVertices == null || hullIndices == null || hullVertices.Length == 0 || hullIndices.Length == 0)
+			{
+				return default;
+			}
+			RotatedBox rotatedBox = RotatedBoxFitter.FindTightestBox(new ConstructionPlane(Vector3.zero), hullVertices);
+			Vector3 size = rotatedBox.size;
+			ConstructionPlane plane;
+			CapsuleAxis capsuleDirection;
+			if (size.y < size.x && size.z < size.x)
+			{
+				plane = new ConstructionPlane(rotatedBox.center, Vector3.right, Vector3.forward);
+				capsuleDirection = CapsuleAxis.X;
+			}
+			else if (size.z < size.y)
+			{
+				plane = new ConstructionPlane(rotatedBox.center, Vector3.up, Vector3.right);
+				capsuleDirection = CapsuleAxis.Y;
+			}
+			else
+			{
+				plane = new ConstructionPlane(rotatedBox.center, Vector3.forward, Vector3.right);
+				capsuleDirection = CapsuleAxis.Z;
+			}
+			RotatedCapsule inputCapule = RotatedCapsuleFitter.FitCapsule(plane, hullVertices);
+			RotatedCapsuleFitter.Refine(inputCapule, plane, hullVertices, out RotatedCapsule bestCapsule, out ConstructionPlane bestPlane);
+			CapsuleDef result = default;
+			result.capsuleRadius = bestCapsule.radius;
+			result.capsuleHeight = bestCapsule.height;
+			result.capsuleCenter = bestCapsule.center;
+			result.capsuleDirection = capsuleDirection;
+			result.capsulePosition = Vector3.zero;
+			result.capsuleRotation = Quaternion.identity;
+			return result;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/RotatedBoxFitter.cs
+//== METHOD (?m)^\t\tpublic BoxDef Fit\(Vector3\[\] hullVertices, int\[\] hullIndices\)
+		public BoxDef Fit(Vector3[] hullVertices, int[] hullIndices)
+		{
+			// 0x918E8CC (re-lifted: Rewind read the normalised edge as a long and assigned its bit pattern to a float).
+			// Per triangle: e0 = (p1 - p0).normalized, e1 = (p2 - p0).normalized (kEpsilon 1e-5, else zero),
+			// normal = Cross(e0, e1) (not normalised), axis = |Dot(normal, up)| > 0.9 (0x19AE28C) ? right : up;
+			// if |normal| > 0.0001 (0x19AE88C): base plane (centroid, normal, Cross(normal, axis)), 64 rotations k / 63 * 360.
+			List<ConstructionPlane> list = new List<ConstructionPlane>();
+			list.Add(new ConstructionPlane(Vector3.zero));
+			for (int i = 0; i < hullIndices.Length; i += 3)
+			{
+				Vector3 p0 = hullVertices[hullIndices[i]];
+				Vector3 p1 = hullVertices[hullIndices[i + 1]];
+				Vector3 p2 = hullVertices[hullIndices[i + 2]];
+				Vector3 e0 = (p1 - p0).normalized;
+				Vector3 e1 = (p2 - p0).normalized;
+				Vector3 normal = Vector3.Cross(e0, e1);
+				Vector3 axis = ((Mathf.Abs(Vector3.Dot(normal, Vector3.up)) > 0.9f) ? Vector3.right : Vector3.up);
+				if (normal.magnitude > 0.0001f)
+				{
+					ConstructionPlane basePlane = new ConstructionPlane((p0 + p1 + p2) / 3f, normal, Vector3.Cross(normal, axis));
+					for (int k = 0; k < 64; k++)
+					{
+						list.Add(new ConstructionPlane(basePlane, (float)k / 63f * 360f));
+					}
+				}
+			}
+			List<RotatedBox> list2 = FindTightestBoxes(list, hullVertices);
+			if (list2.Count >= 1)
+			{
+				list2.Sort(new VolumeSorter());
+				_ = list2[0];   // the machine code reads boxes[0] twice (0x918EF98, 0x918EFCC); the first value is unused
+				List<ConstructionPlane> list3 = new List<ConstructionPlane>();
+				GeneratePlaneVariants(list2[0].plane, 128, 5.625f, list3);
+				List<RotatedBox> list4 = FindTightestBoxes(list3, hullVertices);
+				list4.Sort(new VolumeSorter());
+				RotatedBox rotatedBox = list4[0];
+				UnifyOffsets(rotatedBox);
+				return ToBoxDef(rotatedBox);
+			}
+			Debug.LogError("Couldn't fit box rotation to hull");
+			return default;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/RotatedCapsuleFitter.cs
+//== METHOD (?m)^\t\tpublic CapsuleDef Fit\(Hull hull, Vector3\[\] meshVertices, int\[\] meshIndices\)
+		public CapsuleDef Fit(Hull hull, Vector3[] meshVertices, int[] meshIndices)
+		{
+			// 0x918F92C: FindBestCapsulePlane is called with x0 left undefined (it never reads `this`) - the receiver is `this`
+			Vector3[] hullVertices = null;
+			int[] hullIndices = null;
+			hull.FindConvexHull(meshVertices, meshIndices, out hullVertices, out hullIndices, showErrorInLog: false);
+			if (hullVertices != null && hullVertices.Length != 0)
+			{
+				ConstructionPlane constructionPlane = FindBestCapsulePlane(hullVertices, hullIndices);
+				RotatedCapsule inputCapule = FitCapsule(constructionPlane, hullVertices);
+				Refine(inputCapule, constructionPlane, hullVertices, out RotatedCapsule bestCapsule, out ConstructionPlane bestPlane);
+				return ToDef(bestCapsule, bestPlane);
+			}
+			return default;
+		}
+//== METHOD (?m)^\t\tpublic ConstructionPlane FindBestCapsulePlane\(Vector3\[\] hullVertices, int\[\] hullIndices\)
+		public ConstructionPlane FindBestCapsulePlane(Vector3[] hullVertices, int[] hullIndices)
+		{
+			// 0x918FA10: `new RotatedBoxFitter()` is allocated and null-checked (0x918FA80), then its Fit is called with x0
+			// undefined (Fit never reads `this`). Rewind left the call on a null receiver: NullReferenceException.
+			BoxDef boxDef = new RotatedBoxFitter().Fit(hullVertices, hullIndices);
+			Quaternion rotation = boxDef.boxRotation;
+			Vector3 offset = rotation * boxDef.collisionBox.center;
+			Vector3 size = boxDef.collisionBox.extents + boxDef.collisionBox.extents;
+			Vector3 normal;
+			Vector3 tangent;
+			if (size.y < size.x && size.z < size.x)
+			{
+				normal = rotation * Vector3.right;
+				tangent = rotation * Vector3.forward;
+			}
+			else
+			{
+				normal = rotation * ((size.z < size.y) ? Vector3.up : Vector3.forward);
+				tangent = rotation * Vector3.right;
+			}
+			return new ConstructionPlane(boxDef.boxPosition + offset, normal, tangent);
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/FaceAlignmentBoxFitter.cs
+//== METHOD (?m)^\t\tpublic void Fit\(Hull hull, Vector3\[\] meshVertices, int\[\] meshIndices\)
+		public void Fit(Hull hull, Vector3[] meshVertices, int[] meshIndices)
+		{
+			// 0x918D640: FindBestBucket / MergeClosestBuckets / CreateConstructionPlane are called with x0 undefined (none of
+			// them reads `this`); CreateConstructionPlane's third argument register is never set either - it does not read
+			// its tertiaryBucket parameter (0x918E058 never touches x3), so the value passed is behaviour-neutral.
+			if (meshIndices.Length < 3)
+			{
+				return;
+			}
+			List<Triangle> list = hull.FindSelectedTriangles(meshVertices, meshIndices);
+			list.Sort(new TriangleAreaSorter());
+			List<TriangleBucket> list2 = new List<TriangleBucket>();
+			foreach (Triangle current in list)
+			{
+				TriangleBucket triangleBucket = FindBestBucket(current, 30f, list2);
+				if (triangleBucket != null)
+				{
+					triangleBucket.Add(current);
+				}
+				else
+				{
+					list2.Add(new TriangleBucket(current));
+				}
+			}
+			while (list2.Count > 3)
+			{
+				MergeClosestBuckets(list2);
+			}
+			list2.Sort(new TriangleBucketSorter());
+			Vector3[] selectedVertices = hull.GetSelectedVertices(meshVertices, meshIndices);
+			TriangleBucket primaryBucket = list2[0];
+			TriangleBucket secondaryBucket = null;
+			TriangleBucket tertiaryBucket = primaryBucket;
+			if (list2.Count >= 2)
+			{
+				secondaryBucket = list2[1];
+				tertiaryBucket = secondaryBucket;
+				if (list2.Count >= 3)
+				{
+					tertiaryBucket = list2[2];
+				}
+			}
+			RotatedBoxFitter.ApplyToHull(RotatedBoxFitter.FindTightestBox(CreateConstructionPlane(primaryBucket, secondaryBucket, tertiaryBucket), selectedVertices), hull);
+		}
+//== METHOD (?m)^\t\tprivate ConstructionPlane CreateConstructionPlane\(
+		private ConstructionPlane CreateConstructionPlane(TriangleBucket primaryBucket, TriangleBucket secondaryBucket, TriangleBucket tertiaryBucket)
+		{
+			// 0x918E058: the inlined ConstructionPlane(c, n, t); one secondary bucket: tangent = Cross(n1, n2); none:
+			// tangent = Cross(n1, Dot(n1, up) > 0.5 ? right : up)
+			if (primaryBucket == null)
+			{
+				return null;
+			}
+			Vector3 averageNormal = primaryBucket.GetAverageNormal();
+			if (secondaryBucket != null)
+			{
+				Vector3 tangent = Vector3.Cross(averageNormal, secondaryBucket.GetAverageNormal());
+				return new ConstructionPlane(primaryBucket.GetAverageCenter(), averageNormal, tangent);
+			}
+			Vector3 averageCenter = primaryBucket.GetAverageCenter();
+			Vector3 rhs = ((Vector3.Dot(averageNormal, Vector3.up) > 0.5f) ? Vector3.right : Vector3.up);
+			return new ConstructionPlane(averageCenter, averageNormal, Vector3.Cross(averageNormal, rhs));
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/CuttableSubMesh.cs
+//== METHOD (?m)^\t\tpublic void AddInterpolatedVertex\(
+		public void AddInterpolatedVertex(int i0, int i1, float weight, CuttableSubMesh srcMesh)
+		{
+			// 0x9192BB8: one clamped weight (Mathf.Clamp01) feeds the inlined Vector3.Lerp, Lerp + Normalize for normals,
+			// Color32.Lerp (per channel a + (b - a) * t, truncated to byte) and Vector2.Lerp; each list Add was inlined.
+			Vector3 vertex = srcMesh.GetVertex(i0);
+			Vector3 vertex2 = srcMesh.GetVertex(i1);
+			vertices.Add(Vector3.Lerp(vertex, vertex2, weight));
+			if (normals != null)
+			{
+				normals.Add(Vector3.Lerp(srcMesh.normals[i0], srcMesh.normals[i1], weight).normalized);
+			}
+			if (colours != null)
+			{
+				colours.Add(Color32.Lerp(srcMesh.colours[i0], srcMesh.colours[i1], weight));
+			}
+			if (uvs != null)
+			{
+				uvs.Add(Vector2.Lerp(srcMesh.uvs[i0], srcMesh.uvs[i1], weight));
+			}
+			if (uv1s != null)
+			{
+				uv1s.Add(Vector2.Lerp(srcMesh.uv1s[i0], srcMesh.uv1s[i1], weight));
+			}
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/MeshCutter.cs
+//== METHOD (?m)^\t\tpublic void Cut\(CuttableMesh input, Plane worldCutPlane\)
+		public void Cut(CuttableMesh input, Plane worldCutPlane)
+		{
+			// 0x9193174: with a transform the plane is taken into its local space - point = InverseTransformPoint of the
+			// plane's closest point to the origin, then InverseTransformDirection(normal), then the inlined Plane(normal,
+			// point) (Normalize, distance = -Dot); Rewind wrote the plane through its private m_Normal.
+			inputMesh = input;
+			outputFrontSubMeshes = new List<CuttableSubMesh>();
+			outputBackSubMeshes = new List<CuttableSubMesh>();
+			Transform transform = inputMesh.GetTransform();
+			Plane cutPlane;
+			if (transform != null)
+			{
+				Vector3 inPoint = transform.InverseTransformPoint(ClosestPointOnPlane(worldCutPlane, Vector3.zero));
+				Vector3 inNormal = transform.InverseTransformDirection(worldCutPlane.normal);
+				cutPlane = new Plane(inNormal, inPoint);
+			}
+			else
+			{
+				cutPlane = worldCutPlane;
+			}
+			foreach (CuttableSubMesh subMesh in input.GetSubMeshes())
+			{
+				Cut(subMesh, cutPlane);
+			}
+		}
+//== METHOD (?m)^\t\tprivate void Cut\(CuttableSubMesh inputSubMesh, Plane cutPlane\)
+		private void Cut(CuttableSubMesh inputSubMesh, Plane cutPlane)
+		{
+			// 0x9193530 (re-lifted; Rewind left the inlined CountSides on stack slots opaque). Classify / CountSides
+			// inlined: Front counts at [sp+0x5C], Back at [sp+0x58]. Front-only -> front, back-only -> back, 2/1 and 1/2
+			// -> SplitA with the lone vertex first, 1/1 -> SplitB / SplitBFlipped, all on the plane -> by the facing of
+			// Cross(v1 - v0, v2 - v0) against the plane normal (> 0: back). Index rotations as in 0x91937F8..0x9193A10.
+			bool hasNormals = inputSubMesh.HasNormals();
+			bool hasColours = inputSubMesh.HasColours();
+			bool hasUvs = inputSubMesh.HasUvs();
+			bool hasUv = inputSubMesh.HasUv1();
+			CuttableSubMesh frontSubMesh = new CuttableSubMesh(hasNormals, hasColours, hasUvs, hasUv);
+			CuttableSubMesh backSubMesh = new CuttableSubMesh(hasNormals, hasColours, hasUvs, hasUv);
+			for (int i = 0; i < inputSubMesh.NumVertices(); i += 3)
+			{
+				Vector3 vertex = inputSubMesh.GetVertex(i);
+				Vector3 vertex2 = inputSubMesh.GetVertex(i + 1);
+				Vector3 vertex3 = inputSubMesh.GetVertex(i + 2);
+				VertexClassification c0 = Classify(vertex, cutPlane);
+				VertexClassification c1 = Classify(vertex2, cutPlane);
+				VertexClassification c2 = Classify(vertex3, cutPlane);
+				int numFront = 0;
+				int numBehind = 0;
+				CountSides(c0, ref numFront, ref numBehind);
+				CountSides(c1, ref numFront, ref numBehind);
+				CountSides(c2, ref numFront, ref numBehind);
+				if (numFront > 0 && numBehind == 0)
+				{
+					KeepTriangle(i, i + 1, i + 2, inputSubMesh, frontSubMesh);
+				}
+				else if (numFront == 0 && numBehind > 0)
+				{
+					KeepTriangle(i, i + 1, i + 2, inputSubMesh, backSubMesh);
+				}
+				else if (numFront == 2 && numBehind == 1)
+				{
+					if (c0 == VertexClassification.Back)
+					{
+						SplitA(i, i + 1, i + 2, inputSubMesh, cutPlane, backSubMesh, frontSubMesh);
+					}
+					else if (c1 == VertexClassification.Back)
+					{
+						SplitA(i + 1, i + 2, i, inputSubMesh, cutPlane, backSubMesh, frontSubMesh);
+					}
+					else
+					{
+						SplitA(i + 2, i, i + 1, inputSubMesh, cutPlane, backSubMesh, frontSubMesh);
+					}
+				}
+				else if (numFront == 1 && numBehind == 2)
+				{
+					if (c0 == VertexClassification.Front)
+					{
+						SplitA(i, i + 1, i + 2, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+					}
+					else if (c1 == VertexClassification.Front)
+					{
+						SplitA(i + 1, i + 2, i, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+					}
+					else
+					{
+						SplitA(i + 2, i, i + 1, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+					}
+				}
+				else if (numFront == 1 && numBehind == 1)
+				{
+					if (c0 != VertexClassification.OnPlane)
+					{
+						if (c1 == VertexClassification.Front)
+						{
+							SplitB(i + 1, i + 2, i, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+						}
+						else if (c1 == VertexClassification.OnPlane)
+						{
+							if (c0 == VertexClassification.Front)
+							{
+								SplitB(i, i + 1, i + 2, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+							}
+							else
+							{
+								SplitBFlipped(i + 2, i, i + 1, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+							}
+						}
+						else
+						{
+							SplitBFlipped(i, i + 1, i + 2, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+						}
+					}
+					else if (c2 == VertexClassification.Front)
+					{
+						SplitB(i + 2, i, i + 1, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+					}
+					else
+					{
+						SplitBFlipped(i + 1, i + 2, i, inputSubMesh, cutPlane, frontSubMesh, backSubMesh);
+					}
+				}
+				else if (numFront == 0 && numBehind == 0)
+				{
+					Vector3 lhs = Vector3.Cross(vertex2 - vertex, vertex3 - vertex);
+					if (Vector3.Dot(cutPlane.normal, lhs) > 0f)
+					{
+						KeepTriangle(i, i + 1, i + 2, inputSubMesh, backSubMesh);
+					}
+					else
+					{
+						KeepTriangle(i, i + 1, i + 2, inputSubMesh, frontSubMesh);
+					}
+				}
+			}
+			outputFrontSubMeshes.Add(frontSubMesh);
+			outputBackSubMeshes.Add(backSubMesh);
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/NgonHull.cs
+//== METHOD (?m)^\t\tpublic Mesh ToMesh\(\)
+		public Mesh ToMesh()
+		{
+			// 0x919B604: per face its centre and normal, then its vertices with the face normal; a fan of triangles
+			// (centre, base + j, base + 1 + j % n) for j = 1..n; the index list Adds were inlined. faces and
+			// face.vertices are re-read on every pass (NRE when null).
+			Mesh mesh = new Mesh();
+			List<Vector3> list = new List<Vector3>();
+			List<Vector3> list2 = new List<Vector3>();
+			List<int> list3 = new List<int>();
+			int num = 0;
+			for (int i = 0; i < faces.Count; i++)
+			{
+				Face face = faces[i];
+				Vector3 item = face.CalcNormal();
+				Vector3 item2 = face.CalcCenter();
+				list.Add(item2);
+				list2.Add(item);
+				for (int j = 0; j < face.vertices.Count; j++)
+				{
+					list.Add(face.vertices[j]);
+					list2.Add(item);
+				}
+				int num2 = num + 1;
+				for (int k = 1; k - 1 < face.vertices.Count; k++)
+				{
+					list3.Add(num);
+					list3.Add(num + k);
+					list3.Add(num2 + k % face.vertices.Count);
+				}
+				num = num2 + face.vertices.Count;
+			}
+			mesh.vertices = list.ToArray();
+			mesh.normals = list2.ToArray();
+			mesh.triangles = list3.ToArray();
+			return mesh;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/HullSimplifier.cs
+//== METHOD (?m)^\t\tpublic Mesh Simplify\(
+		public Mesh Simplify(Mesh inputMesh, int maxPlanes, PlaneSelection planeSelection, HoleFillMethod holeFillMethod)
+		{
+			// 0x919C564: per hull triangle the inlined Plane(a, b, c) (Normalize(Cross(b - a, c - a)), d = -Dot(n, a),
+			// fneg at 0x919C898), kept when |n| != 0 and not already present; six bounding planes with the constant
+			// axis normals and d = -extents (fneg); a bounding plane removes the first plane with Dot > 0.99 and
+			// |d1 - d2| < 0.01; then up to maxPlanes - 6 planes are popped and clipped. Rewind wrote the planes through
+			// Plane's private m_Normal and kept a dead counter.
+			Mesh mesh = QHullUtil.FindConvexHull("test", inputMesh, showErrorInLog: true);
+			List<Plane> list = new List<Plane>();
+			Vector3[] vertices = mesh.vertices;
+			int[] triangles = mesh.triangles;
+			for (int i = 0; i < triangles.Length; i += 3)
+			{
+				Plane plane = new Plane(vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]]);
+				if (plane.normal.magnitude != 0f && !Contains(list, plane))
+				{
+					list.Add(plane);
+				}
+			}
+			NgonHull ngonHull = NgonHull.FromBounds(mesh.bounds);
+			List<Plane> list2 = new List<Plane>();
+			list2.Add(new Plane(new Vector3(1f, 0f, 0f), -mesh.bounds.extents.x));
+			list2.Add(new Plane(new Vector3(-1f, 0f, 0f), -mesh.bounds.extents.x));
+			list2.Add(new Plane(new Vector3(0f, 1f, 0f), -mesh.bounds.extents.y));
+			list2.Add(new Plane(new Vector3(0f, -1f, 0f), -mesh.bounds.extents.y));
+			list2.Add(new Plane(new Vector3(0f, 0f, 1f), -mesh.bounds.extents.z));
+			list2.Add(new Plane(new Vector3(0f, 0f, -1f), -mesh.bounds.extents.z));
+			foreach (Plane item in list2)
+			{
+				for (int j = 0; j < list.Count; j++)
+				{
+					Plane plane2 = list[j];
+					if (Vector3.Dot(item.normal, plane2.normal) > 0.99f && Mathf.Abs(item.distance - plane2.distance) < 0.01f)
+					{
+						list.RemoveAt(j);
+						break;
+					}
+				}
+			}
+			NgonHull ngonHull2 = ngonHull;
+			if (maxPlanes >= 7)
+			{
+				for (int k = 0; k < maxPlanes - 6; k++)
+				{
+					if (list.Count <= 0)
+					{
+						break;
+					}
+					Plane clipPlane = PopNextPlane(list, list2, planeSelection);
+					ngonHull2 = Clip(ngonHull2, clipPlane, holeFillMethod);
+				}
+			}
+			for (int num = ngonHull2.faces.Count - 1; num >= 0; num--)
+			{
+				if (ngonHull2.faces[num].CalcArea() < 1E-05f)
+				{
+					ngonHull2.faces.RemoveAt(num);
+				}
+			}
+			Mesh result = ngonHull2.ToMesh();
+			debugAppliedPlanes = list2;
+			return result;
+		}
+//== METHOD (?m)^\t\tprivate Face FillHoleBySortingVertices\(
+		private Face FillHoleBySortingVertices(Plane clipPlane, List<CutEdge> cutEdges)
+		{
+			// 0x919EDA0 (re-lifted from Rewind's data flow; its nested foreach landing pads were left as exception
+			// plumbing): unique edge end points (Vector3.Distance < 1e-6), centroid, the plane frame
+			// TRS(centroid, LookRotation(normal, up), one); each point sorted by Vector2.SignedAngle(local.xy, up)
+			// (Unity 6000.3.3f1: Angle returns 0 below 1e-30 product of sqrMagnitudes, sign of from.x * to.y - from.y *
+			// to.x); the face is reversed when its normal faces away from the plane normal.
+			List<Vector3> list = new List<Vector3>();
+			foreach (CutEdge cutEdge in cutEdges)
+			{
+				list.Add(cutEdge.v0);
+				list.Add(cutEdge.v1);
+			}
+			List<Vector3> list2 = new List<Vector3>();
+			foreach (Vector3 item in list)
+			{
+				bool flag = false;
+				foreach (Vector3 item2 in list2)
+				{
+					if (Vector3.Distance(item, item2) < 1E-06f)
+					{
+						flag = true;
+						break;
+					}
+				}
+				if (!flag)
+				{
+					list2.Add(item);
+				}
+			}
+			if (list2.Count <= 2)
+			{
+				return null;
+			}
+			Vector3 zero = Vector3.zero;
+			foreach (Vector3 item3 in list2)
+			{
+				zero += item3;
+			}
+			Vector3 vector = zero / list2.Count;
+			Matrix4x4 matrix4x = Matrix4x4.TRS(vector, Quaternion.LookRotation(clipPlane.normal, Vector3.up), Vector3.one);
+			Matrix4x4 inverse = matrix4x.inverse;
+			List<SortableVector3> list3 = new List<SortableVector3>();
+			foreach (Vector3 item4 in list2)
+			{
+				Vector2 from = inverse.MultiplyPoint(item4);
+				list3.Add(new SortableVector3(item4, Vector2.SignedAngle(from, Vector2.up)));
+			}
+			list3.Sort();
+			Face face = new Face();
+			foreach (SortableVector3 item5 in list3)
+			{
+				face.vertices.Add(item5.value);
+			}
+			Vector3 rhs = face.CalcNormal();
+			if (Vector3.Dot(clipPlane.normal, rhs) < 0f)
+			{
+				face.vertices.Reverse();
+			}
+			debugSortableVertices = list3;
+			debugClipPlane = clipPlane;
+			debugFillCenter = vector;
+			debugNormalFace = face;
+			debugClipTangent = matrix4x.MultiplyVector(Vector3.up);
+			return face;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/Utils.cs
+//== METHOD (?m)^\t\tpublic static Plane\[\] ConvertToPlanes\(
+		public static Plane[] ConvertToPlanes(Mesh convexMesh, bool show)
+		{
+			// 0x91A470C: per triangle normal = Cross((p1 - p0).normalized, (p2 - p0).normalized).normalized; kept when
+			// |normal| > 0.01 as the inlined Plane(normal, p0) (normalised again, d = -Dot) unless Contains; with `show` a
+			// quad named "{0} : {1} / {2} / {3}" is placed at p0 facing the normal. Rewind wrote the planes through
+			// Plane's private m_Normal and the list Add was inlined; a counter it kept is dead.
+			List<Plane> list = new List<Plane>();
+			Vector3[] vertices = convexMesh.vertices;
+			int[] triangles = convexMesh.triangles;
+			for (int i = 0; i < triangles.Length; i += 3)
+			{
+				Vector3 vector = vertices[triangles[i]];
+				Vector3 vector2 = vertices[triangles[i + 1]];
+				Vector3 vector3 = vertices[triangles[i + 2]];
+				Vector3 normalized = (vector2 - vector).normalized;
+				Vector3 normalized2 = (vector3 - vector).normalized;
+				Vector3 normalized3 = Vector3.Cross(normalized, normalized2).normalized;
+				if (!(normalized3.magnitude > 0.01f))
+				{
+					continue;
+				}
+				Plane plane = new Plane(normalized3, vector);
+				if (!Contains(plane, list))
+				{
+					list.Add(plane);
+					if (show)
+					{
+						GameObject gameObject = GameObject.CreatePrimitive(PrimitiveType.Quad);
+						gameObject.name = string.Format("{0} : {1} / {2} / {3}", i, triangles[i], triangles[i + 1], triangles[i + 2]);
+						gameObject.transform.SetPositionAndRotation(vector, Quaternion.LookRotation(normalized3));
+					}
+				}
+			}
+			return list.ToArray();
+		}
+//== METHOD (?m)^\t\tpublic static Mesh Clip\(Mesh boundingMesh, Mesh inputMesh\)
+		public static Mesh Clip(Mesh boundingMesh, Mesh inputMesh)
+		{
+			// 0x91A5164: cut by every plane of the bounding hull, keeping the convex hull of the back output each time.
+			// Rewind copied each plane field by field through Plane's private m_Normal.
+			if (boundingMesh == null || boundingMesh.triangles.Length == 0)
+			{
+				return null;
+			}
+			if (inputMesh == null || inputMesh.triangles.Length == 0)
+			{
+				return null;
+			}
+			CuttableMesh cuttableMesh = new CuttableMesh(inputMesh);
+			MeshCutter meshCutter = new MeshCutter();
+			Plane[] array = ConvertToPlanes(boundingMesh, show: false);
+			for (int i = 0; i < array.Length; i++)
+			{
+				meshCutter.Cut(cuttableMesh, array[i]);
+				Mesh inputMesh2 = QHullUtil.FindConvexHull("", meshCutter.GetBackOutput().CreateMesh(), showErrorInLog: false);
+				cuttableMesh = new CuttableMesh(inputMesh2);
+			}
+			Mesh mesh = cuttableMesh.CreateMesh();
+			return (mesh.triangles.Length != 0) ? mesh : null;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/RigidColliderCreator.cs
+//== METHOD (?m)^\t\tprivate void RecreateChildCollider\(HullMapping mapping\)
+		private void RecreateChildCollider(HullMapping mapping)
+		{
+			// 0x919A850: a jump table at 0x9E47188 indexed by HullType (mask 0x5F: not Auto) picks the generic method
+			// instance; its metadata-usage slots decode (methodSpecs 347803..347806, tools/methodspec.py) to
+			// RecreateChildCollider<BoxCollider> (Box, FaceAsBox), <MeshCollider> (ConvexHull, Face), <SphereCollider>
+			// (Sphere), <CapsuleCollider> (Capsule).
+			if (mapping == null)
+			{
+				return;
+			}
+			Hull sourceHull = mapping.sourceHull;
+			if (sourceHull == null || !sourceHull.isChildCollider)
+			{
+				return;
+			}
+			switch (sourceHull.type)
+			{
+			case HullType.Box:
+			case HullType.FaceAsBox:
+				RecreateChildCollider<BoxCollider>(mapping);
+				break;
+			case HullType.ConvexHull:
+			case HullType.Face:
+				RecreateChildCollider<MeshCollider>(mapping);
+				break;
+			case HullType.Sphere:
+				RecreateChildCollider<SphereCollider>(mapping);
+				break;
+			case HullType.Capsule:
+				RecreateChildCollider<CapsuleCollider>(mapping);
+				break;
+			}
+		}
+//== METHOD (?m)^\t\tprivate List<T> FindLocal<T>\(\) where T : Component
+		private List<T> FindLocal<T>() where T : Component
+		{
+			// shared generic body: a List<T> of this object's components, then each child's (transform re-read per pass)
+			List<T> list = new List<T>();
+			list.AddRange(gameObject.GetComponents<T>());
+			for (int i = 0; i < transform.childCount; i++)
+			{
+				list.AddRange(transform.GetChild(i).GetComponents<T>());
+			}
+			return list;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/SphereFitter.cs
+//== METHOD (?m)^\t\tpublic Sphere Fit\(Hull hull, Vector3\[\] meshVertices, int\[\] meshIndices\)
+		public Sphere Fit(Hull hull, Vector3[] meshVertices, int[] meshIndices)
+		{
+			// 0x918FFCC: CalculateBoundingSphere is called with x0 undefined (it never reads `this`) - the receiver is `this`
+			Sphere sphere = new Sphere();
+			if (CalculateBoundingSphere(hull, meshVertices, meshIndices, out Vector3 sphereCenter, out float sphereRadius))
+			{
+				sphere.center = sphereCenter;
+				sphere.radius = sphereRadius;
+			}
+			else
+			{
+				sphere.center = Vector3.zero;
+				sphere.radius = 0f;
+			}
+			return sphere;
+		}
+//== FILE TechniePhysicsCreator/Technie/PhysicsCreator/RigidColliderCreator.cs
+//== METHOD (?m)^\t\tprivate void CreateAutoHulls\(Hull hull, Mesh\[\] autoHulls\)
+		private void CreateAutoHulls(Hull hull, Mesh[] autoHulls)
+		{
+			// 0x9198C28: Rewind's flow with the inlined List<MeshCollider>.Add folded back. The removal test is the
+			// machine code's (0x919901C..0x919904C): (collider.transform != transform) compared with the bool conversion
+			// of `transform` itself, and only for child colliders.
+			if (hull.type != HullType.Auto)
+			{
+				return;
+			}
+			HullMapping hullMapping = FindMapping(hull);
+			if (hullMapping == null)
+			{
+				hullMapping = new HullMapping();
+				hullMapping.sourceHull = hull;
+				this.hullMapping.Add(hullMapping);
+			}
+			Mesh[] autoMeshes = hull.autoMeshes;
+			List<MeshCollider> list = new List<MeshCollider>();
+			RigidColliderCreatorChild[] targetAutoGeneratedChilds = hullMapping.targetAutoGeneratedChilds;
+			if (targetAutoGeneratedChilds != null)
+			{
+				for (int i = 0; i < hullMapping.targetAutoGeneratedChilds.Length; i++)
+				{
+					MeshCollider[] autoGeneratedColliders = hullMapping.autoGeneratedColliders;
+					if (autoGeneratedColliders != null && autoGeneratedColliders.Length > i)
+					{
+						list.Add(autoGeneratedColliders[i]);
+						continue;
+					}
+					MeshCollider meshCollider = hullMapping.targetAutoGeneratedChilds[i].gameObject.AddComponent<MeshCollider>();
+					meshCollider.convex = true;
+					list.Add(meshCollider);
+				}
+			}
+			for (int num = list.Count - 1; num >= 0; num--)
+			{
+				bool flag = list[num].transform != transform;
+				if (flag != (bool)transform && hull.isChildCollider)
+				{
+					MeshCollider meshCollider2 = list[num];
+					UnityEngine.Object obj = (flag ? ((UnityEngine.Object)meshCollider2.gameObject) : ((UnityEngine.Object)meshCollider2));
+					UnityEngine.Object.DestroyImmediate(obj);
+					list.RemoveAt(num);
+				}
+			}
+			for (int j = 0; j < autoMeshes.Length; j++)
+			{
+				Mesh sharedMesh = autoMeshes[j];
+				MeshCollider meshCollider3;
+				if (list.Count > j)
+				{
+					meshCollider3 = list[j];
+				}
+				else
+				{
+					GameObject gameObject;
+					if (hull.isChildCollider)
+					{
+						gameObject = CreateGameObject("New child");
+						gameObject.transform.SetParent(transform, worldPositionStays: false);
+						RigidColliderCreatorChild rigidColliderCreatorChild = gameObject.AddComponent<RigidColliderCreatorChild>();
+						rigidColliderCreatorChild.parent = this;
+						rigidColliderCreatorChild.isAutoHull = true;
+					}
+					else
+					{
+						gameObject = this.gameObject;
+					}
+					meshCollider3 = gameObject.AddComponent<MeshCollider>();
+					list.Add(meshCollider3);
+				}
+				meshCollider3.sharedMesh = sharedMesh;
+				meshCollider3.convex = true;
+				meshCollider3.isTrigger = hull.isTrigger;
+				meshCollider3.material = hull.material;
+			}
+			if (hull.isChildCollider)
+			{
+				for (int k = 0; k < list.Count; k++)
+				{
+					list[k].gameObject.name = $"{hull.name}.{k + 1}";
+				}
+			}
+			List<RigidColliderCreatorChild> list2 = new List<RigidColliderCreatorChild>();
+			foreach (MeshCollider item in list)
+			{
+				list2.Add(item.GetComponent<RigidColliderCreatorChild>());
+			}
+			hullMapping.autoGeneratedColliders = list.ToArray();
+			hullMapping.targetAutoGeneratedChilds = list2.ToArray();
+		}
+//== METHOD (?m)^\t\tprivate unsafe void CreateHullMapping\(\)
+		private void CreateHullMapping()
+		{
+			// GAP (port/REPAIRS.md #150): 0x9196268, 9.1 KB of machine code with the mapping helpers inlined. Rewind's
+			// lift could not be made to compile or be checked (struct copies of List enumerators, two loads off the frame,
+			// a GetComponent on a shared-generic instance); left out rather than guessed. Editor-only: reached from
+			// CreateColliderComponents (the Collider Creator window), never at run time.
+			__Rewind.Effect("RigidColliderCreator.CreateHullMapping not recovered (editor-only)");
+		}

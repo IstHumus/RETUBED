@@ -1,0 +1,112 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "RETUBED",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your copy of the game's app from your Quest: com.rustltd.h3vr2.apk, build v200596 (20261208A), about 111 MB.",
+      "help": "Copy it off your Quest in developer mode with adb: adb shell pm path com.rustltd.h3vr2, then adb pull that path. Only this build works.",
+      "formats": [{ "type": "file", "extensions": ["apk"] }],
+      "sha256": "9ac9efef30bc1be5c9317202b7f6bae309a10d3bc8e04ba2e75dd3774732e80c",
+      "dumps": [{ "name": "Quest build v200596 (20261208A)", "size": 111035876, "crc32": "744556e2" }]
+    },
+    {
+      "id": "content",
+      "role": "update",
+      "label": "The game's content file from the same Quest: footlong.base.hdog, about 2.8 GB.",
+      "help": "On the Quest in Android/obb/com.rustltd.h3vr2 (adb pull /sdcard/Android/obb/com.rustltd.h3vr2). Start the game on the Quest once and let it finish its download first.",
+      "formats": [{ "type": "file", "extensions": ["hdog"] }],
+      "sha256": "250950832ad4461d7d08a7746d9649635db463359653847454ee8037d6f58eb8"
+    }
+  ],
+  "prepare": {
+    "program": ["RETUBED.exe"],
+    "args": ["--prepare", "--apk={input:game}", "--data={input:content}", "--datadir", "{data}"],
+    "label": "Building the game from your APK and content file: about 30 minutes, once. Needs 10 GB of free disk and about 6 GB of free memory.",
+    "done": ["{data}/game/RETUBED.exe", "{data}/game/rl_build_stamp.json"],
+    "options": [
+      {
+        "id": "haptics",
+        "label": "Meta haptics clips (controller vibration patterns)",
+        "note": "Downloads Meta's haptics library (Meta XR Haptics SDK 83.0.4, about 1 MB) from Meta during the build. Without it the game plays the same, without those vibration clips.",
+        "os": ["windows"],
+        "args": ["--fetch-haptics", "--accept-oculus-license"],
+        "license": { "name": "Oculus SDK License Agreement", "url": "https://developer.oculus.com/licenses/oculussdk/" }
+      }
+    ]
+  },
+  "start": {
+    "program": ["RETUBED.exe"],
+    "args": []
+  },
+  "saves": [
+    "{data}/userdata/SaveData",
+    "{data}/userdata/Vault",
+    "{data}/userdata/recomp_settings.json",
+    "{data}/userdata/recomp_controller_offsets.json",
+    "{data}/userdata/recomp_prefs.json"
+  ],
+  "config": [
+    { "id": "main", "format": "json", "file": [{ "path": "{data}/userdata/recomp_settings.json" }] }
+  ],
+  "settings": [
+    {
+      "id": "headset",
+      "label": "Headset",
+      "help": "The game is made for VR. Without a headset it opens on the desktop and you can only look around.",
+      "in": "args",
+      "choices": [
+        { "label": "Headset (OpenXR)", "args": [] },
+        { "label": "Without a headset", "args": ["--desktop"] }
+      ]
+    },
+    {
+      "id": "start_in",
+      "label": "Start in",
+      "help": "Where the game starts. The opening is the game's own; the others skip straight to that place.",
+      "in": "args",
+      "advanced": true,
+      "choices": [
+        { "label": "The opening", "args": [] },
+        { "label": "The Hub", "args": ["--hub"] },
+        { "label": "The indoor range", "args": ["--range"] }
+      ]
+    }
+  ],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "logs": [{ "path": "{data}/logs/game" }],
+    "buildlogs": [{ "path": "{data}/logs" }],
+    "saves": [{ "path": "{data}/userdata" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saves Folder", "help": "Your save slots, the Vault and the Recomp settings.", "open": "saves" },
+    { "id": "logs", "label": "Open Game Logs", "help": "One log per start; send the newest with a bug report.", "open": "logs" },
+    { "id": "buildlogs", "label": "Open Build Logs", "help": "The setup step's logs.", "open": "buildlogs" },
+    { "id": "game", "label": "Open Game Folder", "help": "The game built from your files.", "open": "game" }
+  ],
+  "exit_codes": {
+    "0": "ok",
+    "1": "The game folder is incomplete. Press Set Up Again to build it again.",
+    "2": "A launch option was not understood. Remove your own launch options and press Play again.",
+    "10": "One of your files is not the supported build v200596. Pick the APK and content file of that build.",
+    "11": "Not enough free disk space for the build (it needs about 10 GB).",
+    "12": "The game's folder path is too long for the build. Move the game to a library folder with a shorter path, or turn on long paths in Windows.",
+    "13": "This RETUBED folder is incomplete. Reinstall it.",
+    "14": "The build stopped. Press Set Up Again: it continues where it stopped. Its log is in Open Build Logs.",
+    "15": "The build was stopped. Press Set Up Again to continue.",
+    "16": "The build ran out of memory. Close other programs and press Set Up Again.",
+    "17": "Downloading Meta's haptics library failed. Check the connection, or turn the haptics option off.",
+    "20": "RETUBED is not built yet. Press Set Up.",
+    "21": "No VR runtime is running. Start Quest Link / Air Link, Virtual Desktop or SteamVR, put the headset on, and press Play again. To start without a headset, change Headset in the game's settings."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.1" } }
+  },
+  "looks": {
+    "allowed": false,
+    "reason": "RETUBED is a VR game: a look would only change the desktop mirror, never the picture in the headset."
+  }
+}

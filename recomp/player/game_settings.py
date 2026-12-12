@@ -1,0 +1,178 @@
+"""The game's project settings that the PC player must have, taken from the player's own APK and written into an
+assembled player's globalgamemanagers (settings path (b); path (a) bakes the same values into the empty player at build).
+
+    python game_settings.py read  <apk>                          print what the APK has (layer names, physics, time, version)
+    python game_settings.py apply <apk> <player *_Data dir>      patch <dir>/globalgamemanagers in place (keeps a .orig copy)
+    python game_settings.py check <apk> <player *_Data dir>      exit 0 when the player already has the APK's values
+    python game_settings.py neutral <player *_Data dir>          write Unity's defaults (test helper: a "neutral" player)
+
+What is set - exactly the fields the kit's GameSettingsImport sets in the editor (Assets/PortTest/Editor), plus the
+version string:
+  TagManager      layers (the game's 22 user layer names; content stores layer numbers, the code asks by name), tags
+  PhysicsManager  m_Gravity, m_LayerCollisionMatrix, m_BounceThreshold, m_SleepThreshold, m_DefaultContactOffset,
+                  m_DefaultSolverIterations, m_DefaultSolverVelocityIterations, m_QueriesHitTriggers, m_QueriesHitBackfaces,
+                  m_AutoSyncTransforms, m_ReuseCollisionCallbacks, m_DefaultMaxDepenetrationVelocity, m_DefaultMaxAngularSpeed
+  TimeManager     Fixed Timestep (1/72 s), Maximum Allowed Timestep
+  PlayerSettings  bundleVersion (Application.version: shown in the main menu, wrist menu and VendOS). PlayerSettings has
+                  no readable type tree for UnityPy, so the string is replaced in place: the empty player is built with a
+                  placeholder of the same padded length (RecompEmptyPlayer: RECOMP_VERSION_PLACEHOLDER, default 000000000).
+How: UnityPy (no type trees in a player: its own 6000.3.3f1 trees; checked to re-save these three objects byte for byte),
+only those objects re-serialized, every other object kept as its bytes; the result is read back and compared.
+Not covered: URP asset / renderer / quality values (MonoBehaviours without type trees; they also decide shader variant
+stripping at build time) - those stay in the empty player in both paths.
+"""
+import io, os, sys, json, shutil, struct, zipfile
+import UnityPy
+UnityPy.config.FALLBACK_UNITY_VERSION = '6000.3.3f1'
+
+PHYSICS = ['m_Gravity', 'm_LayerCollisionMatrix', 'm_BounceThreshold', 'm_SleepThreshold', 'm_DefaultContactOffset',
+           'm_DefaultSolverIterations', 'm_DefaultSolverVelocityIterations', 'm_QueriesHitTriggers', 'm_QueriesHitBackfaces',
+           'm_AutoSyncTransforms', 'm_ReuseCollisionCallbacks', 'm_DefaultMaxDepenetrationVelocity', 'm_DefaultMaxAngularSpeed']
+TIME = ['Fixed Timestep', 'Maximum Allowed Timestep']
+TAGS = ['layers', 'tags']
+BUILTIN_LAYERS = {0: 'Default', 1: 'TransparentFX', 2: 'Ignore Raycast', 4: 'Water', 5: 'UI'}
+# Unity's defaults (a new 6000.3 project), for `neutral`
+NEUTRAL = {
+    'TagManager': {'layers': [BUILTIN_LAYERS.get(i, '') for i in range(32)], 'tags': []},
+    'PhysicsManager': {'m_Gravity': {'x': 0.0, 'y': -9.81, 'z': 0.0}, 'm_LayerCollisionMatrix': [0xFFFFFFFF] * 32,
+                       'm_BounceThreshold': 2.0, 'm_SleepThreshold': 0.005, 'm_DefaultContactOffset': 0.01,
+                       'm_DefaultSolverIterations': 6, 'm_DefaultSolverVelocityIterations': 1, 'm_QueriesHitTriggers': True,
+                       'm_QueriesHitBackfaces': False, 'm_AutoSyncTransforms': False, 'm_ReuseCollisionCallbacks': True,
+                       'm_DefaultMaxDepenetrationVelocity': 10.0, 'm_DefaultMaxAngularSpeed': 50.0},
+    'TimeManager': {'Fixed Timestep': {'m_Count': 2822400, 'm_Rate': {'m_Denominator': 1, 'm_Numerator': 141120000}},
+                    'Maximum Allowed Timestep': 0.3333333},
+}
+PLACEHOLDER = os.environ.get('RECOMP_VERSION_PLACEHOLDER', '000000000')
+FIELDS = {'TagManager': TAGS, 'PhysicsManager': PHYSICS, 'TimeManager': TIME}
+
+
+def _pstr(s):
+    b = s.encode('utf-8')
+    return struct.pack('<I', len(b)) + b
+
+
+def read_apk(apk):
+    """{class: {field: value}} + 'bundleVersion' from the APK's (or an unpacked APK folder's) data.unity3d"""
+    rel = 'assets/bin/Data/data.unity3d'
+    data = open(os.path.join(apk, *rel.split('/')), 'rb').read() if os.path.isdir(apk) else zipfile.ZipFile(apk).read(rel)
+    env = UnityPy.load(io.BytesIO(data))
+    ggm = next(iter(env.files.values())).files['globalgamemanagers']
+    out = {}
+    for o in ggm.objects.values():
+        t = o.type.name
+        if t in FIELDS:
+            d = o.read_typetree()
+            out[t] = {k: d[k] for k in FIELDS[t]}
+        elif t == 'PlayerSettings':
+            out['bundleVersion'] = o.read_typetree(check_read=False)['bundleVersion']
+    missing = [t for t in FIELDS if t not in out]
+    if missing or 'bundleVersion' not in out: sys.exit(f'APK globalgamemanagers: {missing or "PlayerSettings"} not found')
+    return out
+
+
+def _load(data_dir):
+    p = os.path.join(data_dir, 'globalgamemanagers')
+    raw = open(p, 'rb').read()
+    env = UnityPy.load(raw)
+    return p, raw, env, next(iter(env.files.values()))
+
+
+def current(data_dir):
+    _, raw, _, sf = _load(data_dir)
+    out = {}
+    for o in sf.objects.values():
+        if o.type.name in FIELDS:
+            d = o.read_typetree(); out[o.type.name] = {k: d[k] for k in FIELDS[o.type.name]}
+        elif o.type.name == 'PlayerSettings':
+            out['bundleVersion'] = o.read_typetree(check_read=False).get('bundleVersion')
+    return out
+
+
+def apply(data_dir, values, keep_orig=True):
+    p, raw, env, sf = _load(data_dir)
+    before = {pid: o.get_raw_data() for pid, o in sf.objects.items()}
+    changed = []
+    for o in sf.objects.values():
+        t = o.type.name
+        if t in FIELDS and t in values:
+            d = o.read_typetree()
+            if o.get_raw_data() != before[o.path_id]: sys.exit('read changed the object')
+            for k, v in values[t].items():
+                if k not in d: sys.exit(f'{t}.{k} not in this player\'s {t}')
+                d[k] = v
+            o.save_typetree(d); changed.append(t)
+        elif t == 'PlayerSettings' and values.get('bundleVersion'):
+            r = o.get_raw_data()
+            new = values['bundleVersion']
+            cur = o.read_typetree(check_read=False).get('bundleVersion')
+            if cur == new: continue
+            old_b, new_b = _pstr(cur), _pstr(new)
+            pad = lambda n: (n + 3) & ~3
+            if r.count(old_b) != 1: sys.exit(f'PlayerSettings: version string {cur!r} not found exactly once')
+            if pad(len(old_b)) != pad(len(new_b)):
+                sys.exit(f'PlayerSettings: version {new!r} does not fit the placeholder {cur!r} (build the empty player with '
+                         f'RECOMP_VERSION_PLACEHOLDER of {len(new)} characters)')
+            i = r.index(old_b)
+            r2 = r[:i] + new_b + b'\0' * (pad(len(new_b)) - len(new_b)) + r[i + pad(len(old_b)):]
+            o.set_raw_data(r2); changed.append(t)
+    if not changed: return []
+    # the new bytes of the changed objects (UnityPy's serializer), then our own layout of the file: Unity's header and
+    # object table with only sizes / offsets updated, objects in their order at Unity's 16-byte alignment
+    env2 = UnityPy.load(sf.save()); sf2 = next(iter(env2.files.values()))
+    new_raw = {pid: o.get_raw_data() for pid, o in sf2.objects.items()}
+    for pid, o in sf2.objects.items():
+        if o.type.name not in changed and new_raw[pid] != before[pid]: sys.exit(f'object {pid} ({o.type.name}) changed - not written')
+    out = relayout(raw, sf, new_raw)
+    # read back: the set fields have the values (as float32 / int as stored), every other object byte-identical
+    env3 = UnityPy.load(out); sf3 = next(iter(env3.files.values()))
+    for pid, o in sf3.objects.items():
+        if o.get_raw_data() != new_raw[pid]: sys.exit(f'object {pid}: relayout read back differs - not written')
+    if keep_orig and not os.path.exists(p + '.orig'): shutil.copy2(p, p + '.orig')
+    open(p, 'wb').write(out)
+    return changed
+
+
+def relayout(raw, sf, new_raw):
+    """Unity SerializedFile v22: big-endian header (metadataSize u32 @20, fileSize u64 @24, dataOffset u64 @32), object
+    table entries (pathID i64, byteStart i64 relative to dataOffset, byteSize u32, typeID u32), objects aligned to 16."""
+    if struct.unpack('>I', raw[8:12])[0] != 22: sys.exit('globalgamemanagers: only SerializedFile version 22 is supported')
+    data_off = struct.unpack('>Q', raw[32:40])[0]
+    meta = bytearray(raw[:data_off])
+    objs = sorted(sf.objects.values(), key=lambda o: o.byte_start)
+    body = bytearray(); pos = 0
+    for o in objs:
+        old = struct.pack('<qqII', o.path_id, o.byte_start - data_off, o.byte_size, o.type_id)
+        if meta.count(old) != 1: sys.exit(f'object table entry of {o.path_id} not found exactly once')
+        pos = (pos + 15) & ~15
+        body += b'\0' * (pos - len(body))
+        data = new_raw[o.path_id]
+        i = meta.index(old)
+        meta[i:i + len(old)] = struct.pack('<qqII', o.path_id, pos, len(data), o.type_id)
+        body += data; pos += len(data)
+    out = bytes(meta) + bytes(body)
+    out = out[:24] + struct.pack('>Q', len(out)) + out[32:]
+    return out
+
+
+def main():
+    if len(sys.argv) < 3: sys.exit(__doc__)
+    cmd = sys.argv[1]
+    if cmd == 'read':
+        v = read_apk(sys.argv[2])
+        print('layers:', [(i, n) for i, n in enumerate(v['TagManager']['layers']) if n])
+        print('physics:', {k: v['PhysicsManager'][k] for k in PHYSICS if k != 'm_LayerCollisionMatrix'})
+        print('time:', v['TimeManager'], 'version:', v['bundleVersion'])
+    elif cmd == 'apply':
+        print('changed:', apply(sys.argv[3], read_apk(sys.argv[2])) or 'nothing (already the APK\'s values)')
+    elif cmd == 'check':
+        want, got = read_apk(sys.argv[2]), current(sys.argv[3])
+        diff = [k for k in want if want[k] != got.get(k)]
+        print('player has the APK\'s settings' if not diff else f'differs: {diff}'); sys.exit(1 if diff else 0)
+    elif cmd == 'neutral':
+        print('changed:', apply(sys.argv[2], dict(NEUTRAL, bundleVersion=PLACEHOLDER)))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    main()

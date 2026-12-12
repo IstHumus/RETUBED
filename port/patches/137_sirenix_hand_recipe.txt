@@ -1,0 +1,28 @@
+# Recipe for 137_sirenix_hand_bodies.<build>.cs.txt (python _analysis/tools/make_hand_bodies.py <pre-137 tree> this)
+# Pieces of the game-era Odin Serializer source (rev ba19025) compared with the recovered code by hand.
+# GarbageFreeIterators' nested iterator structs: fields identical (checked in both copies); Rewind left the members
+# that touch the List/HashSet/Dictionary enumerator field as raw field-pointer reads. Sirenix.Utilities carries the
+# same structs (same fields, same members).
+TYPE Sirenix.Serialization/Sirenix/Serialization/Utilities/GarbageFreeIterators.cs GarbageFreeIterators ListIterator
+TYPE Sirenix.Serialization/Sirenix/Serialization/Utilities/GarbageFreeIterators.cs GarbageFreeIterators HashsetIterator
+TYPE Sirenix.Serialization/Sirenix/Serialization/Utilities/GarbageFreeIterators.cs GarbageFreeIterators DictionaryIterator
+TYPE Sirenix.Serialization/Sirenix/Serialization/Utilities/GarbageFreeIterators.cs GarbageFreeIterators DictionaryValueIterator
+TYPE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs GarbageFreeIterators ListIterator
+TYPE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs GarbageFreeIterators HashsetIterator
+TYPE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs GarbageFreeIterators DictionaryIterator
+TYPE Sirenix.Utilities/Sirenix/Utilities/GarbageFreeIterators.cs GarbageFreeIterators DictionaryValueIterator
+# DictionaryKeyUtility's nested key comparers (constructors and Compare bodies left gapped; nested-type constructors
+# are out of the #135 table's reach). Same nested types in the game and the game-era reference.
+TYPE Sirenix.Serialization/Sirenix/Serialization/DictionaryKeyUtility.cs DictionaryKeyUtility UnityObjectKeyComparer
+TYPE Sirenix.Serialization/Sirenix/Serialization/DictionaryKeyUtility.cs DictionaryKeyUtility FallbackKeyComparer
+TYPE Sirenix.Serialization/Sirenix/Serialization/DictionaryKeyUtility.cs DictionaryKeyUtility KeyComparer
+# The serializer's ImmutableList classes: explicit interface members, indexers and iterators left gapped; same API as the
+# game-era reference (the game's modifiers are kept).
+CLASS Sirenix.Serialization/Sirenix/Serialization/Utilities/ImmutableList.cs ImmutableList
+CLASS Sirenix.Serialization/Sirenix/Serialization/Utilities/ImmutableList_1.cs ImmutableList`1
+CLASS Sirenix.Serialization/Sirenix/Serialization/Utilities/ImmutableList_2.cs ImmutableList`2
+CLASS Sirenix.Serialization/Sirenix/Serialization/BaseDictionaryKeyPathProvider_1.cs BaseDictionaryKeyPathProvider`1
+# Sirenix.Utilities' ImmutableList classes: same members and fields as the serializer's copies (checked), same reference.
+CLASS Sirenix.Utilities/Sirenix/Utilities/ImmutableList.cs ImmutableList
+CLASS Sirenix.Utilities/Sirenix/Utilities/ImmutableList_1.cs ImmutableList`1
+CLASS Sirenix.Utilities/Sirenix/Utilities/ImmutableList_2.cs ImmutableList`2

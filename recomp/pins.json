@@ -1,0 +1,64 @@
+{
+ "about": "Pinned third-party tools the converter needs; recomp/bootstrap.py fetches (or takes from a local copy) and checks them. sha256: of the archive as published (null = not pinned yet: a download is refused until the lead pins it). folder: the parts of an unpacked copy the converter uses and their digest (recomplib/pins.py), so an already-unpacked local copy can be checked without its archive.",
+ "tools": {
+  "rewind": {
+   "version": "0.1.240", "license": "Apache-2.0 (keep NOTICE)", "kind": "zip",
+   "url": "https://github.com/ratman-bit/Rewind-IL2CPP-Decompiler/releases/download/v0.1.240/Rewind-main-Portable.zip",
+   "sha256": "230E4CDEFFA6207054E5952E4440B5F3BCB08F76BAD6C921F19DDF2565D44778", "size": 73569451,
+   "folder": {"parts": [["current", []]], "digest": "F532738372FD25127E7A2366A352FC7A94C58223CF911F9666435AFEB4EE096D"},
+   "provides": {"rewind": ""}
+  },
+  "roslyn": {
+   "version": "4.3.1", "license": "MIT", "kind": "nupkg", "package": "Microsoft.Net.Compilers.Toolset",
+   "about": "Unity 6000.3.3f1's own compiler is Roslyn 4.3.1 (4.3.1-3.22526.13+41a5af9d); whether this NuGet build is byte-identical is unverified",
+   "url": "https://api.nuget.org/v3-flatcontainer/microsoft.net.compilers.toolset/4.3.1/microsoft.net.compilers.toolset.4.3.1.nupkg",
+   "sha256": "CCBB7F75BA7271F5FAD020E8B1B4EEFFE5C56DA5DD3A17797C2943AACF29EF78",
+   "provides": {"roslyn": "tasks/net6.0/bincore"}
+  },
+  "roslyn-5.12": {
+   "version": "5.12.0", "license": "MIT", "kind": "nupkg", "package": "Microsoft.Net.Compilers.Toolset", "fallback_for": "roslyn",
+   "about": "tested: the patched tree is byte-identical with it; DLLs differ from Unity's only in compiler-private details; needs the .NET 10 runtime",
+   "url": "https://api.nuget.org/v3-flatcontainer/microsoft.net.compilers.toolset/5.12.0/microsoft.net.compilers.toolset.5.12.0.nupkg",
+   "sha256": "1A498048DDC7BD5FDC2883E7C77F733A3727693E88518851CF8A8EF93CB5FA8D",
+   "folder": {"parts": [["tasks/netcore/bincore", [".dll"]]], "digest": "41FA40394DD7F34BF1D258B90830E1453B83DD752C1A30280125032612A4D088"},
+   "provides": {"roslyn": "tasks/netcore/bincore"}
+  },
+  "netstandard-ref": {
+   "version": "2.1.0", "license": "MIT", "kind": "nupkg", "package": "NETStandard.Library.Ref",
+   "about": "the .NET Standard 2.1 reference set Unity compiles against (one CS0165 in Footlong without it). The editor's copy (Editor/Data/NetStandard, dotnet/standard a5b5f2e1) is accepted as a local folder for development.",
+   "url": "https://api.nuget.org/v3-flatcontainer/netstandard.library.ref/2.1.0/netstandard.library.ref.2.1.0.nupkg",
+   "sha256": "46EA2FCBD10A817685B85AF7CE0C397D12944BDC81209E272DE1E05EFD33C78A",
+   "folder_editor": {"parts": [["ref/2.1.0", [".dll"]], ["compat/2.1.0/shims/netfx", [".dll"]], ["compat/2.1.0/shims/netstandard", [".dll"]], ["Extensions/2.0.0", [".dll"]]],
+                     "digest": "EA5DBAC0A45CC86B4EC7A3650874DF0B40B82DBDF93873D2195365B44CF38762"},
+   "provides": {"netstandard": ["ref/netstandard2.1"]},
+   "provides_editor": {"netstandard": ["ref/2.1.0", "compat/2.1.0/shims/netfx", "compat/2.1.0/shims/netstandard", "Extensions/2.0.0"]}
+  },
+  "com.unity.entities": {
+   "version": "1.4.2", "license": "Unity Companion License", "kind": "tgz", "strip": "package/",
+   "url": "https://download.packages.unity.com/com.unity.entities/-/com.unity.entities-1.4.2.tgz",
+   "sha256": null,
+   "folder": {"parts": [["Unity.Entities/SourceGenerators", [".dll"]], ["Unity.Entities.CodeGen", [".cs", ".dll"]]],
+              "digest": "1354A6DCB0FF5917FBF9940E30C370184CFE8AA0E4FA45A8305AFD6A9FD0A3E7"},
+   "provides": {"unity_packages": ".."}
+  },
+  "com.unity.collections": {
+   "version": "2.6.2", "license": "Unity Companion License", "kind": "tgz", "strip": "package/",
+   "url": "https://download.packages.unity.com/com.unity.collections/-/com.unity.collections-2.6.2.tgz",
+   "sha256": null,
+   "folder": {"parts": [["Unity.Collections.CodeGen", [".cs"]]], "digest": "E6F3DE61C578DB2DA7F5F8034C8EBCABADE47BD46071C9A3C6DE2D26C4874207"}
+  },
+  "com.unity.burst": {
+   "version": "1.8.27", "license": "Unity Companion License", "kind": "tgz", "strip": "package/", "optional": true,
+   "about": "only for --ilpp-burst fallback (Burst's post-processor is not run by default)",
+   "url": "https://download.packages.unity.com/com.unity.burst/-/com.unity.burst-1.8.27.tgz",
+   "sha256": null,
+   "folder": {"parts": [["Unity.Burst.CodeGen", [".dll"]]], "digest": "5571B588517574123DCCDA14FD359AE883EFDC67649D9C4415CD24534F6269E9"}
+  },
+  "com.unity.nuget.mono-cecil": {
+   "version": "1.11.6", "license": "Unity Companion License (Mono.Cecil: MIT)", "kind": "tgz", "strip": "package/",
+   "url": "https://download.packages.unity.com/com.unity.nuget.mono-cecil/-/com.unity.nuget.mono-cecil-1.11.6.tgz",
+   "sha256": null,
+   "folder": {"parts": [["", [".dll"]]], "digest": "7DC889CA0EEB9A16975B501EB394C774202948756677AC67A68E16C2BE8478BD"}
+  }
+ }
+}

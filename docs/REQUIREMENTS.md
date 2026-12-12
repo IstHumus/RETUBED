@@ -1,0 +1,154 @@
+# RETUBED: what you need and how to set it up
+
+RETUBED turns **your own copy** of the Meta Quest game *Hot Dogs, Horseshoes & Hand Grenades 2* into a game you
+can play on a Windows PC with a PC VR headset. It is an unofficial fan project. It contains none of the game's files:
+everything game-related is made on your PC from the files it copies off your own headset.
+
+Only one game version is supported: **build v200596**. The setup checks this and stops if your copy is a different
+version.
+
+## 1. What you need
+
+| | Minimum | Notes |
+|---|---|---|
+| The game | installed on your own Meta Quest, build v200596 | start it on the Quest once and let it finish its download |
+| Cable | a USB cable from the headset to the PC | only for the one-time copy |
+| Windows | 10 or 11, 64-bit | |
+| Graphics | a card that runs PC VR (Vulkan) | |
+| Memory | 16 GB | the build keeps to about 6 GB there; with more memory it uses more of it to finish sooner |
+| Free disk | about 15 GB | your copy of the game 2.9 GB, the built game about 9 GB, work files |
+| Time | 10 to 30 minutes, once | 8 minutes on the development PC (16 processor threads, 96 GB); a PC with fewer threads or less memory takes longer |
+| PC VR app | Quest Link / Air Link, Virtual Desktop, or SteamVR | |
+
+Nothing else needs installing. The download brings its own tools, and no Unity installation is needed.
+
+## 2. Get your Quest ready (once)
+
+1. **Developer mode.** In the Meta Horizon app on your phone: Devices, your headset, Headset settings,
+   Developer mode: on. The first time, Meta asks you to create a free developer account.
+2. **Connect.** Plug the headset into the PC with the USB cable and put it on.
+3. **Allow.** When the headset asks "Allow USB debugging?", check "Always allow from this computer" and choose
+   **Allow**. This lets the PC read files from the headset. RETUBED only reads from it; the one exception is sending
+   your saves back to the headset, which happens only when you choose it (section 4).
+
+## 3. Set up
+
+1. Download the release zip and unpack it (right-click, **Extract All**) into a short folder near the top of a drive, for
+   example a new folder named `RETUBED` directly on drive C.
+2. Double-click `RETUBED.exe`. A small window opens. Press **From my Quest**:
+   - it copies the game from your headset into `recompdata\game_files`, after checking that it is the supported
+     build;
+   - it brings your save slots over (uncheck "Bring my saves over from the Quest" if you do not want that);
+   - it builds the PC version (10 to 30 minutes) and shows how far it is. You can leave it running. If it is
+     interrupted, start `RETUBED.exe` again and press **Continue**: it carries on where it stopped.
+
+   Two other sources: **From Venture** if you have the game in the Venture emulator on this PC (RETUBED finds its
+   files there), and **From this PC...** if you have the two game files in a folder (choose that folder).
+3. When it says **Ready to play**, start your PC VR app and press **Play**. From then on that is all there is to
+   it: double-click `RETUBED.exe`, press Play.
+
+To copy the game files again later, open **Options** in the window and choose **Set up the game again**.
+**Details** shows what RETUBED is doing, line by line. To start the game at once, without the window (a shortcut,
+or from inside the headset): `RETUBED.exe --play`.
+
+## 4. Your saves
+
+Your Quest saves can come with you. The setup brings them over, and you can do it again at any time: press
+**Saves** in the RETUBED window. It shows the three save slots of this PC and of the connected Quest as cards, laid
+out like the game's own slot screen, with what the game shows on them (XP, level, certifications, work orders,
+playtime) and when each was saved. Close the game on the PC first.
+
+- **Copy a save to the other device:** drag it onto a slot there (or click the save, then the slot). It asks before
+  it overwrites a save.
+- **Swap two saves on the same device:** drag one onto the other. Onto an empty slot, the save moves there.
+- Whatever is replaced or moved is backed up on the PC first, and **Undo last on PC** / **Undo last on Quest** put
+  it back.
+- **Saves from Venture.** If you played the game in the Venture emulator on this PC, the setup brings those saves
+  over too, into the slots that are still empty (nothing is replaced). Later, the **From Venture** button on the
+  Saves page copies every Venture slot into the same slot here; it asks first, and warns before replacing a newer
+  save. RETUBED looks for them in `%LOCALAPPDATA%\Venture` and only reads there.
+- On the PC the saves live in `%USERPROFILE%\AppData\LocalLow\RETUBED\RETUBED`.
+- The game's own "Delete everything" button also deletes those backups.
+
+**Changing saves on the Quest** (sending a PC save to it, or swapping two of its slots): quit the game on the headset
+first (the tool checks, and stops if it is still open). What was on the headset before is copied to the PC first,
+into the same backups folder. (The copying is also available as a text menu: `RETUBED.exe --headset`.)
+
+**Newer saves are protected in both directions.** Before copying, the tool compares the dates. If the save about to
+be replaced is newer than the one replacing it, it shows both dates and asks a separate question whose answer is No
+unless you choose to replace it.
+
+## 5. Updating
+
+**A newer RETUBED.** The window asks once, with the setup: "Check for updates automatically". With that box
+checked, an **Update to ...** button appears beside Play when there is a newer version, with what is new in it. Press
+it: RETUBED downloads the files that changed (usually under 1 MB), puts the new version in place of the old one, and
+builds the game again. Parts of the game that did not change are not built again, so this is often a minute or two.
+Your saves and your settings are kept: they are not in the RETUBED folder. If you do not press it, nothing changes
+and you play as before.
+
+- With the box checked, RETUBED looks at the project's release page at most once a day, in the background, when you
+  open it. Nothing about you or your PC is sent. Without it, it never looks by itself.
+- To change your answer: **Options** in the window.
+- To update when you want, whatever your answer: **Options**, then **Check for updates now**. Or download the new
+  zip from the release page and drag it into the window (or onto `RETUBED.exe`).
+
+A RETUBED release converts one version of the game, so there are two kinds of update:
+
+- The new RETUBED is for the **same version of the game**: it builds from the game files you already copied. No
+  headset is needed.
+- It is for a **newer version of the game**: the Update button says so beforehand. After the update the window asks
+  for your Quest, with the game updated on it, to copy the new game files first.
+- Either way you can press **Play as it is** and keep playing the game you have; the window offers the build again
+  next time.
+
+**The game updated on your Quest, and there is no RETUBED for it yet.** Nothing to do: the game already built on
+this PC keeps working. If you press **From my Quest** in that state, RETUBED says that the game on the headset
+is newer than it supports and copies nothing. Wait for a RETUBED release that names the new version, then update as
+above. Until then do not copy the newer game files over
+the ones you have, and be careful with saves: a save from a newer version of the game may not load in an older one.
+
+Unpacking a new RETUBED zip into a new folder works too, but it starts from nothing: the game files are copied and
+the game is built again.
+
+## 6. Controllers
+
+| Controllers | Status |
+|---|---|
+| Meta Quest Touch (Quest 2, Rift S, Quest 3 Touch Plus, Touch Pro) | as on Quest |
+| Valve Index | supported; a light squeeze grabs and a closed hand keeps hold; each finger of the empty hand is tracked; the game menu is a squeeze of the left trackpad |
+| HTC Vive wands | supported; trackpad: press down = A, up = B, center = stick click; touch and hold = stick |
+| Windows Mixed Reality, HP Reverb G2 | supported (Reverb G2 complete; WMR trackpad halves = A / B) |
+| HTC Vive Cosmos / Focus 3, PICO 4 / Neo 3 | supported when the runtime offers their profile; otherwise they work as Touch |
+| PICO 4 Ultra, Steam Frame (via SteamVR) | work as Touch; hand angle may need the offset option (see Troubleshooting) |
+| PlayStation VR2 Sense (via Sony's PC adapter and SteamVR) | work as Touch; adaptive triggers and headset vibration with the third-party PSVR2 Toolkit (experimental, see Troubleshooting) |
+| Basic "simple controller" profile | not playable (no grab or stick) |
+
+Hand position and angle were checked against the controllers' 3D models; only Touch was tested in hand.
+
+## 7. If you already have the game files, or prefer to copy them by hand
+
+The setup also accepts files you copied yourself. It needs two:
+
+| What | Where on the headset | Size |
+|---|---|---|
+| The game's app (APK) | wherever Android installed it (the `adb` command below finds it) | about 111 MB |
+| The game's content | `/sdcard/Android/obb/com.rustltd.h3vr2/footlong.base.hdog` | about 2.8 GB |
+
+With Google's `adb` (a copy is in the release under `app\platform-tools`):
+
+```
+adb shell pm path com.rustltd.h3vr2
+    (prints something like  package:/data/app/.../base.apk)
+adb pull /data/app/.../base.apk com.rustltd.h3vr2.apk
+adb pull /sdcard/Android/obb/com.rustltd.h3vr2 .
+```
+
+Saves are in `/sdcard/Android/data/com.rustltd.h3vr2/files` on the headset: `SaveData\Profile0` to `Profile2` (the
+game's slots 1 to 3), `SaveData\Global`, and `Vault\` (saved items, loadouts, and scenes). They are the same files on
+the PC, so a copy is a complete import.
+
+For scripts, the headset tool has sub-commands: `RETUBED.exe --headset status`, `extract [--out DIR]`, and
+`import-saves [--from-slot N] [--to-slot M | --all] [--vault] [--dry-run] [--yes]` and `export-saves` with the same
+options for PC to headset (`--restore` undoes the last one; `--replace-newer` is needed with `--yes` when the save
+to be replaced is the newer one); `--help` lists everything.

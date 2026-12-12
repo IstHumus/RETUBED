@@ -1,0 +1,12 @@
+{
+    "name": "PortTest.Fmod",
+    "rootNamespace": "PortTest",
+    "references": [
+        "FMODUnity",
+        "PortTest.Runtime"
+    ],
+    "defineConstraints": [
+        "PORTTEST_FMOD"
+    ],
+    "autoReferenced": false
+}
