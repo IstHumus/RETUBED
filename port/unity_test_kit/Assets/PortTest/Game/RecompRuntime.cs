@@ -85,7 +85,8 @@ namespace PortTest
             DontDestroyOnLoad(go);
             instance = go.AddComponent<RecompRuntime>();
             bootTime = Time.realtimeSinceStartup;
-            if (AutomatedRun() && (s.spectator || !s.GraphicsAreDefault))
+            // -porttest-keep-recomp: an automated run that uses the saved settings (documentation screenshots)
+            if (AutomatedRun() && (s.spectator || !s.GraphicsAreDefault) && Array.IndexOf(Environment.GetCommandLineArgs(), "-porttest-keep-recomp") < 0)
             {
                 // in memory only: automated runs keep today's picture (the probe sets what it tests)
                 s.spectator = false;

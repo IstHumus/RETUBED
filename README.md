@@ -102,12 +102,11 @@ The Index, PSVR2, and eye-tracking features were written without testing on actu
 ## Recomp settings
 
 RETUBED adds three pages to the ConfiguR menu in VendOS. They are the last three buttons in the list on the left.
-The pictures show each page with its default values. Every setting that touches the picture in the headset
-starts at the Quest game's own value.
+Open a page below to see it with its default values. Every setting that touches the picture in the headset starts
+at the Quest game's own value.
 
-### Recomp
-
-The desktop window.
+<details>
+<summary><b>Recomp</b>: the desktop window</summary>
 
 <!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
 <p align="center">
@@ -117,7 +116,7 @@ The desktop window.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Mirror Eye | Left Eye | Which eye the desktop window shows. |
+| Mirror Eye | Left Eye | Which eye the desktop window shows. Not used while the spectator camera is on. |
 | Window Mode | Borderless Windowed | Full Screen, Borderless Windowed, or Windowed. |
 | Resolution | Your monitor's own | The size of the desktop window or screen mode. |
 | Refresh Rate | Your monitor's own | The refresh rate of the screen mode. |
@@ -125,39 +124,44 @@ The desktop window.
 
 Resolution and Refresh Rate depend on your monitor; the picture was taken on a 2560 x 1440, 165 Hz one.
 
-### Recomp Spectator
+</details>
 
-A separate camera for the desktop window, for recording and streaming. It is off by default, and the other
-settings on this page stay grayed out until you turn it on. None of it shows up in the headset.
+<details>
+<summary><b>Recomp Spectator</b>: a separate camera for recording and streaming</summary>
+
+The spectator camera is off by default, and the other settings on this page stay grayed out until you turn it on.
+The picture shows it turned on, with everything else at its default. None of it shows up in the headset.
 
 <!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
 <p align="center">
-  <img src="docs/media/configur-recomp-spectator.webp" alt="The Recomp Spectator page of ConfiguR with its default values" width="800">
+  <img src="docs/media/configur-recomp-spectator.webp" alt="The Recomp Spectator page of ConfiguR with the camera on and default values" width="800">
 </p>
 <!-- /gameplay -->
 
 | Setting | Default | What it does |
 |---|---|---|
 | Spectator Camera | Off | Turns the spectator camera on. |
-| Smoothness | 50 | How much the camera smooths out head movement. |
+| Smoothness | 30 | How much the camera smooths out head movement. |
 | FOV | 75 | The camera's field of view. |
 | Eye | Right Eye | Where the camera sits: left eye, centered, or right eye. |
-| Lens | Rectilinear | A straight lens or a barrel (action camera) lens. |
-| Barrel Strength | 40 | How strong the barrel lens is. |
+| Lens | Barrel | A straight (rectilinear) lens or a barrel lens, like an action camera. |
+| Barrel Strength | 5 | How strong the barrel lens is. |
 | Frame Cap | 120 FPS | The most frames per second the camera draws. |
 | Spectator Preview | Off | A live preview panel of the camera, in the game. |
 | Motion Blur | Off | Off, Low, or High. |
-| Bloom | Off | |
-| Chromatic Aberration | Off | |
-| Film Grain | Off | |
-| Depth of Field | Off | |
-| Camera Shake | Off | |
-| Screen Effects | On | |
+| Bloom | Off | Glow around bright lights. |
+| Chromatic Aberration | Off | Color fringes toward the edges of the picture. |
+| Film Grain | Off | A light film noise over the picture. |
+| Depth of Field | Off | Blurs what is out of focus. |
+| Camera Shake | Off | Adds shake to the camera. |
+| Screen Effects | On | The game's own overlays in the spectator picture, such as the yellow mustard when you get shot. |
 
-### Recomp Graphics
+</details>
 
-Picture quality in the headset. Every default is marked "Quest" on the page, and **Reset to Quest Defaults** puts
-them all back.
+<details>
+<summary><b>Recomp Graphics</b>: picture quality in the headset</summary>
+
+Every default is marked "Quest" on the page, and **Reset to Quest Defaults** puts them all back.
 
 <!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
 <p align="center">
@@ -173,6 +177,8 @@ them all back.
 | Anisotropic Filtering | Quest (Per Texture) | Per texture as on Quest, or forced on for every texture. |
 | Foveated Rendering | Off | Lower detail toward the edges of the view: Off, Low, Medium, or High. |
 | Foveation Follows Eyes | On | With an eye-tracking headset, the sharp area follows where you look. |
+
+</details>
 
 A fourth page, *Recomp PSVR2 (Experimental)*, appears only when a PlayStation VR2 headset with the PSVR2 Toolkit
 driver is set up.
