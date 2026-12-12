@@ -15,7 +15,7 @@ You need the game installed on your own Quest. RETUBED copies it to your PC and 
 [![v0.2.4 Torrent](https://img.shields.io/badge/Torrent-.torrent%20file-1f6feb?style=for-the-badge&logo=bittorrent&logoColor=white)](../../raw/main/torrents/RETUBED-v0.2.4-Windows-x64.zip.torrent)
 [![v0.2.4 Magnet link](https://img.shields.io/badge/Magnet-link%20below-c93c3c?style=for-the-badge&logo=bittorrent&logoColor=white)](#magnet-link)
 
-Both give the same file. Its SHA-256 is on the [release page](../../releases/tag/v0.2.4).
+Both give the same file. [SHA-256](../../releases/tag/v0.2.4).
 
 <details id="magnet-link">
 <summary>🧲 Magnet link</summary>
