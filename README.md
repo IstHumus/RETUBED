@@ -2,7 +2,7 @@
 
 **RETUBED** is a native PC VR recompilation of the Meta Quest game *Hot Dogs, Horseshoes & Hand Grenades 2*.
 It is built on your PC from your own copy of the game, and plays in any OpenXR headset at your PC's resolution and
-frame rate, with the Quest game's look and feel intact.
+frame rate.
 
 <!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
 <p align="center">
