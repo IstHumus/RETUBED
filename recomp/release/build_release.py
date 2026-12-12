@@ -466,16 +466,17 @@ def place_converter(stage):
     dest = os.path.join(stage, 'converter')
     for s, d in plan:
         q = os.path.join(dest, *d.split('/'))
+        if d.startswith(('torrents/', 'docs/media/')):
+            continue           # a release cannot carry its own torrent, and an older one's is of no use in it;
+                               # the web page's pictures are not needed in it either
         os.makedirs(os.path.dirname(q), exist_ok=True)
-        if d.startswith('torrents/'):
-            continue           # a release cannot carry its own torrent, and an older one's is of no use in it
         shutil.copyfile(os.path.join(ROOT, *s.split('/')), q)
         if d == 'README.md':
             # the block with the current release's download links is written after the zip exists (it names the
-            # zip's torrent): the copy in the zip goes without it
+            # zip's torrent): the copy in the zip goes without it, and without the web page's pictures
             with open(q, encoding='utf-8', newline='') as f:
                 text = f.read()
-            cut = re.sub(r'<!-- release-links.*?<!-- /release-links -->\r?\n(\r?\n)?', '', text, flags=re.S)
+            cut = re.sub(r'<!-- (release-links|gameplay).*?<!-- /\1 -->\r?\n(\r?\n)?', '', text, flags=re.S)
             if cut != text:
                 with open(q, 'w', encoding='utf-8', newline='') as f:
                     f.write(cut)

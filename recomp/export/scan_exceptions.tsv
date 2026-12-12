@@ -34,5 +34,8 @@ recomp/release/recomplauncher.json	secret	47839bc5685f3658dc3f44a51eeb40fdc333a5
 recomplauncher.json	secret	47839bc5685f3658dc3f44a51eeb40fdc333a5133e7e958269b846bf38918a25	the root copy of recomp/release/recomplauncher.json: the same two sha256 pins, not keys
 recomp/release/release_pins.json	secret	850b0aa871743aeca2bed675bcdc506e4699d5472a57d0553f6ffc75f0534762	sha256 pins of the packages the release zip carries (integrity checks), not keys
 port/unity_test_kit/tools/perf_sampler.py	abs-path	5d48bb59285ff621ab11103cb1ec32ca0b482c08646906483fb61e10b84a4b94	generic tool locations only (the adb install folder and Virtual Desktop's shared log); no user path
-README.md	secret	04cfc097dbf5c26d3ea865b354c49f7e91370264edc38d78d476796170b60d32	the BitTorrent info-hash of the release zip in its magnet link: public by design
+README.md	secret	491d8b7cb9dd557e96eb11031c814177ed104464bffd19886f2941e1c57b6410	the BitTorrent info-hash of the release zip in its magnet link: public by design
 torrents/RETUBED-v0.2.5-Windows-x64.zip.torrent	binary	f325423926f1b94d211e15f0466feb9fcd708b0f2bc3bee278be0da18268b205	the .torrent of the published v0.2.4
+docs/media/retubed-combat.gif	oversized	4730d29729fec3a7f86dd7fe3c4b80a546a7a37439cd33f9a0138a2dfa0e89ee	a short gameplay clip for the front page (Sosig fights in a Facility run), recorded by the project owner
+docs/media/retubed-range.gif	oversized	c7bd4da47b3153d17d03b2e334a39ca2eabe7dcf5fd33a310c80b655d896221e	a short gameplay clip for the front page (firing at the sandbox range), recorded by the project owner
+docs/media/retubed-facility.gif	oversized	2c0a06a641ae6f25ecfdcb0dcb9bfcf682ab539df2b052394dad903f2175d0b5	a short gameplay clip for the front page (the start of a Facility run), recorded by the project owner

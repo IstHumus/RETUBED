@@ -4,6 +4,12 @@
 It is built on your PC from your own copy of the game, and plays in any OpenXR headset at your PC's resolution and
 frame rate, with the Quest game's look and feel intact.
 
+<!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
+<p align="center">
+  <img src="docs/media/retubed-combat.gif" alt="Fighting Sosigs in a Facility run" width="720">
+</p>
+<!-- /gameplay -->
+
 **Status: pre-release 0.2.5.** Tested on Nvidia with my Meta Quest 3 over Virtual Desktop and Steam Link. Other headsets and streaming options remain untested.
 
 ## Download and play
@@ -55,6 +61,13 @@ Something not working? See [Troubleshooting](docs/TROUBLESHOOTING.md).
 More detail: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
 ## What you get
+
+<!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
+<p align="center">
+  <img src="docs/media/retubed-range.gif" alt="Shooting at the range: an AK, an M4 with a holo sight, a pistol, and a pile of shotgun shells" width="49%">
+  <img src="docs/media/retubed-facility.gif" alt="A Facility run: pulling the start lever, picking up weapons, and sneaking up on Sosigs" width="49%">
+</p>
+<!-- /gameplay -->
 
 - **The full game, offline**: the opening, the Hub, the ranges, challenges, and Facility runs, with your Quest saves
   brought over if you'd like.
