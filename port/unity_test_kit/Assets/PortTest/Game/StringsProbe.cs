@@ -379,8 +379,11 @@ namespace PortTest
             if (target == null) yield break;
             if (!WorldRect(target, out var center, out float w, out float h)) { Log($"image {tag}: no rect"); yield break; }
             var head = HeadCamera();
-            const int W = 1024;
-            int H = Mathf.Clamp(Mathf.RoundToInt(W * h / w), 128, 2048);
+            int W = 1024;   // -porttest-strings-width N: larger pictures (for documentation screenshots)
+            var cl = Environment.GetCommandLineArgs();
+            int wi = Array.IndexOf(cl, "-porttest-strings-width");
+            if (wi >= 0 && wi + 1 < cl.Length && int.TryParse(cl[wi + 1], out int wArg)) W = Mathf.Clamp(wArg, 256, 4096);
+            int H = Mathf.Clamp(Mathf.RoundToInt(W * h / w), 128, 2 * W);
             var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "PortTest strings " + tag };
             rt.Create();
             var go = new GameObject("PortTest strings camera");
