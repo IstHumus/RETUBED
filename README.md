@@ -129,8 +129,8 @@ Resolution and Refresh Rate depend on your monitor; the picture was taken on a 2
 <details>
 <summary><b>Recomp Spectator</b>: a separate camera for recording and streaming</summary>
 
-The spectator camera is off by default, and the other settings on this page stay grayed out until you turn it on.
-The picture shows it turned on, with everything else at its default. None of it shows up in the headset.
+The spectator camera is off by default as it can reduce performance on lower end hardware.
+The picture shows it turned on, with everything else at its default. None of the post-processing effects are visible in-headset, only to the spectator camera.
 
 <!-- gameplay: clips for the web page (left out of the copy inside the zip) -->
 <p align="center">
@@ -153,7 +153,7 @@ The picture shows it turned on, with everything else at its default. None of it 
 | Chromatic Aberration | Off | Color fringes toward the edges of the picture. |
 | Film Grain | Off | A light film noise over the picture. |
 | Depth of Field | Off | Blurs what is out of focus. |
-| Camera Shake | Off | Adds shake to the camera. |
+| Camera Shake | Off | Adds subtle shake to the camera on gunfire or explosion events. |
 | Screen Effects | On | The game's own overlays in the spectator picture, such as the yellow mustard when you get shot. |
 
 </details>
