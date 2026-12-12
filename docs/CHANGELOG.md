@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5, 2026-12-12
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- All text is now in American English: the window, the setup messages, and the guides.
+
 ## 0.2.4, 2026-12-11
 
 For game build v200596 ("Update 2 - Patch 2").

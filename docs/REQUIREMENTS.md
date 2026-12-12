@@ -4,7 +4,7 @@ RETUBED turns **your own copy** of the Meta Quest game *Hot Dogs, Horseshoes & H
 can play on a Windows PC with a PC VR headset. It is an unofficial fan project. It contains none of the game's files.
 Everything game-related is made on your PC from the files it copies off your own headset.
 
-Only one game version is supported which is currently **build v200596**. The setup checks this and stops if your copy is a different
+Only one game version is supported, which is currently **build v200596**. The setup checks this and stops if your copy is a different
 version.
 
 ## 1. What you need
@@ -25,7 +25,7 @@ version.
 1. **Developer mode.** In the Meta Horizon app on your phone: Devices, your headset, Headset settings,
    Developer mode, on. The first time, Meta asks you to create a free developer account.
 2. **Connect.** Plug the headset into the PC with the USB cable and put it on.
-3. **Allow.** When the headset asks "Allow USB debugging?" select **Always allow from this computer**. This lets the PC read files from the headset.
+3. **Allow.** When the headset asks "Allow USB debugging?", select **Always allow from this computer**. This lets the PC read files from the headset.
 
 ## 3. Set up
 
@@ -95,7 +95,8 @@ A RETUBED release converts one version of the game, so there are two kinds of up
   headset is needed.
 2. It is for a **newer version of the game**: the Update button says so beforehand. After the update the window asks
   for your Quest, with the game updated on it, to copy the new game files first.
-- Either way, you can press **Play as it is** and keep playing the game you have.
+
+Either way, you can press **Play as it is** and keep playing the game you have.
 
 **The game updated on your Quest, and there is no RETUBED for it yet.** Nothing to do: the game already built on
 this PC keeps working. If you press **From my Quest** in that state, RETUBED says that the game on the headset
