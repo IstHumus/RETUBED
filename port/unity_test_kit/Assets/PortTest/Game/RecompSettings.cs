@@ -57,7 +57,7 @@ namespace PortTest
         public bool screenEffects = true;          // the game's screen effects in the spectator picture (On = today)
         // the most often the spectator picture is rendered, frames per second; 0 = Unlimited (every headset frame)
         public static readonly int[] FrameCapOptions = { 30, 60, 72, 90, 120, 144, 0 };
-        public int spectatorFrameCap = 120;
+        public int spectatorFrameCap = 60;         // the default (user, 2026-12-12; 120 before): lighter on the graphics card
         // VSync (RecompRuntime.ApplyVSync): the window is synchronized to the monitor when no headset paces the frames;
         // with a headset the spectator picture is rendered at most once per monitor refresh
         public bool vsync = true;
@@ -135,7 +135,7 @@ namespace PortTest
             if (lens != (int)Lens.Rectilinear && lens != (int)Lens.Barrel) lens = (int)Lens.Barrel;
             if (float.IsNaN(barrelStrength)) barrelStrength = 5f;
             barrelStrength = Mathf.Round(Mathf.Clamp(barrelStrength, 0f, 100f));
-            if (Array.IndexOf(FrameCapOptions, spectatorFrameCap) < 0) spectatorFrameCap = 120;
+            if (Array.IndexOf(FrameCapOptions, spectatorFrameCap) < 0) spectatorFrameCap = 60;
             if (mirrorEye < -1 || mirrorEye > 1) mirrorEye = -1;
             if (windowMode < 0 || windowMode > 2) windowMode = (int)WindowMode.BorderlessWindowed;
             if (width < 0 || height < 0 || (width == 0) != (height == 0)) width = height = 0;

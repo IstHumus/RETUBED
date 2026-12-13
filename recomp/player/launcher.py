@@ -95,6 +95,11 @@ def main():
     if '--desktop' in opts:
         env['XR_RUNTIME_JSON'] = os.path.join(logs, 'no_openxr_runtime.json')   # a missing file = no OpenXR runtime
     cmd = [exe, '-force-vulkan', '-porttest-boot', '-footlong-content', content, '-porttest-content', content, '-logFile', log]
+    # add-on modules (the pre-order pack): the game loads the ones whose converted file is in the content folder
+    import re as _re
+    addons = sorted(m.group(1) for m in (_re.match(r'^(footlong\.[a-z_]+)\.hdog$', f.lower()) for f in os.listdir(content))
+                    if m and m.group(1) != 'footlong.base')
+    if addons: cmd += ['-footlong-modules', ','.join(addons)]
     for k_, v in SCENES.items():
         if k_ in opts: cmd += ['-porttest-scene-ref', v]
     if '--stop-on-gap' not in opts: cmd.append('-porttest-gap-continue')

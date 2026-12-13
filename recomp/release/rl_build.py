@@ -319,7 +319,27 @@ def tree_size(path):
     return n
 
 
+def apk_version(path):
+    """(versionCode, versionName) of an APK (headset.apk_version), or (None, None)"""
+    if RECOMP not in sys.path:
+        sys.path.insert(0, RECOMP)
+    import headset
+    return headset.apk_version(path)
+
+
+def addons_beside(data, kept=None):
+    """the add-on content files a build takes along (headset.addons_beside: <datadir>/addons, then beside
+    footlong.base.hdog), as the build stamp records them: [[name, size], ...]. convert_content.py converts them with
+    the game (RECOMP_ADDONS_DIR names <datadir>/addons to it); the game loads the ones it finds."""
+    if RECOMP not in sys.path:
+        sys.path.insert(0, RECOMP)
+    import headset
+    return [[name, os.path.getsize(path)] for name, path in headset.addons_beside(data, kept).items()]
+
+
 def long_paths_enabled():
+    if os.environ.get('RETUBED_LONG_PATHS') in ('0', '1'):       # tests: as if the Windows setting were off / on
+        return os.environ['RETUBED_LONG_PATHS'] == '1'
     if sys.platform != 'win32':
         return True
     try:
@@ -432,10 +452,17 @@ class Build:
         self.p.progress(0.002, 'Checking your APK')
         h, ident_apk = known_hash(apk, prev.get('apk'))
         if h.upper() != g['apk_sha256'].upper():
-            raise Stop(EXIT['wrong_input'], [(INPUT_APK, f'This APK is another build of the game (SHA-256 {h[:12]}...). '
-                                                     f'This release of RETUBED converts only build {build} '
-                                                     f'(20261208A). Pick the APK of that build, or wait for a release '
-                                                     f'for yours.')])
+            code, name = apk_version(apk)
+            what = (f'version {name} (build v{code})' if name and code else f'build v{code}' if code else 'another build') \
+                + f' of the game (SHA-256 {h[:12]}...)'
+            ours = f'version {g.get("version_name")} (build {build})' if g.get('version_name') else f'build {build}'
+            if getattr(self.a, 'any_build', False):
+                self.p.note(f'UNSUPPORTED BUILD, checks bypassed by the player: this APK is {what}; this release converts {ours}')
+            else:
+                print(f'wrong-build {code or 0} {name or "?"}', flush=True)       # the window offers the bypass on this
+                raise Stop(EXIT['wrong_input'], [(INPUT_APK, f'This APK is {what}. This release of RETUBED converts only '
+                                                         f'{ours}. Update the game where the file came from, or '
+                                                         f'get the RETUBED release for your version.')])
         if not data or not os.path.isfile(data):
             raise Stop(EXIT['wrong_input'], [(INPUT_DATA, 'That file is not there any more. Pick footlong.base.hdog from '
                                                       'the com.rustltd.h3vr2 folder you copied off your Quest.')])
@@ -448,7 +475,10 @@ class Build:
         self.p.progress(0.004, 'Checking the content file (2.8 GB)')
         hd, ident_data = known_hash(data, prev.get('data'))
         want = supported_container_sha256()
-        if hd.lower() != want.lower():
+        if hd.lower() != want.lower() and getattr(self.a, 'any_build', False):
+            self.p.note(f'UNSUPPORTED BUILD, checks bypassed by the player: the content file is not the supported one (SHA-256 {hd[:12]}...)')
+        elif hd.lower() != want.lower():
+            print('wrong-build 0 ?', flush=True)
             raise Stop(EXIT['wrong_input'], [(INPUT_DATA, f'This content file is not the one build {build} downloads '
                                                       f'(SHA-256 {hd[:12]}...). Copy footlong.base.hdog again from '
                                                       f'a Quest with build {build} installed, after the game has '
@@ -473,9 +503,9 @@ class Build:
             raise Stop(EXIT['path'], [f'The filename or extension is too long: the build writes paths of up to {longest} '
                                       f'characters under {self.work}, and Windows allows {MAX_PATH} unless its long '
                                       f'paths setting is on.',
-                                      f'Use a library folder with a shorter path (the game folder path must be under '
-                                      f'{MAX_PATH - WORK_PATH_TAIL - len(os.sep + "recompdata/cache/work") - 1} '
-                                      'characters), or turn on long paths in Windows.'])
+                                      f'Move the RETUBED folder to a short place such as C:\\RETUBED (its path must be '
+                                      f'under {MAX_PATH - WORK_PATH_TAIL - len(os.sep + "recompdata/cache/work") - 1} '
+                                      'characters) and start it there, or turn on long paths in Windows.'])
 
     def check_memory(self):
         try:
@@ -614,6 +644,9 @@ class Build:
             tmp = os.path.join(self.data, 'cache', 'tmp')   # never the user's own temp folder
         os.makedirs(tmp, exist_ok=True)
         env['TEMP'] = env['TMP'] = env['TMPDIR'] = tmp
+        env['RECOMP_ADDONS_DIR'] = os.path.join(self.data, 'addons')      # add-ons kept here (convert_content.py)
+        if getattr(self.a, 'any_build', False):
+            env['RECOMP_ALLOW_UNKNOWN_BUILD'] = '1'    # convert.py and convert_content.py do not refuse another build
         return env
 
     # -- the conversion
@@ -677,7 +710,7 @@ class Build:
             return EXIT['memory'], ['The build ran out of memory: close other programs (browsers, games) and press '
                                     'Set Up again. It continues where it stopped.', last]
         if 'is not the supported build' in text:
-            return EXIT['wrong_input'], [(INPUT_APK, 'This APK is not build v200596 (20261208A), the one this release '
+            return EXIT['wrong_input'], [(INPUT_APK, 'This APK is not build v200596 (20261210B), the one this release '
                                                  'converts.')]
         if 'filename or extension is too long' in text.lower() or 'PathTooLongException' in text:
             return EXIT['path'], ['The filename or extension is too long. Use a library folder with a shorter path, '
@@ -722,7 +755,7 @@ class Build:
     # -- the stamp: what was built, from what
     def stamp_record(self, inputs):
         return {'release': self.release.get('version'), 'release_id': self.release.get('build_id'),
-                'inputs': inputs, 'options': {'haptics': bool(self.a.fetch_haptics or self.a.haptics),
+                'inputs': inputs, 'addons': addons_beside(self.a.data, os.path.join(self.data, 'addons')), 'options': {'haptics': bool(self.a.fetch_haptics or self.a.haptics),
                                               'fmod': bool(self.a.fmod), 'atmoky': bool(self.a.atmoky)},
                 'finished': time.strftime('%Y-%m-%dT%H:%M:%S')}
 
@@ -740,6 +773,8 @@ class Build:
         if stamp.get('options') != want:
             return False
         if not all(os.path.isfile(f) for f in self.done_files()):
+            return False
+        if stamp.get('addons', []) != addons_beside(self.a.data, os.path.join(self.data, 'addons')):   # the pre-order pack came, or went
             return False
         for key, path in (('apk', self.a.apk), ('data', self.a.data)):
             prev = stamp.get('inputs', {}).get(key)
@@ -819,6 +854,9 @@ def parse(argv):
     ap.add_argument('--jobs', type=int, help='content conversion workers (default: convert_content.py\'s)')
     ap.add_argument('--verify-release', action='store_true', help='hash every file of the release first')
     ap.add_argument('--rebuild', action='store_true', help='build again even when the stamp says it is current')
+    ap.add_argument('--any-build', action='store_true',
+                    help='do not refuse game files of another build than the supported one (unsupported: the repairs '
+                         'are made for that build\'s code, so the build may stop or the game may misbehave)')
     return ap.parse_args(argv)
 
 

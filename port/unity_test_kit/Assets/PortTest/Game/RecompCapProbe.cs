@@ -81,10 +81,10 @@ namespace PortTest
             yield return Wait(5f);
 
             var d = new RecompSettings();
-            Check("defaults", d.spectatorFrameCap == 120 && d.vsync, $"frame cap {d.spectatorFrameCap}, vsync {d.vsync}");
+            Check("defaults", d.spectatorFrameCap == 60 && d.vsync, $"frame cap {d.spectatorFrameCap}, vsync {d.vsync}");
             var bad = new RecompSettings { spectatorFrameCap = 77 };
             bad.Sanitize();
-            Check("an unknown cap falls back to 120", bad.spectatorFrameCap == 120, $"77 -> {bad.spectatorFrameCap}");
+            Check("an unknown cap falls back to 60", bad.spectatorFrameCap == 60, $"77 -> {bad.spectatorFrameCap}");
             Check("automated run: limits not applied before the probe allows them", !RecompRuntime.FrameLimitsApplied && RecompRuntime.SpectatorCap(d) == 0f && QualitySettings.vSyncCount == 0,
                 $"applied {RecompRuntime.FrameLimitsApplied}, cap {RecompRuntime.SpectatorCap(d)}, vSyncCount {QualitySettings.vSyncCount}");
             int baseVSync = QualitySettings.vSyncCount;

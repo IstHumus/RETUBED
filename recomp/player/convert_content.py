@@ -1,6 +1,7 @@
 """RETUBED content conversion: the player's own Quest files -> the content folder the PC player reads.
 
     python convert_content.py <apk or unpacked apk dir> --out <content dir> [--container <footlong.base.hdog>]
+                              [--addon <footlong.preorder_meta.hdog>] ...
                               [--jobs N] [--only STAGE[,STAGE]] [--force] [--verify] [--allow-unknown]
 
 Input: the APK (or the folder it was unpacked into, which must hold assets/bin/Data/data.unity3d) AND the game's content
@@ -19,6 +20,11 @@ Stages (each resumable: skipped when its tool, its inputs and its outputs are un
                 build_resources_bundle.py, build_i2_languages.py]
   loadingscene  the APK's LoadingScene (level0) as builtin_loadingscene*.unity3d + .json   [kit tool
                 build_loadingscene_bundle.py]
+  addons        the game's add-on modules the player has (--addon, each one more content container that the game
+                downloads beside footlong.base.hdog when the account owns it: footlong.preorder_meta.hdog, the
+                pre-order pack), re-targeted to Windows the same way and written under their own name. Without --addon
+                nothing is made, and a converted add-on of an earlier run is removed. The PC player loads a module
+                when its file is in the content folder (recomp/player/launcher.py names it to the game).
   fmodkey       checks that the FMOD bank key can be derived from these inputs (in memory; nothing written - the
                 launcher derives it again at every start and passes it to the player in its environment)
 
@@ -35,20 +41,25 @@ KIT_TOOLS = os.path.join(ROOT, 'port', 'unity_test_kit', 'tools')
 MANIFEST = 'recomp_content.json'
 VERSION = 1
 
-# the one supported game build: v200596 (versionCode 200596, 20261208A)
+# the one supported game build: v200596 (versionCode 200596, versionName 20261210B; the game's menu shows 20261208A)
 SUPPORTED = {
     'apk': '9ac9efef30bc1be5c9317202b7f6bae309a10d3bc8e04ba2e75dd3774732e80c',
     'data.unity3d': 'bf315266ac075935ef649e4b07061dd14e8ce1801c1db2d8499a59bc0cc10b4f',
     'footlong.base.hdog': '250950832ad4461d7d08a7746d9649635db463359653847454ee8037d6f58eb8',
 }
+# add-on modules of that build, by file name (the pre-order pack: IAP "PreposterousPreorderPackage")
+ADDONS = {
+    'footlong.preorder_meta.hdog': '3a15ae902d5c9018d5875cfc71161c4d8bb64daf6a66c190d03c1168004f0874',
+}
 DATA_UNITY3D = 'assets/bin/Data/data.unity3d'
 
-STAGES = ['inputs', 'bundles', 'resources', 'loadingscene', 'fmodkey']
+STAGES = ['inputs', 'bundles', 'resources', 'loadingscene', 'addons', 'fmodkey']
 # the tool files each stage runs (their hashes decide whether a finished stage is still valid)
 STAGE_TOOLS = {
     'bundles': ['build_test_content.py', 'pc_transcode.py'],
     'resources': ['build_resources_bundle.py', 'pc_transcode.py', 'build_i2_languages.py'],
     'loadingscene': ['build_loadingscene_bundle.py', 'build_resources_bundle.py', 'pc_transcode.py'],
+    'addons': ['build_test_content.py', 'pc_transcode.py'],
     'fmodkey': ['fmod_key.py'],
 }
 STAGE_OUTPUTS = {
@@ -123,6 +134,33 @@ def run_stage_inprocess(stage, apk, out, jobs):
         build_resources_bundle.zipfile = shim; build_loadingscene_bundle.zipfile = shim
         sys.argv = ['build_loadingscene_bundle.py', '--out', out, '--apk', apk]
         build_loadingscene_bundle.main()
+    elif stage == 'addons':
+        # RECOMP_CONTAINER is the add-on here: every bundle of it through the same worker as the base module's
+        import build_test_content as B, struct, io, UnityPy
+        entries = B.manifest()
+        module = B.catalog()[0]['ModuleNamespace']
+        path = os.path.join(out, module + '.hdog')
+        done, stats = [], {}
+        with open(path + '.part', 'wb') as f:
+            f.write(b'HDOG\0')
+            for e in entries:
+                name, fourcc, data, st = B._transcode((e['name'], e['fourcc'], e['off'], e['size']))   # INFO: as it is
+                for k, v in st.items(): stats[k] = stats.get(k, 0) + v
+                done.append(dict(name=name, off=f.tell(), size=len(data), fourcc=fourcc))
+                f.write(data)
+            moff = f.tell()
+            for e in done:
+                f.write(struct.pack('<II', e['off'], e['size']) + B.write_str(e['name']) + e['fourcc'].encode('latin1'))
+            f.write(struct.pack('<II', len(done), moff))
+        os.replace(path + '.part', path)
+        back = B.manifest(path)
+        assert [(x['name'], x['size'], x['fourcc']) for x in back] == [(x['name'], x['size'], x['fourcc']) for x in done], path
+        with open(path, 'rb') as f:
+            for e in back:
+                if e['fourcc'] in ('UABP', 'UABR'):
+                    f.seek(e['off']); env = UnityPy.load(io.BytesIO(f.read(e['size'])))
+                    assert all(int(sf._m_target_platform) == 19 for sf in env.assets), e['name']
+        print(f'  {module}: {len(done)} entries, {os.path.getsize(path) / 1e6:.1f} MB, {stats}')
     elif stage == 'fmodkey':
         import fmod_key
         fmod_key.zipfile = shim
@@ -165,7 +203,53 @@ def outputs_ok(out, rec, verify):
         p = os.path.join(out, name)
         if not os.path.exists(p) or os.path.getsize(p) != meta['size']: return False
         if verify and sha256(p) != meta['sha256']: return False
-    return bool(rec.get('outputs')) or rec.get('stage') == 'fmodkey'
+    return bool(rec.get('outputs')) or rec.get('stage') in ('fmodkey', 'addons')
+
+
+def convert_addons(a, out, man, mpath, env, container):
+    """the 'addons' stage: each --addon that is a known add-on of the supported build becomes <module>.hdog in the
+    content folder; converted add-ons that are not asked for (any more) are removed. Never the reason a run fails
+    for a missing or unknown file: the game is complete without them."""
+    t0 = time.time()
+    th = tool_hash('addons')
+    rec = man['stages'].get('addons', {})
+    wanted = {}
+    # default: the ones in RECOMP_ADDONS_DIR (the release keeps add-ons found later or chosen by hand there), then the
+    # ones beside footlong.base.hdog
+    beside, seen = [], set()
+    for d in (os.environ.get('RECOMP_ADDONS_DIR'), os.path.dirname(container)):
+        for n in sorted(ADDONS):
+            if d and n not in seen and os.path.isfile(os.path.join(d, n)):
+                seen.add(n); beside.append(os.path.join(d, n))
+    for p in a.addon or beside:
+        p = os.path.abspath(p); name = os.path.basename(p).lower()
+        if not os.path.isfile(p):
+            print(f'[addons] {p}: not found, left out'); continue
+        h = sha256(p)
+        if name not in ADDONS or (ADDONS[name] != h and not a.allow_unknown):
+            print(f'[addons] {name}: {h} is not an add-on of the supported build, left out'); continue
+        wanted[name] = (p, h)
+    for name in sorted(set(ADDONS) - set(wanted)):
+        if os.path.exists(os.path.join(out, name)):
+            os.remove(os.path.join(out, name)); print(f'[addons] {name}: removed (not among the inputs)')
+    inputs = {n: h for n, (p, h) in wanted.items()}
+    if not wanted:
+        man['stages']['addons'] = {'stage': 'addons', 'tool': th, 'inputs': {}, 'outputs': {}, 'seconds': 0}
+        print('[addons] none'); return
+    if not a.force and rec.get('tool') == th and rec.get('inputs') == inputs and outputs_ok(out, rec, a.verify):
+        print(f'[addons] up to date ({", ".join(sorted(wanted))})'); return
+    outs = {}
+    for name, (p, h) in sorted(wanted.items()):
+        print(f'[addons] {name}: running ...', flush=True)
+        rc = subprocess.run([sys.executable, os.path.abspath(__file__), '--_stage', 'addons', a.source, out, str(a.jobs)],
+                            env=dict(env, RECOMP_CONTAINER=p), cwd=out).returncode
+        if rc != 0:
+            man['stages'].pop('addons', None); json.dump(man, open(mpath, 'w', encoding='utf-8'), indent=1)
+            sys.exit(f'[addons] {name} failed (exit {rc}); rerun to resume from this stage')
+        outs[name] = {'size': os.path.getsize(os.path.join(out, name)), 'sha256': sha256(os.path.join(out, name))}
+    man['stages']['addons'] = {'stage': 'addons', 'tool': th, 'inputs': inputs, 'outputs': outs, 'seconds': round(time.time() - t0, 1)}
+    json.dump(man, open(mpath, 'w', encoding='utf-8'), indent=1)
+    print(f'[addons] done in {time.time() - t0:.0f} s: ' + ', '.join(f'{n} {v["size"] / 1e6:.1f} MB' for n, v in outs.items()))
 
 
 def main():
@@ -176,6 +260,7 @@ def main():
     ap.add_argument('source', help='the APK, or the folder it was unpacked into')
     ap.add_argument('--out', required=True)
     ap.add_argument('--container', help='footlong.base.hdog (default: <apk folder>/com.rustltd.h3vr2/footlong.base.hdog)')
+    ap.add_argument('--addon', action='append', default=[], help='an add-on module\'s container (default: footlong.preorder_meta.hdog beside the content container, when it is there)')
     ap.add_argument('--jobs', type=int, default=0, help='transcoding processes (default: CPU count)')
     ap.add_argument('--only', default='', help='comma-separated stages to run (default: all)')
     ap.add_argument('--force', action='store_true', help='re-run stages even when they are up to date')
@@ -203,6 +288,9 @@ def main():
     env = dict(os.environ, RECOMP_CONTAINER=container, PYTHONIOENCODING='utf-8')
     for stage in STAGES[1:]:
         if stage not in only: continue
+        if stage == 'addons':
+            convert_addons(a, out, man, mpath, env, container)
+            continue
         rec = man['stages'].get(stage, {})
         th = tool_hash(stage)
         if not a.force and rec.get('tool') == th and rec.get('inputs') == inputs and outputs_ok(out, rec, a.verify):

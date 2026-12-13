@@ -3,6 +3,7 @@
  "game": {
   "package": "com.rustltd.h3vr2",
   "build": "v200596",
+  "version_name": "20261210B",
   "apk_sha256": "9AC9EFEF30BC1BE5C9317202B7F6BAE309A10D3BC8E04BA2E75DD3774732E80C",
   "apk_size": 111035876,
   "unpack": {

@@ -809,7 +809,14 @@ class VentureTests(ExportTests):
         with mock.patch.dict(os.environ, {'RETUBED_VENTURE_ROOT': '', 'LOCALAPPDATA': os.path.join(self.tmp, 'Local')}):
             self.assertEqual(H.venture_folders(), [self.vfiles], 'the usual place: %LOCALAPPDATA%\\Venture')
         self.assertEqual(self.run_tool('saves-json', '--dest', self.dest), H.EXIT_OK)
-        self.assertEqual(json.loads(self.text)['venture'], {'found': True, 'folder': self.vfiles, 'looked': [self.vroot], 'slots': [1, 2]})
+        v = json.loads(self.text)['venture']
+        self.assertEqual({k: v[k] for k in ('found', 'folder', 'looked', 'slots')},
+                         {'found': True, 'folder': self.vfiles, 'looked': [self.vroot], 'slots': [1, 2]})
+        # the Saves page's Venture row: a card per slot, and the build of the game Venture has (none installed here)
+        self.assertEqual([(c['slot'], c['empty']) for c in v['cards']], [(1, False), (2, False), (3, True)])
+        self.assertIsNone(v['build'])
+        os.makedirs(os.path.join(self.vroot, 'games', H.PACKAGE, '200596'))
+        self.assertEqual(H.venture_build(), '200596')
 
     def test_only_empty_fills_the_free_slot_and_replaces_nothing(self):
         before = files_under(self.vroot)

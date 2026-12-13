@@ -30,17 +30,26 @@ in a USB 3 port of the PC (often blue, or marked SS).
 
 ## The setup says the game is the wrong version
 
-Your headset has a different version of the game than build v200596. Only that build can be converted. A game update
-on your headset means waiting for a matching RETUBED release.
+Your headset has a different version of the game than 20261210B (build v200596). The message names the version you
+have. Only that build can be converted: a game update on your headset means waiting for a matching RETUBED release,
+and an older game means updating it.
+
+The message has a small link, **I DON'T CARE, DO IT ANYWAY!**, which tries to build from your version all the same.
+RETUBED's repairs are made for one exact build, so this may stop partway or give a game that misbehaves. There is no
+support for it.
 
 ## The build stops or fails
 
 - Press **Try again** (or start `RETUBED.exe` again and press **Continue**): it carries on where it stopped.
 - **Details** in the window shows what was happening; **Open the log** opens the full log of the build.
+- "The filename or extension is too long": the RETUBED folder's path is too long for Windows. Close RETUBED, move
+  the whole folder to a short place such as `C:\RETUBED`, and start `RETUBED.exe` there. Zip programs often put the
+  folder inside a second folder of the same name: move the inner one.
 - "Not enough disk space": free about 15 GB on the drive the RETUBED folder is on.
 - "The build ran out of memory": close other programs (browsers, games) and start it again. With little free memory
   the build still finishes, only slower.
-- Anything else: the window names a log file in `recompdata\logs`. Send it with your report.
+- Anything else: send your logs with your report. In the RETUBED window, **Options**, **Zip my logs...** puts the logs
+  of your last 5 play sessions and of the latest setup into one zip file (under 20 MB) wherever you choose.
 
 ## The game does not start
 

@@ -87,6 +87,10 @@ def run_probe(name, exe, content, report, env):
     cmd = [exe, '-force-vulkan', '-porttest-boot', '-footlong-content', content, '-porttest-content', report,
            '-porttest-auto', str(seconds), '-logFile', log, '-screen-fullscreen', '0', '-screen-width', '960',
            '-screen-height', '540', '-porttest-gap-continue'] + (['-porttest-scene-ref', scene] if scene else []) + extra
+    # add-on modules in the content folder (the pre-order pack), as launcher.py names them to the game
+    addons = sorted(m.group(1) for m in (re.match(r'^(footlong\.[a-z_]+)\.hdog$', f.lower()) for f in os.listdir(content))
+                    if m and m.group(1) != 'footlong.base')
+    if addons and '-footlong-modules' not in cmd: cmd += ['-footlong-modules', ','.join(addons)]
     t0 = time.time()
     try:
         rc = subprocess.run(cmd, env=env, timeout=timeout).returncode

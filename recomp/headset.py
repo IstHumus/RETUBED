@@ -108,6 +108,70 @@ CONTENT_PATHS = ['/sdcard/Android/obb/' + PACKAGE + '/' + CONTENT_NAME,  # where
                  DEVICE_FILES + '/' + CONTENT_NAME]
 CONTENT_SEARCH = ['/sdcard/Android/obb/' + PACKAGE, DEVICE_FILES]
 APK_NAME = PACKAGE + '.apk'
+# add-on modules: one more content file each, which the game downloads beside footlong.base.hdog when the account owns
+# it. RETUBED takes one along when it is there (recomp/player/convert_content.py ADDONS pins the same hashes).
+ADDONS = {'footlong.preorder_meta.hdog': {'label': 'the pre-order pack',
+                                          'sha256': '3a15ae902d5c9018d5875cfc71161c4d8bb64daf6a66c190d03c1168004f0874'}}
+
+
+def apk_version(path):
+    """(versionCode, versionName) of an APK file, read from its AndroidManifest.xml (Android's binary XML: the
+    attributes of the first element, <manifest>), or (None, None). Says which build of the game a file is."""
+    import struct, zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            b = z.read('AndroidManifest.xml')
+        if struct.unpack_from('<H', b, 0)[0] != 0x0003:
+            return None, None
+        strings, p, code, name = [], 8, None, None
+        while p + 8 <= len(b):
+            kind, head, size = struct.unpack_from('<HHI', b, p)
+            if size < 8:
+                break
+            if kind == 0x0001:                                   # the string pool
+                count, _styles, flags, start = struct.unpack_from('<IIII', b, p + 8)[:4]
+                offs = struct.unpack_from(f'<{count}I', b, p + head)
+                base = p + start
+                for o in offs:
+                    q = base + o
+                    if flags & 0x100:                            # UTF-8: two lengths (characters, bytes), each 1 or 2 bytes
+                        q += 2 if b[q] & 0x80 else 1
+                        n = b[q]; q += 1
+                        if n & 0x80:
+                            n = ((n & 0x7F) << 8) | b[q]; q += 1
+                        strings.append(b[q:q + n].decode('utf-8', 'replace'))
+                    else:
+                        n = struct.unpack_from('<H', b, q)[0]; q += 2
+                        if n & 0x8000:
+                            n = ((n & 0x7FFF) << 16) | struct.unpack_from('<H', b, q)[0]; q += 2
+                        strings.append(b[q:q + 2 * n].decode('utf-16-le', 'replace'))
+            elif kind == 0x0102:                                 # the first element: <manifest ...>
+                astart, asize, acount = struct.unpack_from('<HHH', b, p + 24)
+                for i in range(acount):
+                    q = p + 16 + astart + i * asize
+                    _ns, an, raw, _sz, _r, typ, data = struct.unpack_from('<IIIHBBI', b, q)
+                    attr = strings[an] if an < len(strings) else ''
+                    if attr == 'versionCode':
+                        code = data
+                    elif attr == 'versionName':
+                        name = strings[raw] if raw != 0xFFFFFFFF and raw < len(strings) else \
+                            strings[data] if typ == 3 and data < len(strings) else str(data)
+                return code, name
+            p += size
+    except (OSError, KeyError, ValueError, IndexError, struct.error, zipfile.BadZipFile):
+        pass
+    return None, None
+
+
+def addons_beside(content, kept=None):
+    """the add-on files a build from this content file (footlong.base.hdog) takes along, by name -> path: the ones
+    in `kept` (RETUBED's own <data>/addons: found later, or chosen by hand) before the ones beside the content file"""
+    out = {}
+    for d in ([kept] if kept else []) + ([os.path.dirname(os.path.abspath(content))] if content else []):
+        for n in sorted(ADDONS):
+            if n not in out and os.path.isfile(os.path.join(d, n)):
+                out[n] = os.path.join(d, n)
+    return out
 DEVICE_TMP = DEVICE_FILES + '/.retubed_tmp'                             # export-saves: this tool's working folder there
 SLOTS = 3                                                              # SaveManager.MaxProfiles
 GAME_PROCESSES = ('RETUBED.exe',)
@@ -230,12 +294,13 @@ def progress_line(text, end=False):
 # --------------------------------------------------------------------------------------------- what is supported
 def load_supported():
     """the one supported build: recomp/supported.json (APK), recomp/player/convert_content.py (content file)"""
-    s = {'build': None, 'version_code': None, 'apk_sha256': None, 'apk_size': None,
+    s = {'build': None, 'version_name': None, 'version_code': None, 'apk_sha256': None, 'apk_size': None,
          'content_sha256': None, 'content_size': None}
     try:
         with open(os.path.join(HERE, 'supported.json'), encoding='utf-8') as f:
             g = json.load(f)['game']
         s['build'] = g.get('build')
+        s['version_name'] = g.get('version_name')        # the store's name of that build: 20261210B
         m = re.search(r'\d+', s['build'] or '')
         s['version_code'] = int(m.group(0)) if m else None
         s['apk_sha256'] = (g.get('apk_sha256') or '').lower() or None
@@ -976,6 +1041,14 @@ def cmd_extract(a):
         say(f'(The game is installed in {len(info["apks"])} parts; RETUBED needs only the main one, base.apk.)')
     say(f'Copying into: {out}')
     os.makedirs(out, exist_ok=True)
+    # add-ons the headset has (the account owns them) come along; one it does not have is not kept here either
+    for name, meta in sorted(ADDONS.items()):
+        remote = content.rsplit('/', 1)[0] + '/' + name
+        local = os.path.join(out, PACKAGE, name)
+        if adb.exists(remote):
+            items.append({'label': meta['label'], 'remote': remote, 'rel': PACKAGE + '/' + name, 'sha': meta['sha256']})
+        elif os.path.isfile(local):
+            os.remove(local)
     stamp = load_stamp(out)
     need = 0
     for it in items:
@@ -1503,8 +1576,10 @@ def cmd_saves_json(a):
            'headset': {'connected': False}}
     try:
         vf = venture_folders(getattr(a, 'venture', None))
+        cards = describe_slots(pc_saves(vf[0]), lambda n: slot_stats(os.path.join(vf[0], *area_of_slot(n).split('/')))) if vf else []
         doc['venture'] = {'found': bool(vf), 'folder': vf[0] if vf else None, 'looked': venture_roots(),
-                          'slots': [s['slot'] for s in describe_slots(pc_saves(vf[0]), lambda n: None) if not s['empty']] if vf else []}
+                          'slots': [s['slot'] for s in cards if not s['empty']],
+                          'cards': cards, 'build': venture_build()}        # the Saves page's Venture row
     except OSError:
         doc['venture'] = {'found': False, 'folder': None, 'looked': venture_roots(), 'slots': []}
     out, sys.stdout = sys.stdout, io.StringIO()   # connect() and friends talk; only the document may be printed
@@ -1787,6 +1862,17 @@ def venture_roots():
         return [named]
     local = env.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
     return [os.path.join(x, 'Venture') for x in (local, env.get('APPDATA'), env.get('ProgramData')) if x]
+
+
+def venture_build():
+    """the build of the game Venture has installed (it keeps a game in games/<package>/<build>), or None"""
+    builds = []
+    for root in venture_roots():
+        try:
+            builds += [n for n in os.listdir(os.path.join(root, 'games', PACKAGE)) if n.isdigit()]
+        except OSError:
+            pass
+    return max(builds, key=int) if builds else None
 
 
 def venture_folders(named=None):

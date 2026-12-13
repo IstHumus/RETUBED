@@ -149,6 +149,10 @@ def verify_fp(c):
 def verify_run(c):
     g = SUPPORTED['game']
     h = file_sha256(c.apk)
+    if h != g['apk_sha256'] and os.environ.get('RECOMP_ALLOW_UNKNOWN_BUILD') == '1':
+        log(f'verify: UNSUPPORTED BUILD (SHA-256 {h}; expected {g["apk_sha256"]}): the check was bypassed by the player. '
+            'The repairs are made for the supported build; later stages may fail.')
+        return {'apk_sha256': h, 'build': 'unsupported', 'output': h}
     if h != g['apk_sha256']:
         raise SystemExit(f'this APK is not the supported build {g["build"]}:\n  SHA-256 {h}\n  expected {g["apk_sha256"]}\n'
                          'Only that exact build can be converted (the repairs are made for its code).')
@@ -737,8 +741,16 @@ def content_fp(c):
         return text_digest('content', 'skipped')
     st = os.stat(c.a.data)
     script = player_script(c, 'convert_content.py')
+    # add-on modules beside the content file (footlong.preorder_meta.hdog: convert_content.py takes them along)
+    # (and in RECOMP_ADDONS_DIR, the release's own <data>/addons)
+    addons = []
+    for d in (os.environ.get('RECOMP_ADDONS_DIR'), os.path.dirname(os.path.abspath(c.a.data))):
+        for n in sorted(os.listdir(d)) if d and os.path.isdir(d) else []:
+            if n.lower().startswith('footlong.') and n.lower().endswith('.hdog') and n.lower() != os.path.basename(c.a.data).lower():
+                s2 = os.stat(os.path.join(d, n))
+                addons.append((n.lower(), s2.st_size, s2.st_mtime_ns))
     return text_digest('content', c.m.stage('verify')['output'], os.path.abspath(c.a.data), st.st_size, st.st_mtime_ns,
-                       file_sha256(script) if script else 'none', c.a.content_jobs or '')
+                       file_sha256(script) if script else 'none', c.a.content_jobs or '', *([repr(addons)] if addons else []))
 
 
 def content_run(c, started=None, background=False):
@@ -747,6 +759,8 @@ def content_run(c, started=None, background=False):
         log('content: SKIPPED (' + ('no --data <footlong.base.hdog>' if not c.a.data else 'recomp/player/convert_content.py not found') + ')')
         return {'skipped': True, 'output': 'skipped'}
     cmd = [sys.executable, script, c.apk, '--out', c.p('content'), '--container', os.path.abspath(c.a.data)]
+    if os.environ.get('RECOMP_ALLOW_UNKNOWN_BUILD') == '1':
+        cmd.append('--allow-unknown')
     if c.a.content_jobs:
         cmd += ['--jobs', str(c.a.content_jobs)]
     log('content: ' + os.path.basename(script) + ' (resumable on its own; see <work>/content/recomp_content.json)')
