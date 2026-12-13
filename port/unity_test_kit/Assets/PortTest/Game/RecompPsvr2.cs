@@ -114,6 +114,7 @@ namespace PortTest
         public static event Action AvailabilityChanged;
 
         static RecompPsvr2 instance;
+        static bool reasonLogged;
         static readonly object gate = new object();
         static Thread worker;
         static volatile bool stop;
@@ -283,6 +284,13 @@ namespace PortTest
 
         void Update()
         {
+            // the headset's display starts after the first scene has loaded (Install ran before it and found "no
+            // headset in use"): begin looking for the toolkit as soon as the headset is in use
+            if (worker == null && TestBackend == null && workerStatus == "no headset in use" && XRSettings.isDeviceActive)
+            {
+                Debug.Log("[Recomp] psvr2: the headset is in use now; looking for the PSVR2 Toolkit");
+                Restart();
+            }
             bool now = connected;
             string status = workerStatus;
             if (now != Available || status != Status)
@@ -294,6 +302,12 @@ namespace PortTest
                 {
                     Debug.Log("[Recomp] psvr2: " + (now ? "PSVR2 Toolkit driver connected: adaptive triggers and headset vibration available" : "driver not connected: " + status));
                     try { AvailabilityChanged?.Invoke(); } catch (Exception ex) { Debug.LogException(ex); }
+                }
+                else if (!now && !reasonLogged && status != "looking for the PSVR2 Toolkit")
+                {
+                    // never connected: say once in the game's log why the PSVR2 tab is not there (details: psvr2_log.txt)
+                    reasonLogged = true;
+                    Debug.Log("[Recomp] psvr2: not available: " + status + " (details: " + (RecompPsvr2Log.Path ?? "psvr2_log.txt") + ")");
                 }
             }
             if (RecompPsvr2Log.Open)

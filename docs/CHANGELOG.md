@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.9, 2026-12-13
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- Mod support via BepInEx.
+- New debug mode accessible by holding shift when pressing Play.
+- Improved ease of use when importing DLC.
+- Simplified wording on various pages of the launcher.
+- **Zip my logs...** now includes crash reports and the PSVR2 log.
+- Fixed the PlayStation VR2 extras never starting.
+- Launcher now says when the VR runtime refused the game at start.
+
 ## 0.2.8, 2026-12-12
 
 For game build v200596 ("Update 2 - Patch 2").

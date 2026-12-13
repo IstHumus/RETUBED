@@ -1,0 +1,655 @@
+"""Play (Debug): what RETUBED's start script records outside the game in a debug session (rl_play.py --debug).
+
+The launcher's Play button with Shift held runs rl_play.py --debug. A normal start never imports this module. A debug
+start:
+  * passes -recomp-debug -recomp-debug-log <data>\\logs\\debug\\debug_<stamp>.log to the game (after launch.py's `--`,
+    so a game folder built by an earlier release passes it on too), with two engine switches that add detail and
+    change nothing the player sees: -timestamps (time and thread on every engine log line) and
+    -log-memory-performance-stats (the engine's memory use when the game ends);
+  * sets RETUBED_LOG_STAMP (launch.py names the engine log player_<stamp>.log with the same stamp; an earlier
+    launch.py ignores it);
+  * writes <data>\\logs\\debug\\debug_<stamp>_system.txt: before the start (in the background while the game starts)
+    Windows, CPU, RAM, the graphics adapters and their drivers, the OpenXR runtime and API layers, the Vulkan implicit
+    layers, free disk space, and the display-driver and crash events of the last 7 days; after the game ends its exit
+    code and run time, the display-driver resets, crashes, and hangs Windows logged meanwhile (Event Log, read only),
+    and the Windows Error Reporting and Unity crash reports of the session;
+  * samples the graphics card's memory and the PC's free memory every 2 s with Windows' typeperf into
+    debug_<stamp>_gpu.csv (outside the game, so a frozen game does not stop it).
+A session that did not end (the PC restarted, the start script was ended) is finished at the next debug start: the
+events since it began are added to its file.
+Never written: environment variables (the FMOD bank key is passed there), events of other programs (only display
+drivers, Windows crashes, and the game's own crash and hang events are kept), the PC's name, or crash dump contents.
+Every query is read only, needs no administrator rights, and is quiet when Windows refuses it.
+Standard library only (the release's own Python).
+"""
+import ctypes
+import glob
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+DEBUG_DIR = 'debug'
+GAME_SWITCH = '-recomp-debug'
+LOG_SWITCH = '-recomp-debug-log'
+ENGINE_ARGS = ['-timestamps', '-log-memory-performance-stats']
+STAMP_ENV = 'RETUBED_LOG_STAMP'
+END_MARK = '--- end ---'
+SAMPLE_SECONDS = 2
+NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+POWERSHELL = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0',
+                          'powershell.exe')
+# System log providers whose events are display-driver resets and graphics driver faults
+DISPLAY_PROVIDERS = ('Display', 'amdkmdag', 'amdwddmg', 'amdkmpfd', 'nvlddmkm', 'igfx', 'igfxn', 'igfxnd',
+                     'Microsoft-Windows-DxgKrnl')
+SYSTEM_PROVIDERS = DISPLAY_PROVIDERS + ('Microsoft-Windows-Kernel-Power', 'Microsoft-Windows-WER-SystemErrorReporting',
+                                        'Microsoft-Windows-Resource-Exhaustion-Detector')
+APP_PROVIDERS = ('Application Error', 'Application Hang', 'Windows Error Reporting')
+COUNTERS = [r'\GPU Adapter Memory(*)\Dedicated Usage', r'\GPU Adapter Memory(*)\Shared Usage',
+            r'\Memory\Available MBytes', r'\Memory\% Committed Bytes In Use']
+
+
+# ------------------------------------------------------------------------------------------- the start's arguments
+def paths(data, stamp):
+    d = os.path.join(os.path.abspath(data), 'logs', DEBUG_DIR)
+    return {'dir': d, 'log': os.path.join(d, f'debug_{stamp}.log'), 'system': os.path.join(d, f'debug_{stamp}_system.txt'),
+            'gpu': os.path.join(d, f'debug_{stamp}_gpu.csv')}
+
+
+def player_args(log_path):
+    """the game's switches of a debug start"""
+    return [GAME_SWITCH, LOG_SWITCH, log_path] + ENGINE_ARGS
+
+
+def launch_argv(argv, log_path):
+    """launch.py's arguments for a debug start: the given ones, and the game's switches after `--` (launch.py, of
+    every release, passes everything after `--` to the game as it is)"""
+    argv = list(argv)
+    return argv + ([] if '--' in argv else ['--']) + player_args(log_path)
+
+
+def env_additions(stamp):
+    return {STAMP_ENV: stamp}
+
+
+# ------------------------------------------------------------------------------------------- small helpers
+def run(cmd, timeout=60):
+    """a command's output (text), or None when it cannot run; never a window"""
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+        return r.stdout.decode('utf-8', 'replace')
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def powershell(script, timeout=60):
+    pre = '$ErrorActionPreference="Stop"; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference="SilentlyContinue"; '
+    return run([POWERSHELL, '-NoProfile', '-NonInteractive', '-Command', pre + script], timeout)
+
+
+def load_json(text):
+    try:
+        return json.loads(text) if text and text.strip() else None
+    except ValueError:
+        return None
+
+
+def as_list(v):
+    return v if isinstance(v, list) else [] if v is None else [v]
+
+
+def reg_values(hive, path, names):
+    try:
+        import winreg
+        with winreg.OpenKey(hive, path) as k:
+            out = {}
+            for n in names:
+                try:
+                    out[n] = winreg.QueryValueEx(k, n)[0]
+                except OSError:
+                    pass
+            return out
+    except (OSError, ImportError):
+        return {}
+
+
+def reg_value_names(hive, path):
+    try:
+        import winreg
+        with winreg.OpenKey(hive, path) as k:
+            out, i = [], 0
+            while True:
+                try:
+                    n, v, _ = winreg.EnumValue(k, i)
+                except OSError:
+                    return out
+                out.append((n, v))
+                i += 1
+    except (OSError, ImportError):
+        return []
+
+
+def local_time(t):
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t))
+
+
+def utc_offset(t):
+    off = -(time.altzone if time.localtime(t).tm_isdst > 0 else time.timezone)
+    return f'UTC{"+" if off >= 0 else "-"}{abs(off) // 3600:02d}:{abs(off) % 3600 // 60:02d}'
+
+
+# ------------------------------------------------------------------------------------------- this PC
+def windows_version():
+    import winreg
+    v = reg_values(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Windows NT\CurrentVersion',
+                   ('ProductName', 'DisplayVersion', 'CurrentBuild', 'UBR', 'EditionID'))
+    build = str(v.get('CurrentBuild', ''))
+    name = v.get('ProductName', 'Windows')
+    if build.isdigit() and int(build) >= 22000 and 'Windows 10' in name:
+        name = name.replace('Windows 10', 'Windows 11')       # the registry still says 10 on 11
+    return f'{name}, version {v.get("DisplayVersion", "?")}, build {build}.{v.get("UBR", "?")} ({platform.platform()})'
+
+
+def cpu_name():
+    import winreg
+    v = reg_values(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DESCRIPTION\System\CentralProcessor\0', ('ProcessorNameString',))
+    return f'{(v.get("ProcessorNameString") or platform.processor() or "?").strip()}, {os.cpu_count()} threads'
+
+
+class _MemoryStatus(ctypes.Structure):
+    _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong), ('totalPhys', ctypes.c_ulonglong),
+                ('availPhys', ctypes.c_ulonglong), ('totalPageFile', ctypes.c_ulonglong),
+                ('availPageFile', ctypes.c_ulonglong), ('totalVirtual', ctypes.c_ulonglong),
+                ('availVirtual', ctypes.c_ulonglong), ('availExtended', ctypes.c_ulonglong)]
+
+
+def memory():
+    try:
+        m = _MemoryStatus()
+        m.length = ctypes.sizeof(m)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return '?'
+        g = 1024 ** 3
+        return (f'{m.totalPhys / g:.1f} GB RAM, {m.availPhys / g:.1f} GB free (load {m.load}%); commit limit '
+                f'{m.totalPageFile / g:.1f} GB, {m.availPageFile / g:.1f} GB free')
+    except (AttributeError, OSError):
+        return '?'
+
+
+def gpu_registry():
+    """the display adapters' driver entries: name, driver version and date, maker, memory (the registry's 64-bit
+    value; WMI's AdapterRAM stops at 4 GB). AMD's own release number when the driver writes it."""
+    import winreg
+    cls = r'SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+    out = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, cls) as k:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                if not sub.isdigit():
+                    continue
+                v = reg_values(winreg.HKEY_LOCAL_MACHINE, cls + '\\' + sub,
+                               ('DriverDesc', 'DriverVersion', 'DriverDate', 'ProviderName', 'HardwareInformation.qwMemorySize',
+                                'HardwareInformation.MemorySize', 'RadeonSoftwareVersion', 'RadeonSoftwareEdition',
+                                'MatchingDeviceId'))
+                if v.get('DriverDesc'):
+                    out.append(v)
+    except OSError:
+        pass
+    return out
+
+
+def format_gpu_registry(entries):
+    lines = []
+    for v in entries:
+        mem = v.get('HardwareInformation.qwMemorySize') or v.get('HardwareInformation.MemorySize')
+        if isinstance(mem, bytes):
+            mem = int.from_bytes(mem[:8], 'little')
+        extra = ''
+        if v.get('RadeonSoftwareVersion'):
+            extra = f', AMD Software {v["RadeonSoftwareVersion"]} {v.get("RadeonSoftwareEdition", "")}'.rstrip()
+        lines.append(f'  {v.get("DriverDesc")}: driver {v.get("DriverVersion", "?")} of {v.get("DriverDate", "?")} '
+                     f'by {v.get("ProviderName", "?")}, memory {int(mem) // 2**20 if isinstance(mem, int) else "?"} MB'
+                     f'{extra} ({v.get("MatchingDeviceId", "?")})')
+    return lines
+
+
+VIDEO_PS = ('$v = @(Get-CimInstance Win32_VideoController | ForEach-Object { [pscustomobject]@{ Name=$_.Name; '
+            'DriverVersion=$_.DriverVersion; DriverDate=$(if ($_.DriverDate) { $_.DriverDate.ToString("yyyy-MM-dd") } else { "" }); '
+            'Status=$_.Status; Width=$_.CurrentHorizontalResolution; Height=$_.CurrentVerticalResolution; '
+            'Refresh=$_.CurrentRefreshRate; Pnp=$_.PNPDeviceID } }); ConvertTo-Json -InputObject $v -Compress')
+
+
+def parse_video_controllers(text):
+    """Get-CimInstance Win32_VideoController as JSON (VIDEO_PS) -> lines. The device id loses its last part (an
+    instance number of this PC)."""
+    lines = []
+    for v in as_list(load_json(text)):
+        if not isinstance(v, dict):
+            continue
+        pnp = str(v.get('Pnp') or '')
+        pnp = pnp.rsplit('\\', 1)[0] if pnp.count('\\') >= 2 else pnp
+        mode = f'{v.get("Width")}x{v.get("Height")} @ {v.get("Refresh")} Hz' if v.get('Width') else 'no picture'
+        lines.append(f'  {v.get("Name")}: driver {v.get("DriverVersion")} of {v.get("DriverDate") or "?"}, '
+                     f'status {v.get("Status")}, {mode} ({pnp})')
+    return lines
+
+
+def file_version(path):
+    """a DLL's file version (its version resource), or None"""
+    try:
+        ver = ctypes.windll.version
+        size = ver.GetFileVersionInfoSizeW(path, None)
+        if not size:
+            return None
+        buf = ctypes.create_string_buffer(size)
+        if not ver.GetFileVersionInfoW(path, 0, size, buf):
+            return None
+        ptr, n = ctypes.c_void_p(), ctypes.c_uint()
+        if not ver.VerQueryValueW(buf, '\\', ctypes.byref(ptr), ctypes.byref(n)) or n.value < 16:
+            return None
+        ms, ls = ctypes.c_uint32.from_address(ptr.value + 8).value, ctypes.c_uint32.from_address(ptr.value + 12).value
+        return f'{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}.{ls & 0xFFFF}'
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def openxr_lines(runtime):
+    import winreg
+    lines = []
+    if runtime:
+        path = os.path.expandvars(runtime)
+        try:
+            with open(path, encoding='utf-8-sig') as f:
+                m = json.load(f)
+            rt = m.get('runtime') or {}
+            lib = rt.get('library_path') or ''
+            lib_abs = lib if os.path.isabs(lib) else os.path.normpath(os.path.join(os.path.dirname(path), lib))
+            lines.append(f'OpenXR runtime: {path}: name "{rt.get("name", "?")}", library {lib_abs} '
+                         f'(file version {file_version(lib_abs) or "?"}), manifest format {m.get("file_format_version", "?")}')
+        except (OSError, ValueError, AttributeError) as e:
+            lines.append(f'OpenXR runtime: {path} (manifest not read: {e.__class__.__name__})')
+    else:
+        lines.append('OpenXR runtime: none active')
+    for title, key in (('OpenXR runtimes installed', r'SOFTWARE\Khronos\OpenXR\1\AvailableRuntimes'),
+                       ('OpenXR implicit API layers (loaded into every OpenXR program)', r'SOFTWARE\Khronos\OpenXR\1\ApiLayers\Implicit'),
+                       ('Vulkan implicit layers (loaded into every Vulkan program; overlays, recorders)', r'SOFTWARE\Khronos\Vulkan\ImplicitLayers')):
+        found = []
+        for hive, hn in ((winreg.HKEY_LOCAL_MACHINE, 'machine'), (winreg.HKEY_CURRENT_USER, 'user')):
+            for n, v in reg_value_names(hive, key):
+                found.append(f'  {n} ({hn}, {"on" if v == 0 else "off"})')
+        lines.append(f'{title}: {len(found)}')
+        lines += found
+    return lines
+
+
+def disk_lines(data):
+    out = []
+    for label, p in (('the data folder\'s drive', data), ('the Windows drive', os.environ.get('SystemRoot', 'C:\\'))):
+        try:
+            u = shutil.disk_usage(p)
+            out.append(f'free disk space on {label}: {u.free / 1024**3:.1f} of {u.total / 1024**3:.1f} GB')
+        except OSError:
+            pass
+    return out
+
+
+# ------------------------------------------------------------------------------------------- Windows events
+def events_script(start, end):
+    """PowerShell: the events of the display drivers, Windows crashes, and programs' crashes and hangs between two
+    times, as {"events": [...], "errors": [...]} (JSON). Read only; an empty or refused log is an error entry, not a
+    failure."""
+    fmt = '%Y-%m-%dT%H:%M:%S'
+    qs = [('System', p) for p in SYSTEM_PROVIDERS] + [('Application', p) for p in APP_PROVIDERS]
+    pairs = ','.join(f'@("{lg}","{p}")' for lg, p in qs)
+    script = ('$s=[datetime]::ParseExact("START","yyyy-MM-ddTHH:mm:ss",$null); '
+              '$e=[datetime]::ParseExact("END","yyyy-MM-ddTHH:mm:ss",$null); '
+              '$out=@(); $err=@(); '
+              'foreach ($q in @(PAIRS)) { try { $out += @(Get-WinEvent -FilterHashtable @{LogName=$q[0]; ProviderName=$q[1]; '
+              'StartTime=$s; EndTime=$e} -MaxEvents 60 -ErrorAction Stop) } catch { if ($_.FullyQualifiedErrorId -notmatch '
+              '"NoMatchingEventsFound|NoMatchingProvidersFound|LogsAndProvidersDontOverlap") '
+              '{ $err += ($q[1] + ": " + $_.Exception.Message) } } }; '
+              '$list = @($out | Sort-Object TimeCreated | ForEach-Object { [pscustomobject]@{ '
+              'Time=$_.TimeCreated.ToString("yyyy-MM-dd HH:mm:ss"); Log=$_.LogName; Provider=$_.ProviderName; Id=$_.Id; '
+              'Level=$_.LevelDisplayName; Message=[string]$_.Message } }); '
+              'ConvertTo-Json -InputObject @{events=$list; errors=@($err)} -Depth 4 -Compress')
+    return (script.replace('START', time.strftime(fmt, time.localtime(start)))
+            .replace('END', time.strftime(fmt, time.localtime(end))).replace('PAIRS', pairs))
+
+
+def keep_event(ev, exe):
+    """the events that belong in the file: display drivers, Windows crashes and restarts, low memory, and crashes and
+    hangs of the game (or of RETUBED's other programs, which share its name). Other programs' events are left out."""
+    prov = str(ev.get('Provider') or '')
+    msg = str(ev.get('Message') or '')
+    low = msg.lower()
+    if prov.lower() in (p.lower() for p in DISPLAY_PROVIDERS):
+        return True
+    if prov == 'Microsoft-Windows-Kernel-Power':
+        return ev.get('Id') == 41
+    if prov in ('Microsoft-Windows-WER-SystemErrorReporting', 'Microsoft-Windows-Resource-Exhaustion-Detector'):
+        return True
+    if prov in APP_PROVIDERS:
+        return exe.lower() in low or (prov == 'Windows Error Reporting' and 'livekernelevent' in low)
+    return False
+
+
+def event_message(ev, exe):
+    msg = re.sub(r'\s+', ' ', str(ev.get('Message') or '')).strip()
+    if ev.get('Provider') == 'Microsoft-Windows-Resource-Exhaustion-Detector':
+        # the first sentence, and what the game itself used: the names of other programs are left out
+        first = msg.split('. ')[0] + '.'
+        mine = re.findall(re.escape(exe) + r' \(\d+\) consumed \d+ bytes', msg, re.I)
+        return first + (' ' + '; '.join(mine) if mine else f' ({exe} is not among the programs it names)')
+    return msg[:1500] + ('...' if len(msg) > 1500 else '')
+
+
+def parse_events(text, exe):
+    """events_script()'s JSON -> (lines, errors, left out)"""
+    doc = load_json(text)
+    if not isinstance(doc, dict):
+        return [], ['the event query gave no answer'], 0
+    lines, dropped = [], 0
+    for ev in as_list(doc.get('events')):
+        if not isinstance(ev, dict):
+            continue
+        if not keep_event(ev, exe):
+            dropped += 1
+            continue
+        lines.append(f'  {ev.get("Time")} {ev.get("Log")} "{ev.get("Provider")}" {ev.get("Id")} {ev.get("Level")}: '
+                     f'{event_message(ev, exe)}')
+    return lines, [str(e) for e in as_list(doc.get('errors')) if e], dropped
+
+
+def event_lines(start, end, exe, title, newest=None):
+    out = powershell(events_script(start, end), timeout=90)
+    if out is None:
+        return [f'{title}: the Windows event log could not be read (PowerShell did not run)']
+    lines, errors, dropped = parse_events(out, exe)
+    if newest and len(lines) > newest:
+        dropped_old = len(lines) - newest
+        lines = [f'  ({dropped_old} older ones not listed)'] + lines[-newest:]
+    res = [f'{title}: {len(lines)}' + (f' ({dropped} events of other programs left out)' if dropped else '')] + lines
+    res += [f'  (not read: {e[:300]})' for e in errors]
+    return res
+
+
+# ------------------------------------------------------------------------------------------- crash reports
+def crash_lines(start, end, exe):
+    """Unity's crash reports (<temp>\\<company>\\<product>\\Crashes\\Crash_*) and Windows Error Reporting's of the
+    session: names, sizes, and the crash's error.log (the stack, not the dump)"""
+    stem = os.path.splitext(exe)[0]
+    lines = []
+    roots = glob.glob(os.path.join(tempfile.gettempdir(), stem, '*', 'Crashes', '*'))
+    for d in sorted(roots):
+        try:
+            t = os.path.getmtime(d)
+        except OSError:
+            continue
+        if not (start - 5 <= t <= end + 120) or not os.path.isdir(d):
+            continue
+        files = []
+        for f in sorted(os.listdir(d)):
+            try:
+                files.append(f'{f} ({os.path.getsize(os.path.join(d, f)):,} bytes)')
+            except OSError:
+                pass
+        lines.append(f'  Unity crash report {d} at {local_time(t)}: {", ".join(files)}')
+        err = os.path.join(d, 'error.log')
+        if os.path.isfile(err):
+            try:
+                with open(err, encoding='utf-8', errors='replace') as f:
+                    text = f.read(200_000)
+                lines += ['    | ' + ln for ln in text.splitlines()]
+            except OSError:
+                pass
+    wer = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'Microsoft', 'Windows', 'WER')
+    for sub in ('ReportArchive', 'ReportQueue'):
+        for d in sorted(glob.glob(os.path.join(wer, sub, '*'))):
+            name = os.path.basename(d)
+            if stem.lower() not in name.lower() and 'livekernelevent' not in name.lower() and not name.startswith('Kernel_'):
+                continue
+            try:
+                t = os.path.getmtime(d)
+            except OSError:
+                continue
+            if start - 5 <= t <= end + 120:
+                lines.append(f'  Windows Error Reporting {sub}\\{name} at {local_time(t)}')
+    live = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'LiveKernelReports')
+    for p in sorted(glob.glob(os.path.join(live, '**', '*.dmp'), recursive=True)):
+        try:
+            t = os.path.getmtime(p)
+        except OSError:
+            continue
+        if start - 5 <= t <= end + 120:
+            lines.append(f'  live kernel report (a graphics driver timeout leaves one) {p} at {local_time(t)}')
+    return [f'crash reports of the session: {sum(1 for x in lines if not x.startswith("    |"))}'] + lines
+
+
+# ------------------------------------------------------------------------------------------- the sampler
+class _BasicLimits(ctypes.Structure):
+    _fields_ = [('PerProcessUserTimeLimit', ctypes.c_int64), ('PerJobUserTimeLimit', ctypes.c_int64),
+                ('LimitFlags', ctypes.c_uint32), ('MinimumWorkingSetSize', ctypes.c_size_t),
+                ('MaximumWorkingSetSize', ctypes.c_size_t), ('ActiveProcessLimit', ctypes.c_uint32),
+                ('Affinity', ctypes.c_size_t), ('PriorityClass', ctypes.c_uint32), ('SchedulingClass', ctypes.c_uint32)]
+
+
+class _ExtendedLimits(ctypes.Structure):
+    _fields_ = [('Basic', _BasicLimits), ('Io', ctypes.c_uint64 * 6), ('ProcessMemoryLimit', ctypes.c_size_t),
+                ('JobMemoryLimit', ctypes.c_size_t), ('PeakProcessMemoryUsed', ctypes.c_size_t),
+                ('PeakJobMemoryUsed', ctypes.c_size_t)]
+
+
+_jobs = []      # job handles: open as long as this process runs; Windows ends the sampler when it ends
+
+
+def _tie_to_this_process(proc):
+    """the sampler ends with this process, whatever ends it (a Windows job object that kills on close)"""
+    try:
+        k = ctypes.windll.kernel32
+        k.CreateJobObjectW.restype = ctypes.c_void_p
+        job = k.CreateJobObjectW(None, None)
+        if not job:
+            return False
+        info = _ExtendedLimits()
+        info.Basic.LimitFlags = 0x2000                  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        ok = k.SetInformationJobObject(ctypes.c_void_p(job), 9, ctypes.byref(info), ctypes.sizeof(info)) and \
+            k.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(proc._handle)))
+        _jobs.append(job)
+        return bool(ok)
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def start_sampler(csv_path, hours=12):
+    """typeperf: the graphics memory and the PC's free memory every SAMPLE_SECONDS into csv_path (None when it cannot
+    start; the counter names are those of an English Windows, so on another language it may write nothing)"""
+    exe = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'typeperf.exe')
+    if not os.path.isfile(exe):
+        return None
+    try:
+        p = subprocess.Popen([exe] + COUNTERS + ['-si', str(SAMPLE_SECONDS), '-sc', str(hours * 3600 // SAMPLE_SECONDS),
+                                                 '-f', 'CSV', '-o', csv_path, '-y'],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=NO_WINDOW)
+    except OSError:
+        return None
+    _tie_to_this_process(p)
+    return p
+
+
+def stop_sampler(p):
+    if p is None:
+        return
+    try:
+        p.terminate()
+        p.wait(10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def redact_pc_name(csv_path):
+    """typeperf names the PC in every column (\\\\NAME\\counter): the name becomes PC"""
+    name = os.environ.get('COMPUTERNAME') or platform.node()
+    if not name or not os.path.isfile(csv_path):
+        return
+    try:
+        with open(csv_path, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+        new = re.sub(r'\\\\' + re.escape(name) + r'\\', lambda m: '\\\\PC\\', text, flags=re.I)
+        if new != text:
+            with open(csv_path, 'w', encoding='utf-8') as f:
+                f.write(new)
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------------------------------- the session
+class Session:
+    def __init__(self, data, stamp, game, launch_args, runtime, exe='RETUBED.exe', app=None, started=None):
+        self.data, self.stamp, self.game, self.exe = os.path.abspath(data), stamp, game, exe
+        self.launch_args, self.runtime, self.app = list(launch_args), runtime, app
+        self.started = started or time.time()
+        p = paths(data, stamp)
+        self.dir, self.log, self.system, self.gpu = p['dir'], p['log'], p['system'], p['gpu']
+        self.lock = threading.Lock()
+        self.thread = self.sampler = None
+
+    def write(self, lines):
+        with self.lock:
+            try:
+                with open(self.system, 'a', encoding='utf-8') as f:
+                    f.write('\n'.join(lines) + '\n')
+            except OSError:
+                pass
+
+    def section(self, title, fn):
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001  (one part that fails never stops the others)
+            return [f'{title}: not read ({e.__class__.__name__}: {e})']
+
+    def start(self):
+        os.makedirs(self.dir, exist_ok=True)
+        t = self.started
+        self.write([f'=== RETUBED debug session {self.stamp}: this PC, outside the game ===',
+                    f'Written by rl_play.py (Play (Debug)). The game\'s own debug log: debug_{self.stamp}.log; the engine log: '
+                    f'game\\player_{self.stamp}.log; graphics memory every {SAMPLE_SECONDS} s: debug_{self.stamp}_gpu.csv.',
+                    'Never written here: environment variables, other programs\' events, or the PC\'s name.', '',
+                    f'--- before the start ({local_time(t)} local time, {utc_offset(t)}) ---'])
+        self.sampler = start_sampler(self.gpu)
+        self.thread = threading.Thread(target=self.before, name='debug before', daemon=True)
+        self.thread.start()
+        return self
+
+    def release_lines(self):
+        out = []
+        rel = os.path.join(self.app, 'release.json') if self.app else None
+        if rel and os.path.isfile(rel):
+            with open(rel, encoding='utf-8') as f:
+                r = json.load(f)
+            out.append(f'RETUBED {r.get("version", "?")} (build id {r.get("build_id", "?")})')
+        stamp = os.path.join(self.game, 'rl_build_stamp.json')
+        if os.path.isfile(stamp):
+            with open(stamp, encoding='utf-8') as f:
+                s = json.load(f)
+            out.append(f'the game was built by RETUBED {s.get("release", "?")} (build id {s.get("release_id", "?")}) on '
+                       f'{s.get("finished", "?")}, add-ons {[a[0] if isinstance(a, list) else a for a in s.get("addons") or []]}')
+        return out
+
+    def before(self):
+        lines = []
+        lines += self.section('RETUBED', self.release_lines)
+        lines += self.section('Windows', lambda: ['Windows: ' + windows_version()])
+        lines += self.section('CPU', lambda: ['CPU: ' + cpu_name(), 'memory: ' + memory()])
+        lines += self.section('graphics adapters', lambda: ['graphics adapters (driver entries in the registry):'] +
+                              format_gpu_registry(gpu_registry()))
+        lines += self.section('graphics adapters (WMI)', lambda: ['graphics adapters (Windows Management Instrumentation):'] +
+                              (parse_video_controllers(powershell(VIDEO_PS)) or ['  (no answer)']))
+        lines += self.section('OpenXR', lambda: openxr_lines(self.runtime))
+        lines += self.section('disk', lambda: disk_lines(self.data))
+        lines.append('the start: launch.py ' + ' '.join(self.launch_args))
+        lines.append('  (the game\'s whole command line is at the top of the game\'s debug log)')
+        lines.append('graphics memory sampler: ' + ('typeperf every %d s' % SAMPLE_SECONDS if self.sampler else 'not started'))
+        lines += self.section('earlier events', lambda: event_lines(self.started - 7 * 86400, self.started, self.exe,
+                                                                     'display-driver, crash, and hang events of the 7 days before',
+                                                                     newest=40))
+        lines += self.section('unfinished sessions', self.finish_earlier)
+        self.write(lines)
+
+    def finish_earlier(self):
+        """earlier debug sessions whose file has no end (the PC restarted, or the start script was ended): what Windows
+        logged from their start until now is added to their file"""
+        done = []
+        for path in sorted(glob.glob(os.path.join(self.dir, 'debug_*_system.txt'))):
+            m = re.search(r'debug_(\d{8}_\d{6})_system\.txt$', path)
+            if not m or m.group(1) == self.stamp:
+                continue
+            try:
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    if END_MARK in f.read():
+                        continue
+                began = time.mktime(time.strptime(m.group(1), '%Y%m%d_%H%M%S'))
+            except (OSError, ValueError):
+                continue
+            if self.started - began > 14 * 86400:
+                continue
+            end = min(self.started, began + 3 * 86400)
+            lines = ['', f'--- after: collected at the next debug start ({local_time(self.started)}); this session did not end '
+                         'normally (the start script did not see the game end: the PC may have restarted, or the program was ended) ---']
+            lines += event_lines(began - 60, end, self.exe, 'display-driver, crash, and hang events since this session began')
+            lines += crash_lines(began, end, self.exe)
+            lines.append(END_MARK)
+            try:
+                with open(path, 'a', encoding='utf-8') as f:
+                    f.write('\n'.join(lines) + '\n')
+            except OSError:
+                continue
+            redact_pc_name(path.replace('_system.txt', '_gpu.csv'))
+            done.append('  ' + os.path.basename(path))
+        return [f'earlier debug sessions that had not ended, finished now: {len(done)}'] + done
+
+    def finish(self, code):
+        end = time.time()
+        stop_sampler(self.sampler)
+        if self.thread:
+            self.thread.join(120)
+        redact_pc_name(self.gpu)
+        hexcode = f'0x{code & 0xFFFFFFFF:08X}' if isinstance(code, int) else '?'
+        lines = ['', f'--- after the game ended ({local_time(end)} local time) ---',
+                 f'exit code {code} ({hexcode}); run time {int(end - self.started) // 60} min {int(end - self.started) % 60} s']
+        lines += self.section('events', lambda: event_lines(self.started - 60, end + 5, self.exe,
+                                                             'display-driver, crash, and hang events during the session'))
+        lines += self.section('crash reports', lambda: crash_lines(self.started, end, self.exe))
+        try:
+            with open(self.gpu, encoding='utf-8', errors='replace') as f:
+                n = sum(1 for _ in f) - 1
+            lines.append(f'graphics memory samples: {max(0, n)} in debug_{self.stamp}_gpu.csv')
+        except OSError:
+            lines.append('graphics memory samples: none (typeperf wrote nothing)')
+        lines.append(END_MARK)
+        self.write(lines)
+
+
+def begin(data, stamp, game, launch_args, runtime, exe='RETUBED.exe', app=None):
+    """starts a debug session's outside record (returns at once: the slow parts run while the game starts)"""
+    return Session(data, stamp, game, launch_args, runtime, exe=exe, app=app).start()
+
+
+if __name__ == '__main__':
+    # a look at this PC without starting anything: python rl_debug.py [<data folder>]
+    s = Session(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(), time.strftime('%Y%m%d_%H%M%S'), '', [], None)
+    os.makedirs(s.dir, exist_ok=True)
+    s.before()
+    print(open(s.system, encoding='utf-8').read())

@@ -1,7 +1,7 @@
 """RETUBED self-test: the desktop probes against an assembled game folder, one command, one summary.
 
     python selftest.py <assembled folder> [--only boot,bootflow,fade,strings,withdraw,lodrender,comparers] [--report <dir>]
-                       [--list] [--launcher-data <dir>]
+                       [--list] [--launcher-data <dir>] [--only mods --mods <dir> --mod-plugin <ModTest.dll>]
 
 Runs the player (no headset: the OpenXR runtime is hidden from it, as the kit's run_boot.py does) once per probe, with
 the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Game):
@@ -12,6 +12,20 @@ the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Ga
   withdraw   a Facility run's Vendo resource withdraw buttons                          "withdraw: N passed, 0 failed"
   lodrender  a Facility run: LOD / mip rendering of props at distances                "lodrender: RESULT p/t PASS"
   comparers  the projectile hit comparer agrees with itself, sorts without throwing    "comparers: 3 passed, 0 failed"
+  facility   a campaign run from the Hub's panel; the vending machines are in Hub mode in the Hub and not in the
+             run (chip-unlocked items are Hub-only, as on Quest)                    "hubmode: 2 passed, 0 failed"
+  fingercurl, psvr2, foveation, controllers, focuspause: the Recomp features, each with its own summary line
+  mods       on request only (--only mods): BepInEx as RETUBED starts it with mods on (winhttp.dll beside the game
+             program of a test copy of its own, <folder>_selftest_mods; BepInEx outside it, <report>/mods/BepInEx, with
+             core from --mods and the test plugin --mod-plugin, recomp/player/modtest/ModTest.cs built by
+             build_modtest.py; only the two --doorstop-* arguments): the plugin loads, patches two game methods, and
+             sees both run, in the Hub                                                  "mods: 5 passed, 0 failed"
+             (in the game's log and in BepInEx's LogOutput.log, which must also show the plugin loaded)
+  debuglog   Play (Debug)'s log (-recomp-debug): Hub, a deliberate 2 s main-thread stall (-porttest-debug-stall); the
+             log has its header, heartbeats, the stall (start, while, end), the slow frame, Unity's messages
+                                                                                    "debuglog: 7 passed, 0 failed"
+             (its file: <report>/debug_selftest_debuglog.log; with the debug start's engine switches, -timestamps
+             and -log-memory-performance-stats, so its engine log lines begin with a time: its exceptions count 0)
 Each probe passes when its summary line says 0 failed (lodrender: p == t), the player exits without "Crash!!!", and
 (boot) a scene became active. Exceptions in the log are counted and shown.
 
@@ -42,15 +56,25 @@ PROBES = {   # name: (scene ref or None, extra flags, seconds, timeout, summary 
     'foveation': (HUB, ['-porttest-foveation'], 45, 200, r'\[PortTest\] foveation: (\d+) passed, (\d+) failed'),
     'controllers': (HUB, ['-porttest-controllers'], 90, 300, r'controllers: SUMMARY (\d+) PASS, (\d+) FAIL'),
     'focuspause': (HUB, ['-porttest-focuspause'], 60, 200, r'\[PortTest\] focuspause: (\d+) passed, (\d+) failed'),
-    'facility': (HUB, ['-porttest-facility'], 150, 300, None),
+    'facility': (HUB, ['-porttest-facility'], 150, 300, r'\[PortTest\] hubmode: (\d+) passed, (\d+) failed'),
+    # on request only (--only mods, with --mods and --mod-plugin): BepInEx through UnityDoorstop, see run_mods_probe
+    'mods': (HUB, [], 180, 360, r'\] mods: (\d+) passed, (\d+) failed'),
+    'debuglog': (HUB, ['-recomp-debug', '-porttest-debug-stall', '-timestamps', '-log-memory-performance-stats'], 120, 300, r'\[PortTest\] debuglog: (\d+) passed, (\d+) failed'),
 }
+ON_REQUEST = {'mods'}       # never in the default list nor in probes_for(): it needs files staged for it
 # A run ends as soon as its result is in the log, not when its time is up (--full-time: as before). For a probe with
 # a summary line that is the line; for the two without one it is this line, then a while longer to see it holds.
 DONE = {
     'boot': (r"\[PortTest\] boot: scene '.*' active", 20),
-    'facility': (r'facility state=Playing spawned=True', 5),
 }
 GRACE = 3      # seconds between the result line and ending the player (what follows the line is still logged)
+# Side by side (--jobs): the game opens its content files for itself alone while it reads their tables at the start,
+# so two players starting in the same moment fail with "Sharing violation". One start at a time: the next player
+# begins when this line of the one before is in its log (or after START_WAIT seconds).
+STARTED = r'\[Content\] (Finished registering assets from modules|System failed to initialize)'
+START_WAIT = 90
+import threading
+START_LOCK = threading.Lock()
 
 
 def probes_for(changed):
@@ -62,14 +86,14 @@ def probes_for(changed):
     changed = [c.replace('\\', '/') for c in changed]
     if changed and all(c.startswith(outside) for c in changed):
         return ['boot']
-    return list(PROBES)
+    return [n for n in PROBES if n not in ON_REQUEST]
 EXC = re.compile(r'^[A-Za-z.]+Exception\b|^[A-Za-z.]+Exception:')
 
 
-def test_copy(folder, cfg):
+def test_copy(folder, cfg, suffix='_selftest'):
     """<folder>_selftest: hard links of the player files (copies if the volume refuses), a real copy of
     globalgamemanagers with the product name changed (same length) so saves go to a folder of their own"""
-    dst = os.path.normpath(folder) + '_selftest'
+    dst = os.path.normpath(folder) + suffix
     exe = cfg['exe']; product = exe[:-4]; data = product + '_Data'
     for dp, dns, fns in os.walk(folder):
         rel = os.path.relpath(dp, folder)
@@ -117,6 +141,8 @@ def run_probe(name, exe, content, report, env, full_time=False, own_saves=True, 
     addons = sorted(m.group(1) for m in (re.match(r'^(footlong\.[a-z_]+)\.hdog$', f.lower()) for f in os.listdir(content))
                     if m and m.group(1) != 'footlong.base')
     if addons and '-footlong-modules' not in cmd: cmd += ['-footlong-modules', ','.join(addons)]
+    if '-recomp-debug' in extra:                     # Play (Debug)'s log: where the launcher's debug start puts it
+        cmd += ['-recomp-debug-log', os.path.join(report, f'debug_selftest_{name}.log')]
     if own_saves:
         # a save folder of its own (port/REPAIRS.md #550): no probe sees another's saves, so they can run side by side
         mine = os.path.join(report, 'userdata', name)
@@ -127,9 +153,22 @@ def run_probe(name, exe, content, report, env, full_time=False, own_saves=True, 
         cmd += ['-recomp-userdata', mine]
     t0 = time.time()
     done_rx, hold = (rx, GRACE) if rx else DONE.get(name, (None, 0))
+    START_LOCK.acquire()
+    starting = True
+    t0 = time.time()                                 # its own time starts when it does, not while it waited its turn
     proc = subprocess.Popen(cmd, env=env)
     rc, seen, ended = None, None, False
+
+    def started():
+        try:
+            with open(log, encoding='utf-8', errors='replace') as f:
+                return bool(re.search(STARTED, f.read()))
+        except OSError:
+            return False
     while True:
+        if starting and (proc.poll() is not None or time.time() - t0 > START_WAIT or started()):
+            starting = False
+            START_LOCK.release()
         try:
             rc = proc.wait(timeout=0.5)
             break
@@ -150,6 +189,7 @@ def run_probe(name, exe, content, report, env, full_time=False, own_saves=True, 
         elif now - seen >= hold:
             proc.kill(); proc.wait(); rc, ended = 0, True      # the result is in: the rest of its time adds nothing
             break
+    if starting: START_LOCK.release()
     txt = open(log, encoding='utf-8', errors='replace').read() if os.path.exists(log) else ''
     crash = 'Crash!!!' in txt
     exc = sum(1 for l in txt.splitlines() if EXC.match(l.strip()))
@@ -164,6 +204,62 @@ def run_probe(name, exe, content, report, env, full_time=False, own_saves=True, 
     ok = ok and not crash and rc != 'TIMEOUT'
     return dict(probe=name, ok=ok, result=result, rc=rc, crash=crash, exceptions=exc, seconds=round(time.time() - t0),
                 log=log)
+
+
+PLUGIN_NAME = 'RETUBED ModTest'          # recomp/player/modtest/ModTest.cs's [BepInPlugin] name
+
+
+def stage_mods(mods, plugin, report):
+    """the BepInEx folder the mods probe starts with, <report>/mods/BepInEx: BepInEx's core from --mods (RETUBED's
+    <data>/mods, or the BepInEx zip unpacked), the test plugin in plugins, no log of an earlier run. Returns (that
+    folder, the winhttp.dll of --mods). Nothing in --mods is changed."""
+    core = next((d for d in (os.path.join(mods, 'BepInEx', 'core'), os.path.join(mods, 'core'))
+                 if os.path.isfile(os.path.join(d, 'BepInEx.Preloader.dll'))), None)
+    proxy = next((p for p in (os.path.join(mods, 'doorstop', 'winhttp.dll'), os.path.join(mods, 'winhttp.dll'))
+                  if os.path.isfile(p)), None)
+    if not core or not proxy:
+        sys.exit(f'--mods {mods}: no BepInEx core (BepInEx\\core\\BepInEx.Preloader.dll) or winhttp.dll in it')
+    root = os.path.join(report, 'mods', 'BepInEx')
+    shutil.rmtree(root, ignore_errors=True)
+    shutil.copytree(core, os.path.join(root, 'core'))
+    os.makedirs(os.path.join(root, 'plugins'))
+    shutil.copy2(plugin, os.path.join(root, 'plugins', os.path.basename(plugin)))
+    return root, proxy
+
+
+def run_mods_probe(exe, content, report, env, mods, plugin, **kw):
+    """BepInEx in the game as RETUBED starts it with mods on: winhttp.dll beside the game program (of a test copy of its
+    own), the BepInEx folder outside the game folder, and only the two doorstop arguments. Passes when the probe's
+    summary line says 0 failed in the game's log and in BepInEx's own LogOutput.log, which also shows the plugin loaded."""
+    root, proxy = stage_mods(mods, plugin, report)
+    beside = os.path.join(os.path.dirname(exe), 'winhttp.dll')
+    if os.path.exists(beside):
+        os.remove(beside)                # a hard link into the game folder: never written through
+    shutil.copyfile(proxy, beside)
+    plain = PROBES['mods']
+    target = os.path.join(root, 'core', 'BepInEx.Preloader.dll')
+    PROBES['mods'] = (plain[0], list(plain[1]) + ['--doorstop-enabled', 'true', '--doorstop-target-assembly', target]) + plain[2:]
+    try:
+        r = run_probe('mods', exe, content, report, env, **kw)
+    finally:
+        PROBES['mods'] = plain
+        try:
+            os.remove(beside)
+        except OSError:
+            pass
+    bep_log = os.path.join(root, 'LogOutput.log')
+    txt = ''
+    if os.path.isfile(bep_log):
+        with open(bep_log, encoding='utf-8', errors='replace') as f:
+            txt = f.read()
+    loaded = f'Loading [{PLUGIN_NAME} ' in txt
+    m = re.findall(plain[4], txt)
+    passed = bool(m) and m[-1][1] == '0'
+    r['ok'] = r['ok'] and loaded and passed
+    r['result'] += ('; LogOutput.log: ' + ('no such file' if not txt else ('plugin loaded' if loaded else 'plugin NOT loaded')
+                                           + (f', {m[-1][0]} passed, {m[-1][1]} failed' if m else ', no summary')))
+    r['bepinex_log'] = bep_log
+    return r
 
 
 def userdata_check(data, product, since):
@@ -203,6 +299,9 @@ def main():
     ap.add_argument('--launcher-data', metavar='DIR',
                     help='run as RecompLauncher does (RECOMPLAUNCHER_DATA=DIR): the saves go to DIR/userdata, and the '
                          'test product\'s LocalLow folder must stay untouched (port/REPAIRS.md #550)')
+    ap.add_argument('--mods', metavar='DIR', help='the mods probe: a folder with BepInEx\\core and winhttp.dll (RETUBED\'s '
+                                                  '<data>\\mods, or the BepInEx zip unpacked); only read')
+    ap.add_argument('--mod-plugin', metavar='DLL', help='the mods probe: ModTest.dll (build_modtest.py)')
     a = ap.parse_args()
     if a.list:
         for k, v in PROBES.items(): print(f'{k:10s} scene={v[0] or "(opening)"} flags={" ".join(v[1]) or "-"} {v[2]} s')
@@ -211,11 +310,19 @@ def main():
     cfg_path = os.path.join(folder, 'recomp_player.json')
     if not os.path.exists(cfg_path): sys.exit(f'{folder}: no recomp_player.json (not an assemble.py output)')
     cfg = json.load(open(cfg_path, encoding='utf-8'))
-    names = [n for n in a.only.split(',') if n] or (probes_for(a.changed) if a.changed else list(PROBES))
+    names = [n for n in a.only.split(',') if n] or (probes_for(a.changed) if a.changed else
+                                                    [n for n in PROBES if n not in ON_REQUEST])
     bad = [n for n in names if n not in PROBES]
     if bad: sys.exit(f'unknown probe(s) {bad}; known: {", ".join(PROBES)}')
+    if 'mods' in names and not (a.mods and a.mod_plugin and os.path.isfile(a.mod_plugin)):
+        sys.exit('the mods probe needs --mods <folder with BepInEx\\core and winhttp.dll> and --mod-plugin <ModTest.dll> '
+                 '(build_modtest.py makes it)')
     content = os.path.normpath(os.path.join(folder, cfg['content']))
     test_dir, test_product = test_copy(folder, cfg)
+    if os.path.isfile(os.path.join(test_dir, 'winhttp.dll')):
+        os.remove(os.path.join(test_dir, 'winhttp.dll'))       # the probes run the game as built, without mods
+    # the mods probe: a test copy of its own, so winhttp.dll beside its game program meets no other probe
+    mods_exe = os.path.join(test_copy(folder, cfg, '_selftest_mods')[0], cfg['exe']) if 'mods' in names else None
     report = os.path.abspath(a.report or os.path.join(test_dir, 'report')); os.makedirs(report, exist_ok=True)
     env = dict(os.environ); env.update(cfg.get('env', {}))
     # a self-test never writes into a RecompLauncher folder by accident (#550: the game follows RECOMPLAUNCHER_DATA)
@@ -243,7 +350,11 @@ def main():
 
     def one(n):
         print(f'[{n}] running ...', flush=True)
-        r = run_probe(n, exe, content, report, env, full_time=a.full_time, own_saves=not a.launcher_data, seed=seed)
+        if n == 'mods':
+            r = run_mods_probe(mods_exe, content, report, env, os.path.abspath(a.mods), os.path.abspath(a.mod_plugin),
+                               full_time=a.full_time, own_saves=not a.launcher_data, seed=seed)
+        else:
+            r = run_probe(n, exe, content, report, env, full_time=a.full_time, own_saves=not a.launcher_data, seed=seed)
         print(f'[{n}] {"PASS" if r["ok"] else "FAIL"}: {r["result"]}; rc={r["rc"]} crash={r["crash"]} '
               f'exceptions={r["exceptions"]} {r["seconds"]} s', flush=True)
         return r

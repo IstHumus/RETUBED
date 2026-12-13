@@ -10,7 +10,7 @@ frame rate.
 </p>
 <!-- /gameplay -->
 
-**Status: pre-release 0.2.8.** Tested on Nvidia with my Meta Quest 3 over Virtual Desktop and Steam Link. Other headsets and streaming options remain untested.
+**Status: pre-release 0.2.9.** Tested on Nvidia with my Meta Quest 3 over Virtual Desktop and Steam Link. Other headsets and streaming options remain untested.
 
 ## Download and play
 
@@ -19,17 +19,17 @@ You need your own copy of the game: on your Quest, or in the Venture emulator on
 **Coming from Venture?** You need no headset cable and no developer mode: [jump to the Venture steps](#coming-from-venture).
 
 <!-- release-links: the current release's downloads (left out of the copy inside the zip) -->
-[![Download the zip](https://img.shields.io/badge/Download-RETUBED%20v0.2.8%20(zip%2C%20195%20MB)-2ea44f?style=for-the-badge&logo=github)](../../releases/download/v0.2.8/RETUBED-v0.2.8-Windows-x64.zip)
-[![v0.2.8 Torrent](https://img.shields.io/badge/Torrent-.torrent%20file-1f6feb?style=for-the-badge&logo=bittorrent&logoColor=white)](../../raw/main/torrents/RETUBED-v0.2.8-Windows-x64.zip.torrent)
-[![v0.2.8 Magnet link](https://img.shields.io/badge/Magnet-link%20below-c93c3c?style=for-the-badge&logo=bittorrent&logoColor=white)](#magnet-link)
+[![Download the zip](https://img.shields.io/badge/Download-RETUBED%20v0.2.9%20(zip%2C%20195%20MB)-2ea44f?style=for-the-badge&logo=github)](../../releases/download/v0.2.9/RETUBED-v0.2.9-Windows-x64.zip)
+[![v0.2.9 Torrent](https://img.shields.io/badge/Torrent-.torrent%20file-1f6feb?style=for-the-badge&logo=bittorrent&logoColor=white)](../../raw/main/torrents/RETUBED-v0.2.9-Windows-x64.zip.torrent)
+[![v0.2.9 Magnet link](https://img.shields.io/badge/Magnet-link%20below-c93c3c?style=for-the-badge&logo=bittorrent&logoColor=white)](#magnet-link)
 
-Both give the same file. [SHA-256](../../releases/tag/v0.2.8)
+Both give the same file. [SHA-256](../../releases/tag/v0.2.9)
 
 <details id="magnet-link">
 <summary>🧲 Magnet link</summary>
 
 ```
-magnet:?xt=urn:btih:5a6c3af62512d0f7aef3bc263613fc9e3271d2c7&dn=RETUBED-v0.2.8-Windows-x64.zip&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce&tr=udp%3A%2F%2Fopen.demonii.com%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=http%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.qu.ax%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.qu.ax%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker-udp.gbitt.info%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.bittor.pw%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.corpscorp.online%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.startwork.cv%3A1337%2Fannounce&tr=http%3A%2F%2Ftracker.dler.com%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker2.dler.org%3A80%2Fannounce&tr=http%3A%2F%2Ftracker.dler.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.dler.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker2.dler.org%3A80%2Fannounce&tr=udp%3A%2F%2Fretracker01-msk-virt.corbina.net%3A80%2Fannounce&tr=udp%3A%2F%2Fexplodie.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.t-rb.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.ixuexi.click%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.edkj.club%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.aburaya.live%3A443%2Fannounce&tr=https%3A%2F%2Ftrack3r.site%3A443%2Fannounce&tr=https%3A%2F%2Ft1.hloli.org%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.edkj.club%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.tryhackx.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.peerfect.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.opentrackr.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.ilibr.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.farted.net%3A6969%2Fannounce&tr=udp%3A%2F%2Fmail.segso.net%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.ducks.party%3A1984%2Fannounce&tr=http%3A%2F%2Ftracker.renfei.net%3A8080%2Fannounce&tr=udp%3A%2F%2Ftracker.nyaa.vc%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.gmi.gd%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.pmman.tech%3A443%2Fannounce&tr=https%3A%2F%2Fht.therarbg.to%3A443%2Fannounce&tr=udp%3A%2F%2Ft.overflow.biz%3A6969%2Fannounce&tr=http%3A%2F%2Ft.overflow.biz%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.wildkat.net%3A6969%2Fannounce&tr=udp%3A%2F%2Fevan.im%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.004430.xyz%3A1337%2Fannounce&tr=https%3A%2F%2Ftracker.nekomi.cn%3A443%2Fannounce&tr=https%3A%2F%2F004430.xyz%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.mywaifu.best%3A6969%2Fannounce&tr=http%3A%2F%2F004430.xyz%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.fnix.net%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.filemail.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftr4ck3r.duckdns.org%3A6969%2Fannounce&tr=udp%3A%2F%2Fseedpeer.net%3A6969%2Fannounce&tr=udp%3A%2F%2Fopen.ftorrent.com%3A443%2Fannounce&tr=udp%3A%2F%2Fns575949.ip-51-222-82.net%3A6969%2Fannounce&tr=udp%3A%2F%2Fmartin-gebhardt.eu%3A25%2Fannounce&tr=https%3A%2F%2Ftracker.gcrenwp.top%3A443%2Fannounce&tr=https%3A%2F%2Ftracker.7471.top%3A443%2Fannounce&tr=https%3A%2F%2Ftr.nyacat.pw%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.dhitechnical.com%3A6969%2Fannounce&tr=http%3A%2F%2Ftr.nyacat.pw%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.skynetcloud.site%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=udp%3A%2F%2Fadmin.52ywp.com%3A6969%2Fannounce&tr=https%3A%2F%2Fopen.ftorrent.com%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.torrents.observer%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.okade.pro%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.nyaa.net%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.k.vu%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.evergarden.uk%3A1914%2Fannounce&tr=udp%3A%2F%2Ftracker.cn.nyaa.net%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.bunk.im%3A6969%2Fannounce&tr=udp%3A%2F%2Ftr3.ysagin.top%3A2715%2Fannounce&tr=udp%3A%2F%2Ftr.btube3.com%3A2010%2Fannounce&tr=udp%3A%2F%2Fopentracker.lain.moscow%3A6969%2Fannounce&tr=udp%3A%2F%2Fkolankoalastree.newtrackon.co.nz%3A1337%2Fannounce&tr=udp%3A%2F%2Fanime-tracker.aruku.kro.kr%3A8081%2Fannounce&tr=https%3A%2F%2Ftycho.sytes.net%3A443%2Fannounce&tr=https%3A%2F%2Ftracker.foreverpirates.co%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.zhuqiy.dgj055.icu%3A80%2Fannounce&tr=http%3A%2F%2Ftracker.okade.pro%3A1337%2Fannounce&tr=http%3A%2F%2Ftr.highstar.shop%3A80%2Fannounce&tr=http%3A%2F%2Fopentracker.lain.moscow%3A6969%2Fannounce&tr=http%3A%2F%2F1337.abcvg.info%3A80%2Fannounce&tr=udp%3A%2F%2Fwhybother.torrentonline.cc%3A42069%2Fannounce&tr=udp%3A%2F%2Ftracker.playground.ru%3A6969%2Fannounce&tr=udp%3A%2F%2Ft2.itrus.su%3A1212%2Fannounce&tr=udp%3A%2F%2Ft1.itrus.su%3A1212%2Fannounce&tr=udp%3A%2F%2Fipv4announce.sktorrent.eu%3A6969%2Fannounce&tr=udp%3A%2F%2Farchive.torrentonline.cc%3A42069%2Fannounce&tr=https%3A%2F%2Ft.213891.xyz%3A443%2Fannounce&ws=https%3A%2F%2Fgithub.com%2FTimBuckrue%2FRETUBED%2Freleases%2Fdownload%2Fv0.2.8%2FRETUBED-v0.2.8-Windows-x64.zip
+magnet:?xt=urn:btih:d7bdd5b5f6724b37ba7e4f4e18fa0360fa24a052&dn=RETUBED-v0.2.9-Windows-x64.zip&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce&tr=udp%3A%2F%2Fopen.demonii.com%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=http%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.qu.ax%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.qu.ax%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker-udp.gbitt.info%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.bittor.pw%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.corpscorp.online%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.startwork.cv%3A1337%2Fannounce&tr=http%3A%2F%2Ftracker.dler.com%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker2.dler.org%3A80%2Fannounce&tr=http%3A%2F%2Ftracker.dler.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.dler.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker2.dler.org%3A80%2Fannounce&tr=udp%3A%2F%2Fretracker01-msk-virt.corbina.net%3A80%2Fannounce&tr=udp%3A%2F%2Fexplodie.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.t-rb.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.ixuexi.click%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.edkj.club%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.aburaya.live%3A443%2Fannounce&tr=https%3A%2F%2Ftrack3r.site%3A443%2Fannounce&tr=https%3A%2F%2Ft1.hloli.org%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.edkj.club%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.tryhackx.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.peerfect.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.opentrackr.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.ilibr.org%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.farted.net%3A6969%2Fannounce&tr=udp%3A%2F%2Fmail.segso.net%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.ducks.party%3A1984%2Fannounce&tr=http%3A%2F%2Ftracker.renfei.net%3A8080%2Fannounce&tr=udp%3A%2F%2Ftracker.nyaa.vc%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.gmi.gd%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.pmman.tech%3A443%2Fannounce&tr=https%3A%2F%2Fht.therarbg.to%3A443%2Fannounce&tr=udp%3A%2F%2Ft.overflow.biz%3A6969%2Fannounce&tr=http%3A%2F%2Ft.overflow.biz%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.wildkat.net%3A6969%2Fannounce&tr=udp%3A%2F%2Fevan.im%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.004430.xyz%3A1337%2Fannounce&tr=https%3A%2F%2Ftracker.nekomi.cn%3A443%2Fannounce&tr=https%3A%2F%2F004430.xyz%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.mywaifu.best%3A6969%2Fannounce&tr=http%3A%2F%2F004430.xyz%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.fnix.net%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.filemail.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftr4ck3r.duckdns.org%3A6969%2Fannounce&tr=udp%3A%2F%2Fseedpeer.net%3A6969%2Fannounce&tr=udp%3A%2F%2Fopen.ftorrent.com%3A443%2Fannounce&tr=udp%3A%2F%2Fns575949.ip-51-222-82.net%3A6969%2Fannounce&tr=udp%3A%2F%2Fmartin-gebhardt.eu%3A25%2Fannounce&tr=https%3A%2F%2Ftracker.gcrenwp.top%3A443%2Fannounce&tr=https%3A%2F%2Ftracker.7471.top%3A443%2Fannounce&tr=https%3A%2F%2Ftr.nyacat.pw%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.dhitechnical.com%3A6969%2Fannounce&tr=http%3A%2F%2Ftr.nyacat.pw%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.skynetcloud.site%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=udp%3A%2F%2Fadmin.52ywp.com%3A6969%2Fannounce&tr=https%3A%2F%2Fopen.ftorrent.com%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.torrents.observer%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.okade.pro%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.nyaa.net%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.k.vu%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.evergarden.uk%3A1914%2Fannounce&tr=udp%3A%2F%2Ftracker.cn.nyaa.net%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.bunk.im%3A6969%2Fannounce&tr=udp%3A%2F%2Ftr3.ysagin.top%3A2715%2Fannounce&tr=udp%3A%2F%2Ftr.btube3.com%3A2010%2Fannounce&tr=udp%3A%2F%2Fopentracker.lain.moscow%3A6969%2Fannounce&tr=udp%3A%2F%2Fkolankoalastree.newtrackon.co.nz%3A1337%2Fannounce&tr=udp%3A%2F%2Fanime-tracker.aruku.kro.kr%3A8081%2Fannounce&tr=https%3A%2F%2Ftycho.sytes.net%3A443%2Fannounce&tr=https%3A%2F%2Ftracker.foreverpirates.co%3A443%2Fannounce&tr=http%3A%2F%2Ftracker.zhuqiy.dgj055.icu%3A80%2Fannounce&tr=http%3A%2F%2Ftracker.okade.pro%3A1337%2Fannounce&tr=http%3A%2F%2Ftr.highstar.shop%3A80%2Fannounce&tr=http%3A%2F%2Fopentracker.lain.moscow%3A6969%2Fannounce&tr=http%3A%2F%2F1337.abcvg.info%3A80%2Fannounce&tr=udp%3A%2F%2Fwhybother.torrentonline.cc%3A42069%2Fannounce&tr=udp%3A%2F%2Ftracker.playground.ru%3A6969%2Fannounce&tr=udp%3A%2F%2Ft2.itrus.su%3A1212%2Fannounce&tr=udp%3A%2F%2Ft1.itrus.su%3A1212%2Fannounce&tr=udp%3A%2F%2Fipv4announce.sktorrent.eu%3A6969%2Fannounce&tr=udp%3A%2F%2Farchive.torrentonline.cc%3A42069%2Fannounce&tr=https%3A%2F%2Ft.213891.xyz%3A443%2Fannounce&ws=https%3A%2F%2Fgithub.com%2FTimBuckrue%2FRETUBED%2Freleases%2Fdownload%2Fv0.2.9%2FRETUBED-v0.2.9-Windows-x64.zip
 ```
 
 </details>
@@ -55,9 +55,10 @@ from it. No Quest, USB cable, or developer mode is needed.
 1. **Have the game in Venture.** Install Venture, sign in with your Meta account, and install the game in it
    (build v200596). Start it once if you want a save to bring along.
 2. **Download and unpack** RETUBED as in steps 1 and 2 above.
-3. **Double-click `RETUBED.exe`** and press **Coming from Venture?**. RETUBED shows what it found: the game, its
-   build, and your save slots.
-4. Press **Bring the game and saves**. The build takes 10 to 30 minutes depending on your hardware.
+3. **Double-click `RETUBED.exe`** and press **Coming from Venture?**. RETUBED shows what it found: the game files,
+   your Venture saves, and the pre-order DLC.
+4. Check what you want brought over (**Bring my saves over**, **Import pre-order DLC**) and press **Start**. The
+   build takes 10 to 30 minutes depending on your hardware.
 5. **Play.** Start your PC VR app (Quest Link, Virtual Desktop, or SteamVR), then press **Play**.
 
 Nothing in Venture is changed, and you can keep playing there. Keep the game installed in Venture: RETUBED reads
@@ -68,7 +69,8 @@ then **Run anyway**.
 
 Your game files stay on your machine. This project and its downloads contain the tools, not the game.
 
-Something not working? See [Troubleshooting](docs/TROUBLESHOOTING.md).
+Something not working? See [Troubleshooting](docs/TROUBLESHOOTING.md). For a freeze or a crash, hold Shift and
+press **Play (Debug)**, then send the zip from **Zip my logs...** with your report.
 
 ## What you need
 
@@ -91,6 +93,7 @@ More detail: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 - **The full game, offline**: the opening, the Hub, the ranges, challenges, and Facility runs, with your Quest saves
   brought over if you'd like.
 - **The pre-order pack**, if your account has it: RETUBED finds it on your Quest or in Venture and brings it along.
+  Uncheck **Check for pre-order DLC** on the first page to leave it out.
 - **Native rendering** through Vulkan and OpenXR: no emulation layer, no code translation while you play.
 - **PC quality with Quest parity**: the game's own render pipeline and tone mapping, with full-resolution textures.
 - **Recomp settings**, three new tabs in the VendOS ConfiguR menu:
@@ -202,6 +205,24 @@ Every default is marked "Quest" on the page, and **Reset to Quest Defaults** put
 
 A fourth page, *Recomp PSVR2 (Experimental)*, appears only when a PlayStation VR2 headset with the PSVR2 Toolkit
 driver is set up.
+
+## Mods
+
+RETUBED can load [BepInEx](https://github.com/BepInEx/BepInEx) 5 plugins. Mods are off by default; with them off,
+the game starts exactly as without this feature.
+
+- **Turn mods on:** in the RETUBED window, **Options**, check **Mods (BepInEx)**. The first time, RETUBED downloads
+  BepInEx 5.4.23.6 from its own release page on GitHub (under 1 MB) and checks the file before it uses it. BepInEx
+  is not part of the RETUBED download.
+- **Add plugins:** **Options**, **Open the mods folder**, and put plugin `.dll` files in `plugins`
+  (`recompdata\mods\BepInEx\plugins`). They load the next time you press Play. Settings are in `config`, and BepInEx's
+  log of the last start is `LogOutput.log`.
+- **Turn mods off:** uncheck the box. BepInEx and your plugins stay in the folder for later.
+- **Updates:** mods live in `recompdata\mods`, outside the game folder, so they survive RETUBED updates and
+  rebuilds. A plugin made for one game build may need an update from its author after a game update.
+
+Mods are unsupported. Problems caused by mods are not RETUBED's to fix: before you report a problem, turn mods off
+and check that it still happens.
 
 ## Known issues
 

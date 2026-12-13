@@ -14,7 +14,7 @@ recomp/SPIKES.md	secret	28a7f3de532b7b6a294a9059596c853ee28211bf870b949311e8c9d2
 recomp/pins.json	secret	1d17fad22d708ef8cd54ffc3cc1b2bb0d20dc5c7368f5f1cb0a720fc1e52df2e	sha256 pins of the tools the bootstrap downloads (integrity checks), not keys
 recomp/supported.json	secret	4e5f2f10622795c35b9e5772ce058539221ad5346321fbc34c1fd7c9741c1bd0	sha256 of the supported APK / container and of the pinned Rewind release, one git commit id: integrity pins, not keys
 recomp/player/build_vendor.py	secret	79c15f4eb4f1af26683406602d73aa676ad668b0e2c79f6ad55fc5c7cfc6cbbd	sha256 pins of the vendor downloads the player supplies (FMOD, atmoky, haptics), not keys
-recomp/player/convert_content.py	secret	28ce457000443221f16496aa23b5a3e4cd681484e4842e41728c60907e40d77b	sha256 of the supported APK, data.unity3d, content container and pre-order pack (the version check), not keys
+recomp/player/convert_content.py	secret	f52a1d4a5c832bdafdd63ec68ac341a0d908c371af15ab289a97b2a5c441368f	sha256 of the supported APK, data.unity3d, content container and pre-order pack (the version check), not keys
 recomp/tests/test_recomp.py	secret	4ece099c4fe2e47bdd61c56e4ee880aa9069b34ac5c3596313eb10c6a89a6741	sha256("abc"), the public FIPS 180-2 test vector of a unit test (pinned to the file after fixes/recomp__tests__test_recomp.py.diff)
 port/patches/016_Audio_fmod_callbacks.py	vendor-file	1f31043a304db1a50bda900398ea00c6c50272c7a58cad1368402f3d8ace513f	our repair script, named after the FMOD calls it fixes: source text, not a vendor file
 port/patches/066_global_fmod_try_get_event_description.py	vendor-file	02eb190a5d162e3aab39ac1fe68e93f4f92accbdb2a28e1d91d7d177de081728	our repair script named after an FMOD call: source text, not a vendor file
@@ -32,18 +32,24 @@ MANIFEST.tsv	secret	*	the export manifest: sha256 of every exported file, writte
 recomp/export/scan_exceptions.tsv	secret	*	this file: sha256 pins of the audited payloads above
 recomp/release/recomplauncher.json	secret	47839bc5685f3658dc3f44a51eeb40fdc333a5133e7e958269b846bf38918a25	RecompLauncher manifest: sha256 of the supported APK and content file (checked when the player picks them), not keys
 recomplauncher.json	secret	47839bc5685f3658dc3f44a51eeb40fdc333a5133e7e958269b846bf38918a25	the root copy of recomp/release/recomplauncher.json: the same two sha256 pins, not keys
+recomp/release/mods.py	secret	846071156b2d3f8d47205e607510a070b4dab22c33736e71922bcc1630559bf2	sha256 pins of the BepInEx release zip and its winhttp.dll (integrity checks of the optional mods download), not keys
 recomp/release/release_pins.json	secret	850b0aa871743aeca2bed675bcdc506e4699d5472a57d0553f6ffc75f0534762	sha256 pins of the packages the release zip carries (integrity checks), not keys
 port/unity_test_kit/tools/perf_sampler.py	abs-path	5d48bb59285ff621ab11103cb1ec32ca0b482c08646906483fb61e10b84a4b94	generic tool locations only (the adb install folder and Virtual Desktop's shared log); no user path
-README.md	secret	328083ed296160049985e37ef2681408851553f862ee0998dd3875d18e72132c	the BitTorrent info-hash of the release zip in its magnet link: public by design
-torrents/RETUBED-v0.2.8-Windows-x64.zip.torrent	binary	407a67a9501194a68efe5c07582d83c4ee7d77430b77bf44678ac477fd99dd59	the .torrent of the published v0.2.8
+README.md	secret	a7744ab340f81c201b13f57aaea912ce8a9f4d63d993ccced0c07cbbd39a7c61	the BitTorrent info-hash of the release zip in its magnet link: public by design
+torrents/RETUBED-v0.2.9-Windows-x64.zip.torrent	binary	16fdc3f72b29f028e7606edc81ee2ff750b82008714fbad9aa79da2bcd432998	the .torrent of the published v0.2.8
 docs/media/retubed-facility.webp	oversized	561713153acb2e5d999ed55d4ec8e392d09a234621cffcfc082abae78a2a14ad	a short gameplay clip for the front page (a Facility run), recorded by the project owner
 docs/media/retubed-dynamic.webp	oversized	016e3e371cadefa196441de73571fc6685c66bde298169f5887e40567f526595	a short gameplay clip for the front page (a shooting course with paper targets), recorded by the project owner
 docs/media/retubed-targets.webp	oversized	9035c447070d52772accd6a280978d030a93f9d7e32547beb2ced11583a40928	a short gameplay clip for the front page (paper targets at the indoor range), recorded by the project owner
 docs/media/retubed-more.webp	oversized	242bcb89d883af22cd015b29deaf84bd4e1655a32434cf6a361b3e9aadc09c0a	a short gameplay clip for the front page (a shotgun covered in laser sights), recorded by the project owner
 docs/media/retubed-range.webp	oversized	075f84f7f692ffea9ca94725e523201d0c43692bfeabe5ccfb57d111cea5b045	a short gameplay clip for the front page (firing at the sandbox range), recorded by the project owner
-recomp/headset.py	secret	9342fac70f936011503425d90d98bf49baa0026fbce924ea3af6e83b2f2aea4c	sha256 of the pre-order pack file of the supported build (an integrity pin, as in convert_content.py), not a key
-recomp/tests/test_gui.py	abs-path	dd086c9f1d957074441357085b4993d28fba7cba95ad770b396d4f7e81bbe724	the documentation's example unpack folder, used as a test value; no real local path
-README.md	abs-path	328083ed296160049985e37ef2681408851553f862ee0998dd3875d18e72132c	the documentation's example unpack folder that the page tells players to unpack into; no real local path
-docs/TROUBLESHOOTING.md	abs-path	1d8b960e335d880be673cf885fd94a4211430f87ce530fe31f31ecd9f92962d9	the documentation's example unpack folder; no real local path
-recomp/release/launcher/Retubed.cs	abs-path	8a2dcde1b8f5f555d57a4f5eb413b477bcb647df847754cca6e8d5d7d6a14c5f	the documentation's example unpack folder in a message to the player; no real local path
-recomp/release/rl_build.py	abs-path	15ae4d57219821e0a22c723fa020c82e6f8745e7b693174bfbd1fe53a6d3f2ad	the documentation's example unpack folder in a message to the player; no real local path
+recomp/headset.py	secret	3e051a1194b918f45486fd3b244d3aa4a8e4239a620324cdc5626c33fe26e96a	sha256 of the pre-order pack file of the supported build (an integrity pin, as in convert_content.py), not a key
+recomp/tests/test_gui.py	abs-path	695e45ec03ecc75aec09dd2f06e3fc9335af10538169256c8b0662a9db4b9aa5	the documentation's example unpack folder, used as a test value; no real local path
+README.md	abs-path	a7744ab340f81c201b13f57aaea912ce8a9f4d63d993ccced0c07cbbd39a7c61	the documentation's example unpack folder that the page tells players to unpack into; no real local path
+docs/TROUBLESHOOTING.md	abs-path	01728d67c85eedb03d32b2cce5659e02f45e3570fff68c2af823fce92918b602	the documentation's example unpack folder; no real local path
+recomp/release/launcher/Retubed.cs	abs-path	41340c28a24d0678f7cefc159c57d34798e8d37a6921fa04656ec460f4d8e27d	the documentation's example unpack folder in a message to the player; no real local path
+recomp/release/rl_build.py	abs-path	07a3c96d797ce7f512072fd7548881a8557cebdcd2d8855662bc86b52d143e47	the documentation's example unpack folder in a message to the player; no real local path
+recomp/release/rl_debug.py	abs-path	ea20d12c809ad8b60f08746d219e59f7be811d7b3a694e8e1863602239b238cb	the Windows folder's usual place as the fallback when SystemRoot is not set; a system path, no personal path
+recomp/tests/test_debug.py	abs-path	879802779f25267f2c5424a077666a1a4febc4c776779e1b07590eedb72cdce9	a made-up OpenXR runtime path used as a test value; no real local path
+port/unity_test_kit/Assets/PortTest/Game/RecompDebugLog.cs	abs-path	193fe8331fa1ca1b1533dcda0ab240e6a297ff0c3d23a289807187e98838229c	a regular expression for a time stamp (digits and colons), not a path
+port/unity_test_kit/tools/summarize_player_log.py	abs-path	134225f5d3fb1892acea52d7a9d16ee10184f65839134c6ac7e2b5a990379adb	a regular expression for a time stamp (digits and colons), not a path
+recomp/release/gui.py	abs-path	636be1f61403b78145136202214b566655eb150fe2141ba8aff906b3535362a0	a regular expression for a time stamp (digits and colons), not a path

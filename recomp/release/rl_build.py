@@ -334,6 +334,8 @@ def addons_beside(data, kept=None):
     if RECOMP not in sys.path:
         sys.path.insert(0, RECOMP)
     import headset
+    if kept and os.path.exists(os.path.join(os.path.dirname(kept), 'addons_off')):
+        os.environ['RECOMP_ADDONS_OFF'] = '1'          # the window's "Import pre-order DLC" box, unticked (gui.py)
     return [[name, os.path.getsize(path)] for name, path in headset.addons_beside(data, kept).items()]
 
 
@@ -645,6 +647,8 @@ class Build:
         os.makedirs(tmp, exist_ok=True)
         env['TEMP'] = env['TMP'] = env['TMPDIR'] = tmp
         env['RECOMP_ADDONS_DIR'] = os.path.join(self.data, 'addons')      # add-ons kept here (convert_content.py)
+        if os.path.exists(os.path.join(self.data, 'addons_off')):
+            env['RECOMP_ADDONS_OFF'] = '1'             # the player chose not to import add-ons
         if getattr(self.a, 'any_build', False):
             env['RECOMP_ALLOW_UNKNOWN_BUILD'] = '1'    # convert.py and convert_content.py do not refuse another build
         return env

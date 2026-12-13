@@ -218,6 +218,8 @@ def convert_addons(a, out, man, mpath, env, container):
     # ones beside footlong.base.hdog
     beside, seen = [], set()
     for d in (os.environ.get('RECOMP_ADDONS_DIR'), os.path.dirname(container)):
+        if os.environ.get('RECOMP_ADDONS_OFF') == '1':       # the player chose not to import add-ons
+            break
         for n in sorted(ADDONS):
             if d and n not in seen and os.path.isfile(os.path.join(d, n)):
                 seen.add(n); beside.append(os.path.join(d, n))

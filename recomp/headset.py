@@ -163,10 +163,18 @@ def apk_version(path):
     return None, None
 
 
-def addons_beside(content, kept=None):
+def addons_off():
+    """the player chose not to import add-ons (the window's "Import pre-order DLC" box; RECOMP_ADDONS_OFF=1)"""
+    return os.environ.get('RECOMP_ADDONS_OFF') == '1'
+
+
+def addons_beside(content, kept=None, found=False):
     """the add-on files a build from this content file (footlong.base.hdog) takes along, by name -> path: the ones
-    in `kept` (RETUBED's own <data>/addons: found later, or chosen by hand) before the ones beside the content file"""
+    in `kept` (RETUBED's own <data>/addons: found later, or chosen by hand) before the ones beside the content file.
+    None when the player turned add-ons off (addons_off); found=True: what is there, whatever the player chose."""
     out = {}
+    if addons_off() and not found:
+        return out
     for d in ([kept] if kept else []) + ([os.path.dirname(os.path.abspath(content))] if content else []):
         for n in sorted(ADDONS):
             if n not in out and os.path.isfile(os.path.join(d, n)):

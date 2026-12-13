@@ -49,14 +49,55 @@ support for it.
 - "The build ran out of memory": close other programs (browsers, games) and start it again. With little free memory
   the build still finishes, only slower.
 - Anything else: send your logs with your report. In the RETUBED window, **Options**, **Zip my logs...** puts the logs
-  of your last 5 play sessions and of the latest setup into one zip file (under 20 MB) wherever you choose.
+  of your last 5 play sessions and of the latest setup into one zip file (under 20 MB) wherever you choose. Crash
+  reports of those sessions and the PlayStation VR2 log are included.
 
 ## The game does not start
 
 - Nothing happens in the headset: start your PC VR app (Quest Link / Air Link, Virtual Desktop, or SteamVR) first and
   put the headset on.
+- "The game closed as it started: the VR runtime did not tell the game which graphics card drives the headset":
+  the PC VR app refused the game before it drew anything. Start the PC VR app and put the headset on before you press
+  Play. It has also been seen when RETUBED was started through Steam with Steam's overlay loaded into it; start
+  `RETUBED.exe` directly, or turn the overlay and game recording off for it.
 - `RETUBED.exe --desktop` starts without VR (you can only look around). Use it to check that the game itself runs.
 - `RETUBED.exe --check` checks the game folder without starting the game.
+
+## The pre-order pack
+
+- The setup looks for the pre-order pack on your Quest or in Venture when **Check for pre-order DLC** (first page) or
+  **Import pre-order DLC** (the Venture page) is checked. Uncheck it to build without the pack.
+- "The pre-order DLC was not found on your Quest": install it in the game first (the panel to the left of the mirror
+  in the Hub), then try again. You can also continue without it, or choose its file, `footlong.preorder_meta.hdog`,
+  on this PC.
+- You got the pack after the game was set up: **Options**, **Look for the pre-order pack**, or drop its file on the
+  RETUBED window.
+
+## The game does not start with mods on
+
+- Turn mods off: **Options** in the RETUBED window, uncheck **Mods (BepInEx)**, and press Play again. Your plugins
+  stay in the mods folder.
+- If the game starts without mods, one of your plugins is the cause. Remove plugins from
+  `recompdata\mods\BepInEx\plugins` one at a time to find it, or ask its author.
+- BepInEx writes its log of the last start to `recompdata\mods\BepInEx\LogOutput.log` (**Options**, **Open the mods
+  folder**). **Zip my logs...** includes it.
+- Mods are not supported: problems caused by mods are not RETUBED's to fix.
+
+## The game freezes or crashes: send a debug log
+
+A debug start writes a detailed record of what the game is doing, many times a second, so that a freeze or a crash
+can be traced to its cause.
+
+1. In the RETUBED window, hold **Shift**: the **Play** button turns into **Play (Debug)**. Press it while you hold
+   Shift.
+2. Play until the problem happens, then close the game.
+3. On the page that follows, press **Zip my logs...** (it is also in **Options**), and attach the zip to your report.
+
+The debug logs are in `recompdata\logs\debug`, about 5 to 20 MB per hour of play. Besides what the game did, they
+contain your PC's hardware names (graphics card, processor, and memory), the Windows version, the graphics driver
+version, the VR runtime and the graphics overlays that load into games (such as recording or chat overlays), free disk
+space, folder paths that include your Windows user name, and the display-driver resets, crashes, and hangs that Windows
+recorded recently. Nothing else from your PC is in them: no other programs' events and no PC name.
 
 ## No sound
 

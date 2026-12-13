@@ -11,6 +11,8 @@ SKIP = ('__Rewind.', 'UnityEngine.', 'Unity.Entities.World', 'Unity.Debug', 'Sys
 
 for path in sys.argv[1:]:
     t = open(path, encoding='utf-8', errors='replace').read().split('\n')
+    # Play (Debug) starts the player with -timestamps: "2026-12-13T15:15:00.123Z|0x1f44|<line>"; the line is read as usual
+    t = [re.sub(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\|0x[0-9a-fA-F]+\|', '', l) for l in t]
     c = collections.Counter(); first = {}
     for i, l in enumerate(t):
         m = re.match(r'^([\w.]*Exception): (.*)', l)

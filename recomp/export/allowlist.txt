@@ -78,6 +78,7 @@ recomp/player/*.py
 recomp/player/*.txt
 recomp/player/SPIKES.md
 recomp/player/tools/*.cs
+recomp/player/modtest/*.cs                    # the self-test's BepInEx test plugin (build_modtest.py, selftest.py mods)
 recomp/player/unity_editor/**
 recomp/tests/**
 recomp/export/*.py

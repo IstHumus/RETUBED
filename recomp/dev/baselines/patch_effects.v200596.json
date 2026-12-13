@@ -6207,6 +6207,17 @@
    "said": [
     "561: distance comparers compare rounded floats: RaycastHitComparer.cs, SecuritySystem.cs, LootPoint.cs"
    ]
+  },
+  "562_content_files_opened_shared.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong.Content.System/Footlong/Content/PackedFile.cs": 1
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "562: content files are opened for reading, shared: PackedFile.cs (2 opens)"
+   ]
   }
  }
 }

@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, '..', 'release')))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, '..')))
+os.environ.setdefault('RETUBED_CRASHES', os.path.join(HERE, 'no_crash_reports_in_tests'))   # never this PC's own
 import gui as G  # noqa: E402
 import headset as H  # noqa: E402
 import rl_build as RB  # noqa: E402
@@ -130,6 +131,7 @@ class GuiTest(TF.FirstRunTest):
         r = self.run_cmd('quest', '--adb', self.adb)
         self.assertTrue(r['ok'], self.events)
         self.assertFalse(os.path.exists(self.locallow))
+        self.assertEqual(r['addons'], [])            # no pre-order pack on this Quest: the window asks
 
     def test_quest_with_another_game_build_copies_nothing(self):
         self.dev_state['versionCode'] = 210001
@@ -342,6 +344,119 @@ class GuiTest(TF.FirstRunTest):
             r = self.run_cmd('logs', '--out', out, '--max-bytes', '200')
             self.assertFalse(r['ok'])
             self.assertEqual(os.path.getsize(out), before)
+
+    def test_the_pre_order_pack_can_be_left_out_by_choice(self):
+        content = os.path.join(self.tmp, 'files', 'footlong.base.hdog')
+        TH.put(content, b'HDOG\0')
+        name = sorted(H.ADDONS)[0]
+        TH.put(os.path.join(os.path.dirname(content), name), b'HDOG\0pack')
+        try:
+            self.assertTrue(G.addons_choice(self.data))                       # nothing chosen: imported
+            self.assertIn(name, H.addons_beside(content))
+            self.assertFalse(G.addons_choice(self.data, 'off'))               # the box unticked: kept in the data folder
+            self.assertTrue(os.path.exists(os.path.join(self.data, G.ADDONS_OFF)))
+            self.assertEqual(H.addons_beside(content), {})                    # the build takes none
+            self.assertIn(name, H.addons_beside(content, found=True))         # the page still says it was found
+            self.assertEqual(RB.addons_beside(content, os.path.join(self.data, 'addons')), [])
+            self.assertFalse(G.addons_choice(self.data))                      # the next command follows the choice
+            self.assertTrue(G.addons_choice(self.data, 'on'))
+            self.assertIn(name, H.addons_beside(content))
+        finally:
+            os.environ.pop('RECOMP_ADDONS_OFF', None)
+
+    def test_logs_zip_takes_the_crash_reports_of_a_session(self):
+        import zipfile
+        logs = os.path.join(self.data, 'logs')
+        st = '20261210_200000'
+        when = time.mktime(time.strptime(st, '%Y%m%d_%H%M%S'))
+        play = os.path.join(logs, f'play_{st}.log')
+        TH.put(play, b'play')
+        os.utime(play, (when + 4, when + 4))                       # the session ended 4 s after it began
+        crashes = os.path.join(self.tmp, 'Crashes')
+        for name, at, dump in (('Crash_2026-12-10_110002', when + 2, 1000), ('Crash_big', when + 3, G.CRASH_DUMP_MAX + 1),
+                               ('Crash_another_day', when - 86400, 1000)):
+            TH.put(os.path.join(crashes, name, 'error.log'), b'stack ' + name.encode())
+            TH.put(os.path.join(crashes, name, 'crash.dmp'), b'\0' * dump)
+            os.utime(os.path.join(crashes, name), (at, at))
+        out = os.path.join(self.tmp, 'sent', 'logs.zip')
+        with mock.patch.object(H, 'locallow_dir', lambda: os.path.join(self.tmp, 'LocalLow')), \
+                mock.patch.dict(os.environ, {'RETUBED_CRASHES': crashes}):
+            r = self.run_cmd('logs', '--out', out)
+        self.assertTrue(r['ok'], self.events)
+        names = [n.split('/', 1)[1] for n in zipfile.ZipFile(out).namelist() if '/crash/' in n]
+        self.assertEqual(sorted(names), ['crash/Crash_2026-12-10_110002/crash.dmp', 'crash/Crash_2026-12-10_110002/error.log',
+                                         'crash/Crash_big/error.log'])        # a large dump stays out; another day's report too
+
+    def test_play_says_when_the_vr_runtime_refused_and_records_how_it_was_started(self):
+        import rl_play as RP
+        data = os.path.join(self.tmp, 'd')
+        began = time.time()
+        log = os.path.join(data, 'logs', 'game', 'player_x.log')
+        TH.put(log, b'[XR] [Error  ] xrGetVulkanGraphicsDevice2KHR: XR_ERROR_RUNTIME_FAILURE\nCrash!!!\n')
+        line = RP.start_failure(data, began, 3765269347)
+        self.assertIn('xrGetVulkanGraphicsDevice2KHR: XR_ERROR_RUNTIME_FAILURE', line)
+        for advice in ('try', 'turn off', 'Steam', 'please', 'should'):
+            self.assertNotIn(advice, line)                           # what happened only
+        self.assertIsNone(RP.start_failure(data, began, 0))                     # a normal end: nothing to say
+        self.assertIsNone(RP.start_failure(data, began + 3600, 1))              # no engine log of this start
+        TH.put(log, b'all fine until it was not\nCrash!!!\n')
+        self.assertIsNone(RP.start_failure(data, began, 1))                     # another failure: no guess
+        lines = RP.start_record({'SteamAppId': '0', 'ENABLE_VK_LAYER_VALVE_steam_overlay_1': '1', 'PATH': 'x', 'USERNAME': 'me'})
+        self.assertIn('SteamAppId=0', lines[0])
+        self.assertIn('ENABLE_VK_LAYER_VALVE_steam_overlay_1=1', lines[0])
+        self.assertNotIn('USERNAME', lines[0])
+        self.assertIn('no Steam or graphics-layer variables', RP.start_record({'PATH': 'x'})[0])
+
+    def test_logs_zip_takes_a_debug_session_and_shortens_a_debug_log_too_large(self):
+        import zipfile, random
+        logs = os.path.join(self.data, 'logs')
+        old, new = '20261212_200000', '20261213_101500'
+        TH.put(os.path.join(logs, f'play_{old}.log'), b'an earlier play')
+        TH.put(os.path.join(logs, 'game', f'player_{old}.log'), os.urandom(400_000))
+        TH.put(os.path.join(logs, f'play_{new}.log'), b'Play (Debug)')
+        TH.put(os.path.join(logs, 'game', f'player_{new}.log'), b'engine')
+        rnd = random.Random(1)
+        lines = ['=== RETUBED debug log (Play (Debug)) ===', 'GPU: AMD Radeon RX 5700 XT', '=== end of header ===']
+        stalls = errors = 0
+        for i in range(60000):
+            t = f'10:{15 + i // 6000:02d}:{(i // 100) % 60:02d}.{i % 1000:03d} f{i}'
+            if i % 5000 == 7:
+                lines += [f'{t} STALL main thread stopped since x (stall {i})', '    | scene Facility']
+                stalls += 1
+            elif i % 3001 == 0:
+                lines.append(f'{t} ERR something {i}')
+                errors += 1
+            else:
+                lines.append(f'{t} HB fps 72 ' + rnd.randbytes(60).hex())
+        lines.append('10:59:59.999 f99999 EV the last event')
+        TH.put(os.path.join(logs, 'debug', f'debug_{new}.log'), ('\n'.join(lines) + '\n').encode())
+        TH.put(os.path.join(logs, 'debug', f'debug_{new}_system.txt'), b'--- end ---')
+        TH.put(os.path.join(logs, 'debug', f'debug_{new}_gpu.csv'), b'"(PDH-CSV 4.0)"')
+        out = os.path.join(self.tmp, 'sent', 'logs.zip')
+        with mock.patch.object(H, 'locallow_dir', lambda: os.path.join(self.tmp, 'LocalLow')):
+            r = self.run_cmd('logs', '--out', out)                    # 20 MB: everything fits, whole
+            self.assertTrue(r['ok'], self.events)
+            self.assertEqual((r['sessions'], r['dropped'], r['trimmed']), (2, 0, False))
+            names = zipfile.ZipFile(out).namelist()
+            for n in (f'debug/debug_{new}.log', f'debug/debug_{new}_system.txt', f'debug/debug_{new}_gpu.csv'):
+                self.assertIn(f'session 1 (2026-12-13 10.15)/{n}', names)
+            # a limit the debug session alone does not fit under: the older session goes, then the debug log is
+            # shortened (never left out): header, every stall / event / error line, and its end
+            r = self.run_cmd('logs', '--out', out, '--max-bytes', '1500000')
+            self.assertTrue(r['ok'], self.events)
+            self.assertEqual((r['sessions'], r['dropped'], r['trimmed']), (1, 1, True))
+            self.assertLess(os.path.getsize(out), 1500000)
+            z = zipfile.ZipFile(out)
+            text = z.read(f'session 1 (2026-12-13 10.15)/debug/debug_{new}.log').decode()
+            self.assertTrue(text.startswith('=== RETUBED debug log (Play (Debug)) ===\nGPU: AMD Radeon RX 5700 XT\n=== end of header ===\n'))
+            self.assertIn('shortened for the zip', text)
+            self.assertEqual(text.count(' STALL main thread stopped'), stalls)
+            self.assertEqual(text.count('    | scene Facility'), stalls, 'with their continuation lines')
+            self.assertEqual(text.count(' ERR something'), errors)
+            self.assertTrue(text.endswith('10:59:59.999 f99999 EV the last event\n'))
+            self.assertLess(len(text), len('\n'.join(lines)) // 2)
+            self.assertIn('(shortened', z.read('about.txt').decode())
+            self.assertIn(f'session 1 (2026-12-13 10.15)/engine/player_{new}.log', z.namelist())
 
     def test_the_add_on_pins_agree(self):
         import importlib.util

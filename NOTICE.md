@@ -42,3 +42,6 @@ The release zip (built by `recomp/release/build_release.py`) carries these, each
 | Unity packages com.unity.entities, com.unity.collections, com.unity.burst, com.unity.render-pipelines.universal, com.unity.nuget.mono-cecil (code generation, IL post-processing) | Unity Companion License, https://unity.com/legal/licenses/unity-companion-license (Mono.Cecil itself: MIT) |
 | Unity runtime and packages inside the empty PC player | Unity terms of service and the Unity Companion License |
 | the haptics SDK 83.0.4 (`haptics_sdk.dll`, optional) | the SDK's license agreement (fetched from the vendor's public package registry) |
+| BepInEx 5.4.23.6 (optional: downloaded from its own release page when the player turns mods on), https://github.com/BepInEx/BepInEx | MIT |
+| UnityDoorstop (`winhttp.dll`, in the BepInEx download), https://github.com/NeighTools/UnityDoorstop | LGPL-2.1 |
+| HarmonyX, https://github.com/BepInEx/HarmonyX; MonoMod, https://github.com/MonoMod/MonoMod; Mono.Cecil, https://github.com/jbevain/cecil (in the BepInEx download) | MIT |

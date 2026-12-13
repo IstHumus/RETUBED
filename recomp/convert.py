@@ -745,6 +745,8 @@ def content_fp(c):
     # (and in RECOMP_ADDONS_DIR, the release's own <data>/addons)
     addons = []
     for d in (os.environ.get('RECOMP_ADDONS_DIR'), os.path.dirname(os.path.abspath(c.a.data))):
+        if os.environ.get('RECOMP_ADDONS_OFF') == '1':       # the player chose not to import add-ons
+            break
         for n in sorted(os.listdir(d)) if d and os.path.isdir(d) else []:
             if n.lower().startswith('footlong.') and n.lower().endswith('.hdog') and n.lower() != os.path.basename(c.a.data).lower():
                 s2 = os.stat(os.path.join(d, n))

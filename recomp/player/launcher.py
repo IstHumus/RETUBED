@@ -86,7 +86,11 @@ def main():
     first = not os.path.isdir(logs)
     os.makedirs(logs, exist_ok=True)
     if first: print(FIRST_RUN)
-    log = os.path.join(logs, 'player_' + time.strftime('%Y%m%d_%H%M%S') + '.log')
+    # Play (Debug): rl_play.py names its session; the engine log takes the same stamp (RETUBED_LOG_STAMP, debug only)
+    stamp = os.environ.get('RETUBED_LOG_STAMP', '')
+    if not (len(stamp) == 15 and stamp[8] == '_' and (stamp[:8] + stamp[9:]).isdigit()):
+        stamp = time.strftime('%Y%m%d_%H%M%S')
+    log = os.path.join(logs, 'player_' + stamp + '.log')
     env = dict(os.environ)
     env.update(cfg.get('env', {}))   # e.g. UNITY_BURST_DISABLE_COMPILATION=1 (assemble.py decides)
     if '--no-sound' not in opts:

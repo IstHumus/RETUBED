@@ -11,10 +11,13 @@
 //                     a page that shows what Venture has - game, build, saves - and brings both over; "From Venture"
 //                     on the later pages takes the game straight away) or
 //                     "From this PC..." (the two files), then the build with a progress bar
-//   built             "Play"; and "Update to X" when an earlier look at the release page found a newer RETUBED
+//   built             "Play"; and "Update to X" when an earlier look at the release page found a newer RETUBED.
+//                     With Shift held the button is "Play (Debug)": the game writes a detailed log, and rl_play.py
+//                     --debug records the PC around it (<data>\logs\debug); the page after the game offers the zip
 //   after an update   the game is built again (at once when the person has just said yes to the update)
 //   Saves             the save slots of this PC and of the Quest: copy one across, swap two (SavesView.cs)
-//   Options           the update setting, look for an update now, set up again
+//   Options           the update setting, look for an update now, set up again; the Mods switch (BepInEx, off by
+//                     default: gui.py mods on|off; on downloads BepInEx once into <data>\mods)
 // The window shows and asks; the work is recomp/release/gui.py, run hidden with the release's own Python, one command
 // per run, whose JSON lines it reads (see there). A command that is running is ended, with everything it started,
 // when Stop is pressed or the window is closed (a Windows job object); a build continues the next time.
@@ -30,13 +33,16 @@
 //                               Windows allows while it runs; the new RETUBED.exe removes both) and starts the new
 //                               RETUBED.exe.
 //   RETUBED.exe --play [flags]  start the game at once, no window (a shortcut, or from inside the headset); so does
-//                               any other option: [--desktop] [--hub | --range] [--no-sound] [--check] [-- <player flags>]
+//                               any other option: [--desktop] [--hub | --range] [--no-sound] [--check] [--debug]
+//                               [-- <player flags>]   (--debug: as Play (Debug))
 //   RETUBED.exe --headset [..]  the headset tool (recomp/headset.py) in a console window
 //   RETUBED.exe --console       the set-up as questions in a console window (first_run.py), as in earlier releases
 //   tests: --data DIR (another data folder), --auto "a;b;..." (press these by itself: quest, pick=PATH, build,
-//          continue, update, play-as-is, nosaves, noupdates, options, check, back, ok, exit; saves, and on that
+//          continue, update, play-as-is, nosaves, noupdates, options, check, mods, nomods, back, ok, exit; saves, and on that
 //          page SavesView's own: drag=pc,1,hs,3 ...), --shots DIR (a PNG of every page), --saves-dest DIR and
-//          --saves-adb EXE (the Saves page works on that saves folder / with that adb)
+//          --saves-adb EXE (the Saves page works on that saves folder / with that adb); Play (Debug): --test-shift
+//          (Shift counts as held), steps shift / unshift (the same, with a picture), playcmd=FILE (what Play would run,
+//          written to FILE; nothing is started), debug-running and debug-finished=CODE (the two debug pages, no game)
 //
 // For RecompLauncher (RECOMPLAUNCHER=1, or --prepare) there is no window at all:
 //   RETUBED.exe --prepare --apk=<apk> --data=<footlong.base.hdog> [--datadir <data>] [more rl_build.py options]
@@ -129,17 +135,19 @@ internal sealed class Launcher : Form
 
     readonly string here, app, data, python, script, shots;
     readonly Queue<string> auto = new Queue<string>();
-    string mode, zip;                 // what the command line asked for: "", "setup", "update"
+    string mode, zip;                 // what the command line asked for: "", "setup", "update", "addon" (zip: the file)
     IDictionary st;                   // gui.py status
     readonly float scale;
     readonly Label title, sub, head, body, stat;
     readonly Bar bar;
-    readonly CheckBox chkSaves, chkAsk, chkOpt;
+    readonly CheckBox chkSaves, chkAsk, chkOpt, chkDlc;
     readonly Button[] buttons = new Button[4];
     readonly LinkLabel lnkSaves, lnkOptions, lnkDetails;
     readonly LinkLabel[] optLinks = new LinkLabel[4];
     LinkLabel lnkBrowse;              // "Browse this PC...": the pre-order pack file, chosen by hand
     LinkLabel lnkAnyway;              // "I DON'T CARE, DO IT ANYWAY!": build from another build of the game
+    CheckBox chkMods;                 // Options: "Mods (BepInEx)", off by default
+    LinkLabel lnkMods;                // Options: "Open the mods folder", while mods are on
     bool anyBuild;                    // the player typed the sentence: the build check is bypassed from now on
     Action afterAnyway;               // what to try again once it is
     string anyFiles = "";             // " --apk X --content Y": the refused files, for that build
@@ -149,7 +157,8 @@ internal sealed class Launcher : Form
     readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 100 };
     readonly List<Act> acts = new List<Act>();
     readonly List<string> notes = new List<string>();
-    string page = "", statText = "", askArg = "";
+    string page = "", statText = "", askArg = "", dlcArg = "";
+    Action afterAddon;                // where a pack file chosen on a setup page leads back to (null: the first page)
     Process task;
     IntPtr job = IntPtr.Zero;
     bool stopping, playing, details, settingOpt, wantSaves, progressShot, canOptions;
@@ -159,6 +168,11 @@ internal sealed class Launcher : Form
     public int ExitCode;
     public bool Restart;              // an update was put in place: the new RETUBED.exe is to be started
     public string StepsLeft { get { return string.Join(";", auto.ToArray()); } }       // tests: for the new RETUBED.exe
+    // Play (Debug): Play with Shift held (see ShiftLabel, PlayChosen)
+    public static bool TestShift;     // tests: Shift counts as held (--test-shift, the steps shift / unshift)
+    bool debugPlay;                   // the start that is running (or about to) is a debug start
+    readonly System.Windows.Forms.Timer shiftTick = new System.Windows.Forms.Timer { Interval = 100 };
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
 
     public Launcher(string here, string app, string data, string mode, string zip, string autoSteps, string shots,
                     string savesDest, string savesAdb)
@@ -200,6 +214,7 @@ internal sealed class Launcher : Form
         stat.AutoEllipsis = true;
         chkSaves = Check("Bring my saves over from the Quest", 212);
         chkAsk = Check("Check for updates automatically", 238);
+        chkDlc = Check("Check for pre-order DLC", 238);
         chkOpt = Check("Check for updates automatically", 150);
         chkOpt.CheckedChanged += (s, e) => { if (!settingOpt) SetUpdates(chkOpt.Checked); };
         for (int i = 0; i < buttons.Length; i++)
@@ -214,7 +229,7 @@ internal sealed class Launcher : Form
             buttons[i] = b;
             main.Controls.Add(b);
         }
-        string[] optText = { "Check for updates now", "Set up the game again", "Open the log folder", "Look for the pre-order pack" };
+        string[] optText = { "Check for updates now", "Restart setup", "Open log folder", "Look for the pre-order pack" };
         Action[] optDo = { CheckNow, () => Welcome(true), OpenLogs, LookForAddons };
         for (int i = 0; i < optLinks.Length; i++)
         {
@@ -231,6 +246,7 @@ internal sealed class Launcher : Form
         lnkAnyway = Link("I DON'T CARE, DO IT ANYWAY!", Left_ + 1, 292, AskAnyway);
         lnkAnyway.LinkColor = Dim;
         lnkAnyway.Font = new Font("Segoe UI", 8f);
+        MakeMods();
         log = new TextBox
         {
             Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.FixedSingle,
@@ -240,6 +256,10 @@ internal sealed class Launcher : Form
         main.Controls.Add(log);
 
         tick.Tick += (s, e) => Tick();
+        shiftTick.Tick += (s, e) => ShiftLabel();         // Shift, however the window got the focus (or none)
+        shiftTick.Start();
+        KeyDown += (s, e) => { if (e.KeyCode == Keys.ShiftKey) ShiftLabel(); };
+        KeyUp += (s, e) => { if (e.KeyCode == Keys.ShiftKey) ShiftLabel(); };
         // files dropped anywhere on a page: every control of it takes them
         var drops = new List<Control> { this, main };
         foreach (Control c in main.Controls) drops.Add(c);
@@ -342,9 +362,11 @@ internal sealed class Launcher : Form
         head.Text = headline;
         body.Text = text;
         body.Height = S(138);
-        bar.Visible = stat.Visible = chkSaves.Visible = chkAsk.Visible = chkOpt.Visible = false;
+        bar.Visible = stat.Visible = chkSaves.Visible = chkAsk.Visible = chkOpt.Visible = chkDlc.Visible = false;
+        afterAddon = null;
         foreach (LinkLabel l in optLinks) l.Visible = false;
         lnkBrowse.Visible = lnkAnyway.Visible = false;
+        chkMods.Visible = lnkMods.Visible = false;
         tick.Stop();
         acts.Clear();
         acts.AddRange(actions);
@@ -377,6 +399,7 @@ internal sealed class Launcher : Form
     // after a page has set its extras: pictures for the tests, and the test's next step
     void Entered()
     {
+        ShiftLabel();
         Shot(page);
         if (auto.Count > 0) Post(AutoStep);
     }
@@ -417,13 +440,14 @@ internal sealed class Launcher : Form
                 return;
             }
             if (t == "saves" && canOptions) { auto.Dequeue(); Saves(); return; }
-            if (t == "nosaves" || t == "noupdates")
+            if (t == "nosaves" || t == "noupdates" || t == "nodlc")
             {
-                if (page != "welcome" && page != "stale") return;
+                if (page != "welcome" && page != "stale" && !(page == "message" && chkDlc.Visible | chkSaves.Visible)) return;
                 auto.Dequeue();
-                if (t == "nosaves") chkSaves.Checked = false; else chkAsk.Checked = false;
+                if (t == "nosaves") chkSaves.Checked = false; else if (t == "nodlc") chkDlc.Checked = false; else chkAsk.Checked = false;
                 continue;
             }
+            if (t == "nopack" && page == "welcome") { auto.Dequeue(); Remember(); NoPackOnQuest(); return; }     // tests: that page, without a Quest
             if (t == "exit")
             {
                 if (task != null || playing) return;             // when what is running has come to an end
@@ -434,9 +458,11 @@ internal sealed class Launcher : Form
             }
             if (t == "options" && page == "ready") { auto.Dequeue(); Options(); return; }
             if (t == "check" && page == "options") { auto.Dequeue(); CheckNow(); return; }
+            if ((t == "mods" || t == "nomods") && page == "options" && task == null) { auto.Dequeue(); if (chkMods.Checked == (t == "mods")) continue; chkMods.Checked = t == "mods"; return; }
             if (t == "addons" && page == "options") { auto.Dequeue(); LookForAddons(); return; }
-            if (t.StartsWith("logs=") && page == "options") { auto.Dequeue(); SaveLogsTo(t.Substring(5)); return; }
-            if (t.StartsWith("addon=") && lnkBrowse.Visible) { auto.Dequeue(); PickAddon(t.Substring(6)); return; }
+            if (t.StartsWith("logs=") && (page == "options" || page == "debugdone")) { auto.Dequeue(); SaveLogsTo(t.Substring(5)); return; }
+            if (t.StartsWith("addon=") && (lnkBrowse.Visible || afterAddon != null)) { auto.Dequeue(); PickAddon(t.Substring(6)); return; }
+            if (t.StartsWith("drop=") && CanDrop()) { auto.Dequeue(); Dropped(t.Substring(5).Split('|')); return; }       // files dropped on the window
             // anyway=TEXT: the bypass window with TEXT typed and Confirm pressed (a wrong TEXT shows its error and closes)
             if (t.StartsWith("anyway=") && lnkAnyway.Visible)
             {
@@ -445,6 +471,18 @@ internal sealed class Launcher : Form
                 continue;
             }
             if (t.StartsWith("pick=") && (page == "welcome" || page == "stale")) { auto.Dequeue(); Remember(); PickPaths(new[] { t.Substring(5) }); return; }
+            // Play (Debug): Shift held or not (a picture each), what Play would run, the two debug pages without a game
+            if (t == "shift" || t == "unshift") { auto.Dequeue(); TestShift = t == "shift"; ShiftLabel(); Shot(page + "_" + t); continue; }
+            if (t.StartsWith("playcmd=")) { auto.Dequeue(); WritePlayCommand(t.Substring(8)); continue; }
+            if (t == "debug-running") { auto.Dequeue(); debugPlay = true; PlayingPage(); Entered(); return; }
+            if (t.StartsWith("debug-finished="))
+            {
+                auto.Dequeue();
+                int c;
+                int.TryParse(t.Substring(15), out c);
+                DebugFinished(c, "");
+                return;
+            }
             Act a = acts.Find(x => x.Key == t);
             if (a != null) { auto.Dequeue(); a.Do(); return; }
             if (page == "message") { ExitCode = 1; auto.Clear(); Close(); }       // not where the test meant to be
@@ -482,6 +520,7 @@ internal sealed class Launcher : Form
         string m = mode;
         mode = "";
         if (m == "update") { StartUpdate(zip); return; }
+        if (m == "addon") { PickAddon(zip); return; }          // the pre-order pack's file was dropped on the program
         bool built = Get(st, "built", false), stale = Get(st, "stale", false);
         if (!built) { Welcome(false); return; }
         if (stale)
@@ -494,17 +533,35 @@ internal sealed class Launcher : Form
         Ready();
     }
 
-    void ShowChecks(bool saves)
+    // the boxes of a setup page, one under the other from `top`: saves, the pre-order pack (dlc), updates
+    void ShowChecks(bool saves, bool dlc = false, int top = 212)
     {
         string had = Get(st, "saves", "");
         bool venture = Get(st, "venture", false);
         chkSaves.Visible = saves && (had != "imported" || venture);
-        chkSaves.Text = "Bring my saves over too (from the Quest, and from Venture if it has any)";
+        chkSaves.Text = "Bring my saves over";
         chkSaves.Checked = chkSaves.Visible;
+        chkDlc.Text = "Check for pre-order DLC";
+        chkDlc.Visible = dlc;
+        chkDlc.Checked = dlc && Get(st, "addons_on", true);
         chkAsk.Visible = !Get(Sub(st, "updates"), "asked", false);
         chkAsk.Checked = chkAsk.Visible;
-        chkAsk.Top = S(chkSaves.Visible ? 238 : 212);
-        body.Height = S(60);
+        int y = top;
+        foreach (CheckBox c in new[] { chkSaves, chkDlc, chkAsk })
+            if (c.Visible) { c.Top = S(y); y += 26; }
+        body.Height = S(top - 152);
+    }
+
+    // the line under the boxes of a setup page: the pre-order pack's own file, chosen by hand
+    void ShowPackLink(bool have)
+    {
+        lnkBrowse.Text = have ? "The pre-order pack is included. Choose another file..." : "Have the pre-order pack as a file? Browse this PC...";
+        int last = S(186);
+        foreach (CheckBox c in new[] { chkSaves, chkDlc, chkAsk })
+            if (c.Visible) last = Math.Max(last, c.Top);
+        lnkBrowse.Top = last + S(27);
+        lnkBrowse.Visible = true;
+        lnkBrowse.BringToFront();
     }
 
     // what the two boxes say, kept for the commands that follow (the boxes go away with the page)
@@ -513,6 +570,7 @@ internal sealed class Launcher : Form
         if (page != "welcome" && page != "stale") return;
         wantSaves = chkSaves.Visible && chkSaves.Checked;
         askArg = chkAsk.Visible ? " --updates " + (chkAsk.Checked ? "on" : "off") : "";
+        dlcArg = chkDlc.Visible ? " --addons " + (chkDlc.Checked ? "on" : "off") : "";
     }
 
     void Welcome(bool again)
@@ -533,16 +591,14 @@ internal sealed class Launcher : Form
             return;
         }
         IDictionary files = Sub(st, "files"), space = Sub(st, "space");
-        string minutes = Get(st, "build_minutes", "10 to 30");
         string low = Get(space, "low", false)
             ? " Only " + Get(space, "free_gb", 0.0).ToString("0.#") + " GB are free on this drive; about " + Get(space, "need_gb", 13) + " GB are needed."
             : "";
         var copy = new Act("quest", "From my Quest", () => { Remember(); Quest(); }, true);
         var vent = new Act("venture", "From Venture", () => { Remember(); Venture(); });
         var pick = new Act("pick", "From this PC...", () => { Remember(); Pick(); });
-        string where = "Your Quest (connect it by USB and switch it on), the Venture emulator on this PC, or the two game files in a folder on this PC.";
         if (again)
-            Page("welcome", "Set up again", "Get the game again, from: " + where + " It is then built again.",
+            Page("welcome", "Set up again", "Where is your copy of the game? It is then built again." + low,
                  copy, vent, pick, new Act("back", "Back", Ready));
         else if (files != null)
         {
@@ -551,16 +607,12 @@ internal sealed class Launcher : Form
                  new Act("continue", "Continue", () => { Remember(); StartBuild(); }, true), copy, vent, pick);
         }
         else
-            Page("welcome", "Where is your copy of the game?",
-                 where + " RETUBED builds the PC VR version from it, in about " + minutes + " minutes." + low, copy,
+            Page("welcome", "Where is your copy of the game?", low.Trim(), copy,
                  new Act("venture-guide", "Coming from Venture?", () => { Remember(); VentureGuide(); }), pick);
-        ShowChecks(true);
-        // the pre-order pack: it comes along from the Quest and from Venture by itself; its file can be chosen here too
-        bool pack = Lines(st, "addons").Count > 0;
-        lnkBrowse.Text = pack ? "The pre-order pack is included. Choose another file..." : "Have the pre-order pack as a file? Browse this PC...";
-        lnkBrowse.Top = (chkAsk.Visible ? chkAsk.Top : chkSaves.Visible ? chkSaves.Top : S(186)) + S(28);
-        lnkBrowse.Visible = true;
-        lnkBrowse.BringToFront();
+        // the pre-order pack: it comes along from the Quest and from Venture unless its box is unticked; its file
+        // can be chosen here too
+        ShowChecks(true, true, 184);
+        ShowPackLink(Lines(st, "addons_found").Count > 0);
         Entered();
     }
 
@@ -568,7 +620,7 @@ internal sealed class Launcher : Form
     {
         IDictionary rel = Sub(st, "release");
         string v = Get(rel, "version", "?");
-        var asIs = new Act("play-as-is", "Play as it is", Play);
+        var asIs = new Act("play-as-is", "Play as it is", PlayChosen);
         if (Sub(st, "files") != null)
             Page("stale", "RETUBED was updated",
                  "This is version " + v + ". The game is built again with it, from the game files already on this PC: no headset is needed, "
@@ -576,8 +628,8 @@ internal sealed class Launcher : Form
                  new Act("build", "Build now", () => { Remember(); StartBuild(); }, true), asIs);
         else
             Page("stale", "RETUBED was updated",
-                 "Version " + v + " is for another version of the game (build " + Get(rel, "game_build", "?") + "). Update the game on your Quest, "
-                 + "connect it by USB, and copy the new game files. Until then you can play the game as it is.",
+                 "Version " + v + " is for another version of the game (build " + Get(rel, "game_build", "?") + "). Update the game on your Quest or in Venture, "
+                 + "then get the new game files from it. Until then you can play the game as it is.",
                  new Act("quest", "From my Quest", () => { Remember(); Quest(); }, true),
                  new Act("venture", "From Venture", () => { Remember(); Venture(); }),
                  new Act("pick", "From this PC...", () => { Remember(); Pick(); }), asIs);
@@ -588,10 +640,11 @@ internal sealed class Launcher : Form
     void Ready()
     {
         IDictionary offer = Sub(Sub(st, "updates"), "offer");
-        var play = new Act("play", "Play", Play, true);
+        var play = new Act("play", "Play", PlayChosen, true);
         string text = Get(st, "runtime", false)
             ? "Start Quest Link, Air Link, Virtual Desktop, or SteamVR, put on your headset, and press Play."
             : "No VR software is set up on this PC yet. Install and start Quest Link, Virtual Desktop, or SteamVR, then press Play.";
+        if (Get(Sub(st, "mods"), "on", false)) text += " Mods are on.";
         if (notes.Count > 0) text = string.Join(" ", notes.ToArray()) + "\n" + text;
         notes.Clear();
         if (offer != null)
@@ -602,6 +655,7 @@ internal sealed class Launcher : Form
             for (int i = 0; i < what.Count && i < 3; i++) sb.Append("\n  •  ").Append(what[i].Length > 78 ? what[i].Substring(0, 75) + "..." : what[i]);
             if (Get(offer, "needs_quest", false))
                 sb.Append("\nIt is for a newer version of the game: you will need your Quest, with the game updated on it.");
+            if (Get(Sub(st, "mods"), "on", false)) sb.Append("\nMods are on.");
             Page("ready", "Ready to play", sb.ToString(), play, new Act("update", "Update to " + v, () => StartUpdate(null)));
         }
         else Page("ready", "Ready to play", text + "\n" + LastChecked(), play, new Act("check", "Check for updates", CheckNow));
@@ -662,10 +716,20 @@ internal sealed class Launcher : Form
     void Quest()
     {
         Work("copy", "Copying the game from your Quest", "Keep the Quest connected and awake. About 3 GB are copied: a minute or two with a USB 3 cable, longer with USB 2.");
-        Run("quest" + (wantSaves ? " --saves" : "") + (anyBuild ? " --any-build" : "") + askArg, true, OnEvent, (code, res) =>
+        Run("quest" + (wantSaves ? " --saves" : "") + (anyBuild ? " --any-build" : "") + askArg + dlcArg, true, OnEvent, (code, res) =>
         {
             if (stopping) { Reload(); return; }
-            if (Get(res, "ok", false)) { StartBuild(); return; }
+            if (Get(res, "ok", false))
+            {
+                // the pack was looked for ("Check for pre-order DLC") and the Quest did not have it: asked before the build
+                if (dlcArg.EndsWith(" on") && res.Contains("addons") && Lines(res, "addons").Count == 0)
+                {
+                    NoPackOnQuest();
+                    return;
+                }
+                StartBuild();
+                return;
+            }
             List<string> lines = Lines(res);
             string why = Get(res, "why", ""), first = lines.Count > 0 ? lines[0] : "";
             string headline = "The game files were not copied", text = Join(lines, "Something went wrong. Details has more.");
@@ -682,6 +746,17 @@ internal sealed class Launcher : Form
         });
     }
 
+    // the Quest copy brought no pre-order pack although it was looked for: asked before the build starts
+    void NoPackOnQuest()
+    {
+        Message("The pre-order DLC was not found",
+                "The pre-order DLC was not found on your Quest. Make sure that you have installed it in-game "
+                + "(panel to the left of the mirror in the Hub), and try again.",
+                new Act("continue", "Continue without it", StartBuild, true),
+                new Act("browse", "Browse this PC...", BrowseAddon), new Act("cancel", "Cancel", Reload));
+        afterAddon = StartBuild;          // the file chosen: the build starts with it
+    }
+
     // "Coming from Venture?": what Venture has on this PC (game, build, saves), then both brought over in one step
     void VentureGuide()
     {
@@ -691,7 +766,6 @@ internal sealed class Launcher : Form
             var back = new Act("back", "Back", Reload);
             var again = new Act("venture-guide", "Look again", VentureGuide, true);
             var pick = new Act("pick", "From this PC...", Pick);
-            string wanted = Get(res, "wanted_build", "?").TrimStart('v');
             if (!Get(res, "ok", false))
             {
                 Message("Venture could not be looked at", Join(Lines(res), "Something went wrong. Details has more."), again, pick, back);
@@ -721,31 +795,40 @@ internal sealed class Launcher : Form
                 foreach (object o in list)
                 {
                     var s = o as IDictionary;
-                    if (s != null) slots.Add("Slot " + Get(s, "slot", 0) + " (saved " + Get(s, "saved", "?") + ")");
+                    if (s != null) slots.Add("Slot " + Get(s, "slot", 0));
                 }
-            string build = Get(res, "build", "");
-            List<string> addons = Lines(res, "addons");          // "the pre-order pack": it comes along with the game
-            string text = "Game: found in Venture" + (build.Length > 0 ? ", build " + build : "")
-                          + (addons.Count > 0 ? ", with " + string.Join(" and ", addons.ToArray()) : "") + ".\n";
-            if (!Get(res, "build_ok", false))
-                text += "This RETUBED is for build " + wanted + ". If the build stops, update the game in Venture, or get the RETUBED release for your build.\n";
-            text += slots.Count > 0 ? "Saves: " + string.Join(", ", slots.ToArray()) + ". They go into the same slots here, where those are still empty.\n" : "Saves: none found. Play the game once in Venture to have one, or carry on without.\n";
-            text += "RETUBED reads the game where Venture keeps it and copies your saves. Nothing in Venture is changed, and you can keep playing there. "
-                    + "Keep the game installed in Venture: RETUBED updates build from its files again.";
-            if (slots.Count > 0)
-                Message("Coming from Venture", text,
-                        new Act("venture-all", "Bring the game and saves", () => { wantSaves = true; Venture(); }, true),
-                        new Act("venture-game", "Game only", () => { wantSaves = false; Venture(); }), back);
-            else
-                Message("Coming from Venture", text, new Act("venture-game", "Bring the game over", () => { wantSaves = false; Venture(); }, true),
-                        new Act("venture-guide", "Look again", VentureGuide), back);
+            // only what was found: a game of another build is said by the build, when it stops on it
+            bool pack = Lines(res, "addons").Count > 0;           // the pre-order pack: beside the game in Venture, or chosen before
+            string text = "Game files: located.\nVenture saves: " + (slots.Count > 0 ? slots.Count.ToString() : "none") + " found."
+                          + "\nPre-order DLC: " + (pack ? "found." : "not found.");
+            Page("message", "Coming from Venture", text,
+                    new Act("start", "Start", () =>
+                    {
+                        wantSaves = chkSaves.Visible && chkSaves.Checked;
+                        dlcArg = chkDlc.Visible ? " --addons " + (chkDlc.Checked ? "on" : "off") : dlcArg;
+                        Venture();
+                    }, true), back);
+            // the two choices, each its own box, and the pack's file for someone who has it elsewhere
+            chkSaves.Text = "Bring my saves over";
+            chkSaves.Visible = chkSaves.Checked = slots.Count > 0;
+            chkDlc.Text = "Import pre-order DLC";
+            chkDlc.Visible = pack;
+            chkDlc.Checked = pack && (dlcArg.Length > 0 ? dlcArg.EndsWith(" on") : Get(st, "addons_on", true));
+            int y = 210;
+            foreach (CheckBox c in new[] { chkSaves, chkDlc })
+                if (c.Visible) { c.Top = S(y); y += 24; }
+            body.Height = S(64);
+            ShowPackLink(pack);
+            afterAddon = VentureGuide;
+            Entered();
+            return;
         });
     }
 
     void Venture()
     {
         Page("looking", "Looking for the game in Venture", "");
-        Run("venture" + (wantSaves ? " --saves" : "") + askArg, false, OnEvent, (code, res) =>
+        Run("venture" + (wantSaves ? " --saves" : "") + askArg + dlcArg, false, OnEvent, (code, res) =>
         {
             if (Get(res, "ok", false)) { StartBuild(); return; }
             Message("The game was not found in Venture", Join(Lines(res), "Something went wrong. Details has more."),
@@ -771,12 +854,18 @@ internal sealed class Launcher : Form
         var args = new StringBuilder("pick");
         foreach (string p in paths) args.Append(" --path ").Append(Retubed.Quote(p));
         Page("looking", "Looking at the files", "");
-        Run(args + (wantSaves ? " --saves" : "") + askArg, false, OnEvent, (code, res) =>
+        Run(args + (wantSaves ? " --saves" : "") + askArg + dlcArg, false, OnEvent, (code, res) =>
         {
             if (Get(res, "ok", false)) { StartBuild(); return; }
             Message("The game files were not found", Join(Lines(res), "Something went wrong. Details has more."),
                     new Act("pick", "Choose another folder...", Pick, true), new Act("quest", "From my Quest", Quest), new Act("back", "Back", Reload));
         });
+    }
+
+    public static bool IsAddonFile(string path)
+    {
+        try { return string.Equals(Path.GetFileName(path), "footlong.preorder_meta.hdog", StringComparison.OrdinalIgnoreCase) && File.Exists(path); }
+        catch (Exception) { return false; }
     }
 
     bool CanDrop()
@@ -788,8 +877,20 @@ internal sealed class Launcher : Form
     {
         if (files == null || files.Length == 0 || !CanDrop()) return;
         if (files.Length == 1 && files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { StartUpdate(files[0]); return; }
+        // the pre-order pack's own file: taken in at once (alone: on any of these pages; with game files: before them)
+        var rest = new List<string>();
+        string pack = null;
+        foreach (string f in files) { if (IsAddonFile(f)) pack = f; else rest.Add(f); }
+        if (pack != null && rest.Count == 0) { PickAddon(pack); return; }
         if (page == "ready") return;            // game files dropped on a game that is ready: "Set up again" is the way
         Remember();
+        if (pack != null)
+        {
+            string[] after = rest.ToArray();
+            Page("looking", "Looking at the files", "");
+            Run("addons --file " + Retubed.Quote(pack), false, OnEvent, (code, res) => PickPaths(after));
+            return;
+        }
         PickPaths(files);
     }
 
@@ -801,7 +902,7 @@ internal sealed class Launcher : Form
              again ? "Parts that did not change are not built again, so this is usually much quicker than the first time. Your saves and settings are kept."
                    : "This takes about " + Get(st, "build_minutes", "10 to 30") + " minutes. You can use your PC in the meantime. Keep this window open: "
                      + "closing it stops the build, and it continues the next time.");
-        Run("build" + (anyBuild ? " --any-build" + anyFiles : "") + askArg, true, OnEvent, (code, res) =>
+        Run("build" + (anyBuild ? " --any-build" + anyFiles : "") + askArg + dlcArg, true, OnEvent, (code, res) =>
         {
             if (stopping) { Reload(); return; }
             if (Get(res, "ok", false))
@@ -828,7 +929,7 @@ internal sealed class Launcher : Form
                 // an unsupported game version, built at the player's own wish: no "report it"
                 List<string> said = Lines(res);
                 Message("The build stopped",
-                        (said.Count > 0 ? said[0] + "\n" : "") + "This game version is not the one this RETUBED supports, so a stop like this was to be expected. There is no support for unsupported versions: update the game, or wait for a RETUBED release for yours.",
+                        (said.Count > 0 ? said[0] + "\n" : "") + "This game version is not the one this RETUBED supports. There is no support for unsupported versions. Update the game, or wait for a RETUBED release for yours.",
                         new Act("log", "Open the log", () => Open(logFile), true), new Act("back", "Back", () => { anyBuild = false; Reload(); }));
                 return;
             }
@@ -860,7 +961,7 @@ internal sealed class Launcher : Form
 
     void Options()
     {
-        Page("options", "Options", "", new Act("back", "Back", Route, true), new Act("logs", "Zip my logs...", ZipLogs));
+        Page("options", "Options", "", new Act("back", "Back", Route, true), new Act("logs", "Zip my logs...", SaveLogs));
         body.Height = 0;                 // nothing to read here: the box and the three lines below take its place
         settingOpt = true;
         chkOpt.Checked = Get(Sub(st, "updates"), "on", false);
@@ -870,7 +971,65 @@ internal sealed class Launcher : Form
         optLinks[1].Visible = optLinks[3].Visible = Get(st, "built", false);       // only once the game is set up
         optLinks[3].Top = S(238);                             // "Look for the pre-order pack", then the log folder
         optLinks[2].Top = S(optLinks[1].Visible ? 264 : 212);
+        ShowMods();
         Entered();
+    }
+
+    // ------------------------------------------------------------------------------------------------ mods
+    // Options, to the right of the update box: "Mods (BepInEx)" and, while mods are on, "Open the mods folder".
+    // Turning them on downloads BepInEx the first time (gui.py mods on); off keeps it, unused (gui.py mods off).
+    void MakeMods()
+    {
+        chkMods = Check("Mods (BepInEx)", 150);
+        chkMods.CheckedChanged += (s, e) => { if (!settingOpt) SetMods(chkMods.Checked); };
+        lnkMods = Link("Open the mods folder", Left_ + 1, 186, OpenMods);
+        lnkMods.LinkColor = Soft;
+    }
+
+    void ShowMods()
+    {
+        settingOpt = true;
+        chkMods.Checked = Get(Sub(st, "mods"), "on", false);
+        settingOpt = false;
+        // a column of its own, beside the update box and the links under it, so the page needs no more height
+        chkMods.Left = Math.Max(S(Left_ + 300), chkOpt.Left + chkOpt.PreferredSize.Width + S(28));
+        lnkMods.Left = chkMods.Left - S(1);
+        chkMods.Visible = true;
+        lnkMods.Visible = chkMods.Checked;
+    }
+
+    void SetMods(bool on)
+    {
+        if (task != null || page != "options") { ShowMods(); return; }
+        Action<IDictionary> keep = res => { if (st != null && res != null && res.Contains("mods") && res["mods"] != null) st["mods"] = res["mods"]; };
+        if (!on)
+        {
+            Run("mods off", false, null, (code, res) => { keep(res); if (page == "options") Options(); });
+            return;
+        }
+        Work("mods", "Turning mods on", "BepInEx will be downloaded (under 1 MB) and kept in RETUBED's mods folder. "
+             + "It is added to the game when you press Play.");
+        Run("mods on", false, OnEvent, (code, res) =>
+        {
+            keep(res);
+            if (stopping) { Options(); return; }
+            if (!Get(res, "ok", false))
+            {
+                Message("Mods were not turned on", Join(Lines(res), "Something went wrong. Details has more."), new Act("ok", "OK", Options, true));
+                return;
+            }
+            Message("Mods are on",
+                    "Put BepInEx plugins (.dll files) in the plugins folder inside the mods folder. They load the next time you press Play.\n"
+                    + "Mods are not supported by RETUBED. If the game has problems, turn mods off here first. Your mods stay in the folder for later.",
+                    new Act("open", "Open the mods folder", OpenMods, true), new Act("ok", "OK", Options));
+        });
+    }
+
+    void OpenMods()
+    {
+        string dir = Get(Sub(st, "mods"), "folder", Path.Combine(Path.Combine(data, "mods"), "BepInEx"));
+        try { Directory.CreateDirectory(Path.Combine(dir, "plugins")); } catch (Exception) { }
+        Open(dir);
     }
 
     // Options > "Look for the pre-order pack": for someone who has it now but had not when the game was set up
@@ -899,12 +1058,15 @@ internal sealed class Launcher : Form
 
     void PickAddon(string path)
     {
-        bool setup = page == "welcome" || page == "stale";
-        if (setup) Remember();
+        // before the game is built (the first pages, or the file dropped on the program then): the first page says it
+        // is included, and the build takes it along
+        bool setup = page == "welcome" || page == "stale" || !Get(st, "built", false);
+        if (page == "welcome" || page == "stale") Remember();
+        Action then = afterAddon;
         Page("looking", "Looking at the file", "");
         Run("addons --file " + Retubed.Quote(path), false, OnEvent, (code, res) =>
         {
-            if (setup && Get(res, "ok", false)) { Reload(); return; }       // the first page says it is included
+            if (setup && Get(res, "ok", false)) { if (then != null) then(); else Reload(); return; }       // that page says it is included
             AddonsResult(res);
         });
     }
@@ -929,7 +1091,7 @@ internal sealed class Launcher : Form
         }
         else if (Get(res, "rebuild", false) && have.Count > 0)
             Message("The pre-order pack was found",
-                    "RETUBED has it now. Adding it to the game takes a few minutes: only the parts that change are built again. Your saves and settings are kept.",
+                    "RETUBED has it now. Adding it to the game takes a few minutes, and only the parts that change are built again. Your saves and settings are kept.",
                     new Act("build", "Add it now", StartBuild, true), new Act("later", "Later", Route));
         else if (have.Count > 0)
             Message("The pre-order pack is in your game", "Nothing to do: the game here was built with it.", back);
@@ -962,7 +1124,7 @@ internal sealed class Launcher : Form
         if (task != null) return;
         if (!AnywayDialog(null)) return;
         anyBuild = true;
-        Log("The build check is bypassed: the player typed the sentence. Unsupported from here on.");
+        Log("Checksum bypass activated. Unsupported from here on.");
         if (afterAnyway != null) afterAnyway();
     }
 
@@ -1055,17 +1217,8 @@ internal sealed class Launcher : Form
         }
     }
 
-    // Options > "Zip my logs...": one zip of the last play sessions' logs, to send with a report
-    void ZipLogs()
-    {
-        if (task != null) return;
-        Message("Zip your logs",
-                "This puts the logs of your last 5 play sessions and of the latest setup into one zip file, to send with a report. "
-                + "The zip stays under 20 MB: if the 5 sessions do not fit, the oldest are left out, and you are told.\n"
-                + "Logs contain folder paths, which include your Windows user name.",
-                new Act("save", "Choose where to save...", SaveLogs, true), new Act("back", "Back", Options));
-    }
-
+    // Options > "Zip my logs...": one zip of the last play sessions' logs, to send with a report. The save window
+    // opens at once; the page after it says what the zip holds (and warns when sessions had to be left out).
     void SaveLogs()
     {
         string path;
@@ -1091,8 +1244,9 @@ internal sealed class Launcher : Form
             string made = Get(res, "path", path);
             int kept = Get(res, "sessions", 0), dropped = Get(res, "dropped", 0), found = Get(res, "found", 0);
             string text = made + " (" + (Get(res, "size", 0L) / 1e6).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " MB)\n"
-                          + (found == 0 ? "No play sessions were found yet; the zip holds the setup logs."
+                          + (found == 0 ? "No play sessions were found yet."
                              : "It holds the logs of your last " + kept + " play session" + (kept == 1 ? "" : "s") + " and of the latest setup.");
+            if (Get(res, "trimmed", false)) text += "\nA debug log was too large: its start, every stall, event, warning, and error, and its last part are in the zip.";
             if (dropped > 0)
                 text += "\nWarning: only the newest " + kept + " of your last " + found + " sessions fit under " + Get(res, "limit_mb", 20) + " MB. The older " + dropped + (dropped == 1 ? " was" : " were") + " left out.";
             Message("Your logs are zipped", text,
@@ -1306,7 +1460,7 @@ internal sealed class Launcher : Form
             Message("This RETUBED folder is incomplete", (File.Exists(exe) ? play : exe) + " is missing. Unpack the RETUBED zip again.");
             return;
         }
-        var psi = new ProcessStartInfo(exe, "-E -s " + Retubed.Quote(play) + " --game " + Retubed.Quote(Path.Combine(data, "game")))
+        var psi = new ProcessStartInfo(exe, Retubed.PlayArgs(play, Path.Combine(data, "game"), debugPlay))
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = here,
             RedirectStandardOutput = true, RedirectStandardError = true,
@@ -1318,7 +1472,7 @@ internal sealed class Launcher : Form
         try { p = Process.Start(psi); }
         catch (Exception e) { Message("The game could not be started", e.Message, new Act("ok", "OK", Route, true)); return; }
         playing = true;
-        Page("playing", "The game is running", "Put on your headset. This window comes back when you leave the game.");
+        PlayingPage();
         Entered();
         var began = DateTime.UtcNow;
         var err = new StringBuilder();
@@ -1342,12 +1496,87 @@ internal sealed class Launcher : Form
                 if (!Visible) { Close(); return; }             // the window was closed while the game ran
                 if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 4);      // back, without taking the keyboard
                 string e = err.ToString().Trim();
+                if (debugPlay) { DebugFinished(code, e); return; }
                 if (code != 0 && e.Length > 0)
                     Message((DateTime.UtcNow - began).TotalSeconds < 60 ? "The game did not start" : "The game stopped", e, new Act("ok", "OK", Reload, true));
                 else Reload();
             });
         }) { IsBackground = true }.Start();
         if (!automated) WindowState = FormWindowState.Minimized;
+    }
+
+    // ------------------------------------------------------------------------------------------------ Play (Debug)
+    bool ShiftHeld() { return TestShift || (GetAsyncKeyState(0x10) & 0x8000) != 0; }
+
+    // the Play button (and "Play as it is"): a debug start when Shift is held as it is pressed (click or Enter)
+    void PlayChosen()
+    {
+        debugPlay = ShiftHeld();
+        Play();
+    }
+
+    // "Play" (and "Play as it is") reads "Play (Debug)" while Shift is held (the timer, and Shift's own key events);
+    // the buttons are laid out again for the new text as Page() lays them out
+    void ShiftLabel()
+    {
+        if (page != "ready" && page != "stale") return;
+        int i = acts.FindIndex(a => a.Key == "play" || a.Key == "play-as-is");
+        if (i < 0 || i >= buttons.Length) return;
+        string want = ShiftHeld() ? "Play (Debug)" : acts[i].Text;
+        if (buttons[i].Text == want) return;
+        buttons[i].Text = want;
+        int x = S(Left_);
+        for (int j = 0; j < acts.Count && j < buttons.Length; j++)
+        {
+            Button b = buttons[j];
+            int pad = acts.Count > 3 ? 20 : 34;
+            b.Width = Math.Max(S(acts.Count > 3 ? 84 : 112), TextRenderer.MeasureText(b.Text, b.Font).Width + S(pad));
+            b.Left = x;
+            x += b.Width + S(acts.Count > 3 ? 8 : 10);
+        }
+    }
+
+    void PlayingPage()
+    {
+        if (debugPlay)
+            Page("playing", "The game is running: debug session",
+                 "This start writes a detailed log while you play, and notes this PC's graphics card, drivers, and Windows "
+                 + "display-driver and crash events. Put on your headset and play until the problem happens. This window comes "
+                 + "back when you leave the game.");
+        else Page("playing", "The game is running", "Put on your headset. This window comes back when you leave the game.");
+    }
+
+    // after a debug start: where its logs are, and the zip straight away
+    void DebugFinished(int code, string err)
+    {
+        debugPlay = false;
+        string dir = Path.Combine(data, "logs", "debug"), newest = null;
+        try
+        {
+            DateTime best = DateTime.MinValue;
+            foreach (string f in Directory.GetFiles(dir, "debug_*.log"))
+                if (File.GetLastWriteTime(f) > best) { best = File.GetLastWriteTime(f); newest = f; }
+        }
+        catch (Exception) { }
+        string text = "The game ended" + (code == 0 ? "." : " with code " + code + " (0x" + code.ToString("X8") + ").")
+                      + " The debug logs are in " + dir + (newest != null ? " (" + Path.GetFileName(newest) + ")" : "") + ".\n"
+                      + "To send them, press Zip my logs... and attach the zip to your report. Debug logs contain your PC's hardware "
+                      + "names, Windows version, folder paths with your Windows user name, and recent display-driver and crash events.";
+        string first = err.Length > 0 ? err.Split('\n')[0].Trim() : "";
+        if (first.Length > 0) text += "\n" + (first.Length > 110 ? first.Substring(0, 107) + "..." : first);
+        Page("debugdone", "Debug session finished", text, new Act("logs", "Zip my logs...", SaveLogs, true),
+             new Act("open", "Open the log folder", () => { try { Directory.CreateDirectory(dir); } catch (Exception) { } Open(dir); }),
+             new Act("ok", "OK", Reload));
+        Entered();
+    }
+
+    // tests (playcmd=FILE): the program and arguments Play() would start now, written to FILE; nothing is started
+    void WritePlayCommand(string file)
+    {
+        string exe = Path.Combine(app, "python", "pythonw.exe");
+        string play = Path.Combine(app, "converter", "recomp", "release", "rl_play.py");
+        try { File.WriteAllText(file, exe + "\n" + Retubed.PlayArgs(play, Path.Combine(data, "game"), ShiftHeld()) + "\n"); }
+        catch (Exception) { }
     }
 
     void Closing_(object sender, FormClosingEventArgs e)
@@ -1395,6 +1624,12 @@ internal static class Retubed
         }
         sb.Append('\\', slashes * 2).Append('"');
         return sb.ToString();
+    }
+
+    // rl_play.py's arguments for Play; a debug start (Shift held) adds --debug, nothing else changes
+    internal static string PlayArgs(string script, string game, bool debug)
+    {
+        return "-E -s " + Quote(script) + " --game " + Quote(game) + (debug ? " --debug" : "");
     }
 
     private static void Write(string line)
@@ -1585,6 +1820,7 @@ internal static class Retubed
         var list = new List<string>(argv);
         string autoSteps = Take(list, "--auto"), shots = Take(list, "--shots"), other = Take(list, "--data");
         string savesDest = Take(list, "--saves-dest"), savesAdb = Take(list, "--saves-adb");
+        Launcher.TestShift = list.Remove("--test-shift");      // tests: Shift counts as held (Play (Debug))
         if (other != null) data = Path.GetFullPath(other);
         string[] args = list.ToArray();
         string keep = (other != null ? "--data " + Quote(data) + " " : "") + (shots != null ? "--shots " + Quote(shots) + " " : "");
@@ -1607,6 +1843,7 @@ internal static class Retubed
         if (args.Length > 0 && args[0] == "--setup") mode = "setup";
         else if (args.Length > 0 && args[0] == "--update") { mode = "update"; zip = args.Length > 1 ? args[1] : null; }
         else if (args.Length == 1 && args[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(args[0])) { mode = "update"; zip = args[0]; }
+        else if (args.Length == 1 && Launcher.IsAddonFile(args[0])) { mode = "addon"; zip = args[0]; }
         else if (args.Length > 0)
         {
             // options for the game: start it at once

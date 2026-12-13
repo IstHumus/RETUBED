@@ -4,7 +4,7 @@ RecompLauncher runs this as recomplauncher.json's `start` (through RETUBED.exe, 
 pythonw.exe with it):
 
   <install>\\app\\python\\pythonw.exe -E -s <install>\\app\\converter\\recomp\\release\\rl_play.py --game <data>\\game
-        [--desktop] [--hub | --range] [--no-sound] [--check] [-- <player flags>]
+        [--desktop] [--hub | --range] [--no-sound] [--check] [--debug] [-- <player flags>]
   ... rl_play.py --game <data>\\game --key-check     (rl_build.py: can the FMOD key be read? prints yes/no only)
 
 What it does before handing over to the game folder's own launcher (launch.py, written by recomp/player/assemble.py):
@@ -13,9 +13,13 @@ What it does before handing over to the game folder's own launcher (launch.py, w
     this and starts the game as on a PC without a headset (looking around only);
   * recomp_player.json points at this folder's own files (the launcher moves game folders): the APK copy in
     <game>\\source, the converted content's footlong.base.1.hdog, the kit tools of this release;
-  * recomp/player/hdog.py is installed as the `hdog` module the FMOD key reader imports.
+  * recomp/player/hdog.py is installed as the `hdog` module the FMOD key reader imports;
+  * mods (mods.py, off by default): when the player turned them on, winhttp.dll is put beside the game program and
+    two --doorstop-* arguments go after `--`; when they are off, nothing is added (RETUBED's winhttp.dll is removed).
 Then launch.py runs in this process: it derives the FMOD bank key in memory and passes it to the player in the
 player's environment only (never on a command line, never printed or written), and returns the game's exit code.
+--debug (Play (Debug): the window's Play with Shift held): the game writes its detailed log and this script records
+the PC around it, in <data>\\logs\\debug (rl_debug.py; a normal start never loads it).
 Under RecompLauncher (RECOMPLAUNCHER=1) nothing is ever downloaded or updated; there is no self-update at all.
 A newer RETUBED is the window's business (RETUBED.exe, gui.py): nothing here looks for one.
 Exit codes: the game's own (0 = quit normally), 1 the game folder is incomplete, 2 unknown option, 20 not built yet,
@@ -102,6 +106,10 @@ def fix_player_json(game, converter=CONVERTER):
 def install_hdog(container):
     """the FMOD key reader (port/unity_test_kit/tools/fmod_key.py) imports `hdog`; give it recomp/player/hdog.py"""
     sys.path.insert(0, os.path.join(CONVERTER, 'recomp', 'player'))
+    # another reader may be loaded under this name already (the developer's own, which the kit tools import when
+    # they run in the same process, as in the unit tests): the release's is the one with install()
+    if not hasattr(sys.modules.get('hdog'), 'install'):
+        sys.modules.pop('hdog', None)
     import hdog
     hdog.install(container)
 
@@ -140,6 +148,106 @@ def key_check(game):
     return 0 if ok else 1
 
 
+def mods_start(data, game, argv):
+    """Optional mods (mods.py; off by default, the window's Options turns them on). On: winhttp.dll (UnityDoorstop)
+    is put beside the game program and BepInEx is named to it with two arguments after `--` (launch.py passes what
+    follows `--` to the game as is). Off: a winhttp.dll RETUBED put there is taken away and argv is returned as it
+    came, so the game's command line is the same as without mods. Never the reason the game does not start."""
+    if any(x in argv for x in ('--check', '--help', '-h', '/?')):
+        return argv
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import mods
+        extra = mods.start(data, game, lambda msg: log(msg, also_stderr=False))
+    except Exception as e:  # noqa: BLE001
+        log(f'mods: not used ({e.__class__.__name__}: {e})', also_stderr=False)
+        return argv
+    if not extra:
+        return argv
+    return argv + extra if '--' in argv else argv + ['--'] + extra
+
+
+def mods_hint(data, code):
+    """the game ended with an error while mods were on: the window shows this line (it shows what is said on stderr)"""
+    try:
+        import mods
+        if code and mods.is_on(data):
+            log('Mods are on. If the game does not start or stops, turn mods off in Options and try again.')
+    except Exception:  # noqa: BLE001
+        pass
+
+
+START_ENV = ('SteamAppId', 'SteamGameId', 'SteamOverlayGameId', 'SteamClientLaunch', 'SteamEnv', 'ENABLE_VK_LAYER_',
+             'DISABLE_VK_LAYER_', 'VK_INSTANCE_LAYERS', 'VK_LOADER_', 'VK_ADD_', 'VK_LAYER_PATH', 'VK_ICD_FILENAMES',
+             'VK_DRIVER_FILES', 'XR_RUNTIME_JSON', 'XR_ENABLE_API_LAYERS', 'XR_API_LAYER_PATH', 'OBS_', 'RTSS_')
+
+
+def start_record(env=None):
+    """How this start came about, for a report (the play log only): the variables of the environment the game
+    inherits that say it was started through Steam or name graphics layers, and the Vulkan layers registered to load
+    into every program (overlays, recorders). Returns the lines; never the reason the game does not start."""
+    env = os.environ if env is None else env
+    lines = []
+    try:
+        hits = sorted(k for k in env if any(k.lower().startswith(p.lower()) for p in START_ENV))
+        lines.append('start environment: ' + ('; '.join(f'{k}={env[k]}' for k in hits) if hits
+                                              else 'no Steam or graphics-layer variables'))
+        if sys.platform == 'win32':
+            import winreg
+            found = []
+            for hive, hn in ((winreg.HKEY_LOCAL_MACHINE, 'machine'), (winreg.HKEY_CURRENT_USER, 'user')):
+                try:
+                    with winreg.OpenKey(hive, r'SOFTWARE\Khronos\Vulkan\ImplicitLayers') as k:
+                        i = 0
+                        while True:
+                            try:
+                                n, v, _ = winreg.EnumValue(k, i)
+                            except OSError:
+                                break
+                            found.append(f'{n} ({hn}, {"on" if v == 0 else "off"})')
+                            i += 1
+                except OSError:
+                    continue
+            lines.append(f'Vulkan implicit layers registered: {len(found)}' + (': ' + '; '.join(found) if found else ''))
+    except Exception as e:  # noqa: BLE001
+        lines.append(f'start environment: not read ({e.__class__.__name__})')
+    return lines
+
+
+VR_REFUSED = 'xrGetVulkanGraphicsDevice2KHR: XR_ERROR_RUNTIME_FAILURE'
+
+
+def engine_log_since(data, since):
+    """the engine log (<data>\\logs\\game\\player_*.log) written by the start that began at `since`, or None"""
+    folder = os.path.join(data, 'logs', 'game')
+    try:
+        logs = [os.path.join(folder, n) for n in os.listdir(folder) if n.startswith('player_') and n.endswith('.log')]
+        logs = [p for p in logs if os.path.getmtime(p) >= since - 2]
+    except OSError:
+        return None
+    return max(logs, key=os.path.getmtime) if logs else None
+
+
+def start_failure(data, since, code):
+    """What the engine log says about a game that ended with an error as it started: one line for the window (it
+    shows what is said on stderr), or None. Says what happened only."""
+    if not code:
+        return None
+    path = engine_log_since(data, since)
+    if not path:
+        return None
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read(2_000_000)
+    except OSError:
+        return None
+    if VR_REFUSED in text:
+        return ('The game closed as it started: the VR runtime did not tell the game which graphics card drives the '
+                'headset (' + VR_REFUSED + ').')
+    return None
+
+
 def main(argv=None):
     global _log
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -151,6 +259,8 @@ def main(argv=None):
             return 2
         game = argv[i + 1]
         del argv[i:i + 2]
+    debug = '--debug' in argv                     # Play (Debug): rl_debug.py
+    argv = [x for x in argv if x != '--debug'] if debug else argv
     data = os.environ.get('RECOMPLAUNCHER_DATA')
     if not game:
         game = os.path.join(data, 'game') if data else os.path.join(top_folder(), 'recompdata', 'game')
@@ -158,9 +268,10 @@ def main(argv=None):
     data = os.path.dirname(game)
     if '--key-check' in argv:
         return key_check(game)
+    stamp = time.strftime('%Y%m%d_%H%M%S')
     try:
         os.makedirs(os.path.join(data, 'logs'), exist_ok=True)
-        _log = open(os.path.join(data, 'logs', 'play_' + time.strftime('%Y%m%d_%H%M%S') + '.log'), 'w', encoding='utf-8')
+        _log = open(os.path.join(data, 'logs', 'play_' + stamp + '.log'), 'w', encoding='utf-8')
     except OSError:
         _log = None
     log(f'RETUBED start; RECOMPLAUNCHER={os.environ.get("RECOMPLAUNCHER", "")} '
@@ -183,16 +294,52 @@ def main(argv=None):
     cfg = json.load(open(os.path.join(game, 'recomp_player.json'), encoding='utf-8'))
     install_hdog(cfg['container'])
     launch = os.path.join(game, 'launch.py')
+    argv = mods_start(data, game, argv)
+    dbg, argv = debug_start(data, stamp, game, argv, cfg) if debug else (None, argv)
     sys.argv = [launch] + argv
     log('handing over to ' + launch + ' ' + ' '.join(argv), also_stderr=False)
+    for line in start_record():
+        log(line, also_stderr=False)
+    began = time.time()
     try:
         os.environ.setdefault('RETUBED_LOGS', os.path.join(data, 'logs', 'game'))
         runpy.run_path(launch, run_name='__main__')
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
         log(f'game finished with exit code {code}', also_stderr=False)
+        why = start_failure(data, began, code)
+        if why:
+            log(why)
+        mods_hint(data, code)
+        debug_end(dbg, code)
         return code
+    debug_end(dbg, 0)
     return 0
+
+
+def debug_start(data, stamp, game, argv, cfg):
+    """Play (Debug) -> (the record of this PC or None, launch.py's arguments with the game's switches): rl_debug.py.
+    A part that fails is logged; the game still starts, with its debug log if the switches got that far."""
+    args = argv
+    try:
+        import rl_debug
+        args = rl_debug.launch_argv(argv, rl_debug.paths(data, stamp)['log'])
+        os.environ.update(rl_debug.env_additions(stamp))
+        s = rl_debug.begin(data, stamp, game, args, openxr_runtime(), exe=cfg.get('exe') or 'RETUBED.exe',
+                           app=os.path.dirname(CONVERTER))
+        log(f'debug session: {s.log} and {s.system}', also_stderr=False)
+        return s, args
+    except Exception as e:  # noqa: BLE001  (the record is extra: never the reason the game does not start)
+        log(f'debug session: the PC record could not start ({e.__class__.__name__}: {e})', also_stderr=False)
+        return None, args
+
+
+def debug_end(dbg, code):
+    if dbg:
+        try:
+            dbg.finish(code)
+        except Exception as e:  # noqa: BLE001
+            log(f'debug session: the PC record could not finish ({e.__class__.__name__}: {e})', also_stderr=False)
 
 
 if __name__ == '__main__':

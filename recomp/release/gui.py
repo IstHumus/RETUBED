@@ -14,6 +14,7 @@ Python, hidden, one command per run, and reads what it prints: every line on std
                           over as well (headset.py import-saves: every slot into the same slot, the Vault merged; saves
                           on this PC are backed up first and newer ones are never replaced)
   logs --out ZIP          the logs of the last 5 play sessions and the newest setup as one zip under 20 MB, to send
+                          (a Play (Debug) session's files too; a debug log too large is shortened, see trim_debug_log)
   addons                  look in Venture and on the connected Quest for the pre-order pack the game here was set up
                           without, and put it beside the game files (a build then adds it)
   venture-look            what Venture has of the game on this PC (installed, game, build, saves): reads only
@@ -30,6 +31,9 @@ With --saves, quest, venture and pick also bring over the saves the Venture emul
                           the window puts it in place
   check                   look on the release page now
   set --updates on|off    the update setting
+  mods on|off [--source S]
+                          the Mods switch (mods.py): on downloads BepInEx once and unpacks it into <data>\\mods; off
+                          leaves it there unused. --source (tests): another address or a local file for the zip
 quest, pick and build also take --updates on|off (the window's first page asks it once, with the setup).
 
 What is printed (ASCII JSON, one object per line):
@@ -55,6 +59,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, RECOMP)
 import first_run as FR  # noqa: E402
 import headset as H  # noqa: E402
+import mods as M  # noqa: E402
 import rl_build as RB  # noqa: E402
 import rl_play as RP  # noqa: E402
 import update as U  # noqa: E402
@@ -178,14 +183,41 @@ def status(data, start=False):
         'space': {'free_gb': free, 'need_gb': need, 'low': free is not None and not built and free < need},
         'path': path_room(data),
         'addons': [H.ADDONS[n]['label'] for n in H.addons_beside(files[1] if files else None, addons_dir(data))],
+        # what is there whatever the player chose, and the choice ("Import pre-order DLC")
+        'addons_found': [H.ADDONS[n]['label'] for n in H.addons_beside(files[1] if files else None, addons_dir(data), found=True)],
+        'addons_on': not H.addons_off(),
         'build_minutes': FR.BUILD_MINUTES,
         'logs': os.path.join(data, 'logs'),
+        'mods': M.view(data),
     }
 
 
 def cmd_status(a):
     emit('result', ok=True, code=0, **status(a.data, a.start))
     return 0
+
+
+ADDONS_OFF = 'addons_off'     # <data>\addons_off: the player chose not to import the pre-order pack
+
+
+def addons_choice(data, want=None):
+    """Whether add-ons are imported (default: yes). want 'on'/'off' keeps the choice (a marker file in the data
+    folder); either way this process and the build it starts follow it (RECOMP_ADDONS_OFF, headset.addons_off)."""
+    marker = os.path.join(data, ADDONS_OFF)
+    try:
+        if want == 'off':
+            os.makedirs(data, exist_ok=True)
+            open(marker, 'w').close()
+        elif want == 'on' and os.path.exists(marker):
+            os.remove(marker)
+    except OSError:
+        pass
+    off = os.path.exists(marker)
+    if off:
+        os.environ['RECOMP_ADDONS_OFF'] = '1'
+    else:
+        os.environ.pop('RECOMP_ADDONS_OFF', None)
+    return not off
 
 
 def apply_setting(a):
@@ -260,7 +292,9 @@ def cmd_quest(a):
             progress('Bringing your saves over...')
             bring_saves(setup, a, adb.serial)
             bring_venture(a)
-        return result(True, apk=apk, content=content)
+        # the pre-order pack the copy brought along (or one kept from before): the window asks when it looked for one
+        return result(True, apk=apk, content=content,
+                      addons=[H.ADDONS[n]['label'] for n in H.addons_beside(content, addons_dir(a.data))])
     except H.Fail as e:
         line(*e.lines)
         return result(False, e.code, why='headset' if e.code in (H.EXIT_NO_DEVICE, H.EXIT_NO_ADB) else 'copy',
@@ -293,7 +327,7 @@ def cmd_venture_look(a):
         except OSError as e:
             line(f'Venture saves not read: {e}')
     line(f'Venture: installed {bool(roots)}, game {apk} / {content}, build {build} (fits: {build_ok}), saves {saves}')
-    addons = [H.ADDONS[n]['label'] for n in H.addons_beside(content, addons_dir(a.data))] if content else []
+    addons = [H.ADDONS[n]['label'] for n in H.addons_beside(content, addons_dir(a.data), found=True)] if content else []
     return result(True, installed=bool(roots), game=bool(apk and content), build=build, build_ok=build_ok, saves=saves,
                   addons=addons,
                   wanted_build=str(H.SUPPORTED.get('build') or '?'), looked=H.venture_roots())
@@ -365,7 +399,40 @@ LOGS_SESSIONS = 5                    # the last so many play sessions go into th
 LOGS_MAX_BYTES = 20 * 1000 * 1000    # the zip stays under this (what a chat or mail attachment takes)
 
 
-def log_sessions(data, game_logs=None):
+CRASH_DUMP_MAX = 5 * 1000 * 1000     # a crash report's dump goes into the zip when it is no larger
+
+
+def crash_folders():
+    """where Unity writes the game's crash reports: <temp>\\RETUBED\\<product>\\Crashes (RETUBED_CRASHES: tests)"""
+    import glob, tempfile
+    over = os.environ.get('RETUBED_CRASHES')
+    return [over] if over else glob.glob(os.path.join(tempfile.gettempdir(), 'RETUBED', '*', 'Crashes'))
+
+
+def crash_files(start, end, folders=None):
+    """The crash reports (Crash_* folders) written during a session that began at `start` and whose play log was last
+    written at `end`: [(path, name in the zip)]. The report's text files always; its dump when it is small enough."""
+    out = []
+    for root in (crash_folders() if folders is None else folders):
+        try:
+            names = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for d in names:
+            folder = os.path.join(root, d)
+            try:
+                if not os.path.isdir(folder) or not (start - 5 <= os.path.getmtime(folder) <= end + 120):
+                    continue
+                for f in sorted(os.listdir(folder)):
+                    p = os.path.join(folder, f)
+                    if os.path.isfile(p) and (not f.lower().endswith('.dmp') or os.path.getsize(p) <= CRASH_DUMP_MAX):
+                        out.append((p, f'crash/{d}/{f}'))
+            except OSError:
+                continue
+    return out
+
+
+def log_sessions(data, game_logs=None, crashes=None):
     """The play sessions there are logs of, newest first: [{'when': seconds, 'files': [(path, name in the zip)]}].
     A session is one start of the game: the window's play_<stamp>.log, the engine's game/player_<stamp>.log (and its
     summary) of the same stamp, and the game's own log_<UTC time>.txt that was begun right after (they are in the
@@ -390,6 +457,11 @@ def log_sessions(data, game_logs=None):
             p = os.path.join(logs, 'game', extra)
             if os.path.isfile(p):
                 files.append((p, 'engine/' + extra))
+        files += debug_files(logs, m.group(1))
+        try:
+            files += crash_files(when, os.path.getmtime(os.path.join(logs, n)), crashes)
+        except OSError:
+            pass
         sessions.append({'when': when, 'files': files})
     own = []
     try:
@@ -424,13 +496,17 @@ def cmd_logs(a):
     except OSError:
         pass
     for p, z in ((os.path.join(H.locallow_dir(), 'recomp_settings.json'), 'recomp_settings.json'),
+                 # the PSVR2 extras' own log (and the run before): why the PSVR2 tab is or is not there
+                 (os.path.join(H.locallow_dir(), 'psvr2_log.txt'), 'psvr2_log.txt'),
+                 (os.path.join(H.locallow_dir(), 'psvr2_log_prev.txt'), 'psvr2_log_prev.txt'),
                  (os.path.join(a.data, 'setup.json'), 'setup.json')):
         if os.path.isfile(p):
             always.append((p, z))
+    always += M.log_files(a.data)                                  # BepInEx's LogOutput.log, when mods were used
     rel = release_here()
     limit = a.max_bytes or LOGS_MAX_BYTES
 
-    def build(keep):
+    def build(keep, tail=None):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             about = [f'RETUBED {rel.get("version", "?")} for game build {H.SUPPORTED.get("build") or "?"} '
@@ -438,10 +514,11 @@ def cmd_logs(a):
                      f'Zipped {time.strftime("%Y-%m-%d %H:%M:%S")}',
                      f'Play sessions in this zip: {len(keep)} (the last {LOGS_SESSIONS} are taken; '
                      f'{len(sessions) - len(keep)} left out to stay under {limit // 1000000} MB)', '']
+            about += M.about_lines(a.data) + ['']
             for i, s in enumerate(keep, 1):
                 about.append(f'session {i}: started {time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(s["when"]))}')
                 for p, name in s['files']:
-                    about.append(f'    {name}')
+                    about.append(f'    {name}' + (' (shortened: see its "shortened for the zip" line)' if trimmed(p, name, tail) else ''))
             z.writestr('about.txt', '\n'.join(about) + '\n')
             for p, name in always:
                 try:
@@ -452,7 +529,7 @@ def cmd_logs(a):
                 folder = f'session {i} ({time.strftime("%Y-%m-%d %H.%M", time.localtime(s["when"]))})/'
                 for p, name in s['files']:
                     try:
-                        z.write(p, folder + name)
+                        add_log(z, p, folder + name, tail)
                     except OSError:
                         pass
         return buf.getvalue()
@@ -462,6 +539,11 @@ def cmd_logs(a):
     while len(blob) >= limit and len(keep) > 1:
         keep.pop()                                   # the oldest of what is left
         blob = build(keep)
+    tail = None
+    for tail in DEBUG_TAILS if len(blob) >= limit else ():
+        blob = build(keep, tail)                     # the newest session's debug log, shortened: never dropped whole
+        if len(blob) < limit:
+            break
     if len(blob) >= limit:
         return result(False, lines=[f'Even the newest session alone is larger than {limit // 1000000} MB zipped. '
                                     'Send the newest files of the log folder by hand (Options, Open the log folder).'])
@@ -473,7 +555,90 @@ def cmd_logs(a):
         return result(False, lines=[f'The zip could not be written: {e}'])
     line(f'logs: {len(keep)} of {len(sessions)} sessions, {len(blob)} bytes -> {a.out}')
     return result(True, path=os.path.abspath(a.out), size=len(blob), sessions=len(keep), found=len(sessions),
-                  dropped=len(sessions) - len(keep), wanted=LOGS_SESSIONS, limit_mb=limit // 1000000)
+                  dropped=len(sessions) - len(keep), wanted=LOGS_SESSIONS, limit_mb=limit // 1000000,
+                  trimmed=any(trimmed(p, n, tail) for s in keep for p, n in s['files']))
+
+
+# Play (Debug) sessions (rl_debug.py): <data>\logs\debug\debug_<stamp>.log (the game's), _system.txt and _gpu.csv
+DEBUG_TAILS = (8 << 20, 4 << 20, 2 << 20, 1 << 20, 256 << 10)     # how much of a debug log's end is kept, tried in turn
+DEBUG_KEEP = re.compile(rb'^\d\d:\d\d:\d\d\.\d{3} f-?\d+ (STALL|EV|SLOW|SHOT|WRN|ERR|EXC|AST|CAP) ')
+DEBUG_HEADER_END = b'=== end of header ==='
+
+
+def debug_files(logs, stamp):
+    out = []
+    for n in (f'debug_{stamp}.log', f'debug_{stamp}_system.txt', f'debug_{stamp}_gpu.csv'):
+        p = os.path.join(logs, 'debug', n)
+        if os.path.isfile(p):
+            out.append((p, 'debug/' + n))
+    return out
+
+
+def trimmed(path, name, tail):
+    """is this file the game's debug log, and too large to go into the zip whole with this tail?"""
+    try:
+        return bool(tail) and re.search(r'debug/debug_\d{8}_\d{6}\.log$', name) is not None and os.path.getsize(path) > 2 * tail
+    except OSError:
+        return False
+
+
+def trim_debug_log(path, tail):
+    """A debug log too large for the zip, shortened: its header, then every stall, event, slow frame, error, and
+    exception line of the part that is cut, and its warning and shot lines (each with its stack trace lines; warnings
+    and shots have their own budget of twice the tail, the newest kept, so that a flood of them never pushes out a
+    stall), then the last `tail` bytes whole. A line says what was cut."""
+    import collections
+    size = os.path.getsize(path)
+    cut_at = size - tail
+    head = []
+    kept = {True: collections.deque(), False: collections.deque()}        # True: stalls, events, errors
+    budget, used, dropped = {True: 8 * tail, False: 2 * tail}, {True: 0, False: 0}, {True: 0, False: 0}
+    cut_lines, seq, entry = 0, 0, None
+    with open(path, 'rb') as f:
+        for ln in f:
+            head.append(ln)
+            if ln.startswith(DEBUG_HEADER_END) or sum(map(len, head)) > (1 << 20):
+                break
+        while f.tell() < cut_at:
+            ln = f.readline()
+            if not ln:
+                break
+            if ln.startswith(b'    | '):
+                if entry is not None:
+                    entry[1].append(ln)
+                    used[entry[2]] += len(ln)
+                else:
+                    cut_lines += 1
+                continue
+            m = DEBUG_KEEP.match(ln)
+            if not m:
+                entry = None
+                cut_lines += 1
+                continue
+            high = m.group(1) not in (b'WRN', b'SHOT')
+            seq += 1
+            entry = (seq, [ln], high)
+            kept[high].append(entry)
+            used[high] += len(ln)
+            while used[high] > budget[high] and len(kept[high]) > 1:
+                old = kept[high].popleft()
+                used[high] -= sum(map(len, old[1]))
+                dropped[high] += 1
+        rest = f.read()                               # from the first whole line at or after cut_at
+    lines = b''.join(b''.join(e[1]) for e in sorted(list(kept[True]) + list(kept[False])))
+    more = ''.join(f', and the {n} oldest {what} lines too (over their budget)' for n, what in
+                   ((dropped[False], 'warning and shot'), (dropped[True], 'stall, event, and error')) if n)
+    note = (f'--- shortened for the zip (RETUBED "Zip my logs"): {cut_lines} heartbeat and message lines of the middle were '
+            f'cut{more}; every other stall, event, slow frame, shot, warning, and error line of that part follows, then the '
+            f'last {len(rest) >> 10} KB whole ---\n').encode()
+    return b''.join(head) + note + lines + b'--- the end of the log, whole ---\n' + rest
+
+
+def add_log(z, path, name, tail):
+    if trimmed(path, name, tail):
+        z.writestr(name, trim_debug_log(path, tail))
+    else:
+        z.write(path, name)
 
 
 # ------------------------------------------------------------------------------------------- the pre-order pack
@@ -666,6 +831,28 @@ def cmd_update(a):
     return result(True, code, staged=False, lines=said[-1:] or ['Nothing to do.'])
 
 
+# ------------------------------------------------------------------------------------------------- mods
+def cmd_mods(a):
+    """Options > "Mods (BepInEx)" (mods.py). on: BepInEx is downloaded from its release page the first time (checked
+    against its pin) and unpacked into <data>\\mods; mods stay off when that does not work. off: the state says so and
+    RETUBED's winhttp.dll leaves the game folder; BepInEx and the plugins stay for later."""
+    if a.state == 'off':
+        removed = M.disable(a.data)
+        line(f'mods off; winhttp.dll removed from the game folder: {removed}')
+        return result(True, mods=M.view(a.data))
+    progress(f'Getting BepInEx {M.PIN["version"]}...')
+    try:
+        got = M.enable(a.data, a.source, lambda done, total: progress(
+            f'Downloading BepInEx {M.PIN["version"]}', int(min(done, total) * 100 / total) if total else None))
+    except M.Stop as e:
+        line(str(e) + (f' ({e.__cause__.__class__.__name__}: {e.__cause__})' if e.__cause__ else ''))
+        return result(False, mods=M.view(a.data), lines=[str(e)])
+    line(f'mods on: BepInEx {M.PIN["version"]} in {M.bepinex_dir(a.data)}'
+         + (f', downloaded from {M.source_of(a.source)}' if got['downloaded'] else ', already here')
+         + ('; BepInEx.cfg written' if got['config'] else ''))
+    return result(True, mods=M.view(a.data), downloaded=got['downloaded'])
+
+
 # ------------------------------------------------------------------------------------------------- main
 def parser():
     ap = argparse.ArgumentParser(prog='gui.py', description=__doc__.split('\n')[0])
@@ -676,6 +863,7 @@ def parser():
         p.set_defaults(fn=fn)
         p.add_argument('--data', help='the data folder (default: recompdata next to RETUBED.exe)')
         p.add_argument('--updates', choices=('on', 'off'), help='look for a newer RETUBED by itself, or not')
+        p.add_argument('--addons', choices=('on', 'off'), help='import the pre-order pack with the game, or leave it out')
         return p
     add('status', cmd_status).add_argument('--start', action='store_true')
     p = add('quest', cmd_quest)
@@ -702,6 +890,9 @@ def parser():
     p.add_argument('--feed', help='tests: the address of the list of releases')
     add('check', cmd_check).add_argument('--feed')
     add('set', cmd_set)
+    p = add('mods', cmd_mods)
+    p.add_argument('state', choices=('on', 'off'))
+    p.add_argument('--source', help='tests: another address or a local file for the BepInEx zip')
     return ap
 
 
@@ -714,6 +905,7 @@ def main(argv=None):
     a = parser().parse_args(sys.argv[1:] if argv is None else argv)
     a.data = os.path.abspath(a.data or H.data_dir() or os.path.join(FR.TOP, 'recompdata'))
     try:
+        addons_choice(a.data, getattr(a, 'addons', None))
         if a.cmd not in ('status', 'set'):
             apply_setting(a)
         return a.fn(a)
