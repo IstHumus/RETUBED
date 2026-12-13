@@ -56,7 +56,7 @@ Something not working? See [Troubleshooting](docs/TROUBLESHOOTING.md).
 - A Meta Quest with the game installed and up to date, **version 20261210B (build v200596)**, "Update 2 - Patch 2",
   and a USB cable. The game's own menu shows this version as 20261208A for some reason.
 - Windows 10 or 11 (64-bit) with a PC VR setup: Quest Link / Air Link, Virtual Desktop, or SteamVR. Linux is untested as of right now.
-- A graphics card that runs PC VR, 16 GB of RAM, and about 15 GB of free disk. Lower memory options may still work, but are untested.
+- A graphics card that runs PC VR, 16 GB of RAM, and about 15 GB of free disk. Lower memory options may still work, but are untested. **AMD GPUs are also untested and may experience crashes. Please update your graphics drivers before playing.**
 
 More detail: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
