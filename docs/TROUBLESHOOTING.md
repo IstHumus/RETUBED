@@ -101,9 +101,8 @@ The fingers of your empty hand follow your own fingers one by one. There is no s
 
 ## PlayStation VR2: adaptive triggers and headset vibration (experimental)
 
-Sony's PC software supports neither. The game can use them through the third-party **PSVR2 Toolkit** driver, which
-you install yourself over Sony's SteamVR driver (see that project's own installation page; you can undo it by
-putting Sony's file back). Nothing of it comes with RETUBED.
+Sony's PC software supports neither of these features. The game can use them through the third-party **PSVR2 Toolkit** driver, which
+you install yourself over Sony's SteamVR driver (see that project's own installation page). Nothing of it comes with RETUBED.
 
 - When the game finds the toolkit and its driver is running, a tab **Recomp PSVR2 (Experimental)** appears in the
   settings with *Adaptive Triggers*, *Trigger Strength*, *Headset Vibration*, and *Vibration Strength*. Without the
