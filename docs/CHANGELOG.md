@@ -1,18 +1,23 @@
 # Changelog
 
+## 0.2.8, 2026-12-12
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- Fixed a small issue that prevented the checksum bypass from being activated.
+
 ## 0.2.7, 2026-12-12
 
 For game build v200596 ("Update 2 - Patch 2").
 
-- The pre-order pack comes along if your Quest or Venture has it. Got it later? **Options**, **Look for the pre-order pack** adds it, or **Browse this PC...** takes its file.
-- New **Coming from Venture?** button on the first page. It shows the game and the saves RETUBED found in Venture, and brings both over in one step. No headset is needed.
-- Saves page: **From Venture** now shows Venture's save slots in the lower row, with its game build, in place of copying them all at once. Drag the one you want onto a slot of this PC. **From Quest** switches back.
-- The spectator camera's Frame Cap now defaults to 60 FPS (120 before), which is lighter on the graphics card. A cap you already chose is kept.
-- RETUBED now says on its first page when its folder's path is too long for the build, and how to fix it, instead of failing later with "The filename or extension is too long".
-- The window's top line now names the game version too: "Version 0.2.7 for game build v200596 (20261210B)".
-- When your game is another version than this RETUBED supports, the message now names your version and the one it needs. A small link lets you try an unsupported version anyway, at your own risk and without support.
-- New **Zip my logs...** button in Options: one zip of your last 5 play sessions' logs, under 20 MB, to send with a report.
-- New **Check for updates** button beside Play, and the window says when updates were last checked.
+- The pre-order pack comes along if your Quest or Venture has it.
+- Improvements for players importing their game and saves from Venture.
+- Improvements to Venture save management.
+- Default Spectator frame cap has been adjusted to 60 FPS (from 120 FPS).
+- RETUBED now warns you when your file path is too long.
+- Added a bypass for builds with different checksums.
+- New **Zip my logs...** button in Options for easier bug reports.
+- New **Check for updates** button.
 - The window now says when Venture saves were left out because those slots already hold saves on this PC.
 
 ## 0.2.6, 2026-12-12

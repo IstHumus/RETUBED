@@ -390,7 +390,14 @@ internal sealed class Launcher : Form
             Update();
             using (var bmp = new Bitmap(Width, Height))
             {
-                DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+                bool real = false;
+                using (Graphics g = Graphics.FromImage(bmp))
+                {
+                    IntPtr dc = g.GetHdc();
+                    try { real = PrintWindow(Handle, dc, 2); }          // 2 = PW_RENDERFULLCONTENT
+                    finally { g.ReleaseHdc(dc); }
+                }
+                if (!real) DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
                 bmp.Save(Path.Combine(shots, (++shotCount).ToString("00") + "_" + name + ".png"), ImageFormat.Png);
             }
         }
@@ -553,6 +560,7 @@ internal sealed class Launcher : Form
         lnkBrowse.Text = pack ? "The pre-order pack is included. Choose another file..." : "Have the pre-order pack as a file? Browse this PC...";
         lnkBrowse.Top = (chkAsk.Visible ? chkAsk.Top : chkSaves.Visible ? chkSaves.Top : S(186)) + S(28);
         lnkBrowse.Visible = true;
+        lnkBrowse.BringToFront();
         Entered();
     }
 
@@ -906,6 +914,7 @@ internal sealed class Launcher : Form
         lnkBrowse.Text = "Browse this PC...";
         lnkBrowse.Top = S(264);                 // above the buttons
         lnkBrowse.Visible = true;
+        lnkBrowse.BringToFront();
     }
 
     void AddonsResult(IDictionary res)
@@ -944,6 +953,7 @@ internal sealed class Launcher : Form
         afterAnyway = retry;
         lnkAnyway.Top = S(266);                 // above the buttons
         lnkAnyway.Visible = true;
+        lnkAnyway.BringToFront();               // the page's text box reaches down to here: the link goes over it
         if (shots != null) Shot("anyway_link");
     }
 
@@ -975,6 +985,9 @@ internal sealed class Launcher : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+
+    [DllImport("user32.dll")]
+    static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, int flags);
 
     // tests: typed != null fills the box and presses Confirm by itself (and a picture of the window is saved)
     bool AnywayDialog(string typed)

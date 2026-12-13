@@ -37,7 +37,32 @@ PROBES = {   # name: (scene ref or None, extra flags, seconds, timeout, summary 
     'withdraw': (HUB, ['-porttest-facility', '-porttest-withdraw'], 300, 480, r'\[PortTest\] withdraw: (\d+) passed, (\d+) failed'),
     'lodrender': (HUB, ['-porttest-facility', '-porttest-lodrender'], 300, 480, r'\[PortTest\] lodrender: RESULT (\d+)/(\d+)'),
     'comparers': (None, ['-porttest-comparers'], 40, 240, r'\[PortTest\] comparers: (\d+) passed, (\d+) failed'),
+    'fingercurl': (HUB, ['-porttest-fingercurl'], 60, 200, r'\[PortTest\] fingercurl: (\d+) passed, (\d+) failed'),
+    'psvr2': (HUB, ['-porttest-psvr2'], 110, 300, r'\[PortTest\] psvr2: (\d+) passed, (\d+) failed'),
+    'foveation': (HUB, ['-porttest-foveation'], 45, 200, r'\[PortTest\] foveation: (\d+) passed, (\d+) failed'),
+    'controllers': (HUB, ['-porttest-controllers'], 90, 300, r'controllers: SUMMARY (\d+) PASS, (\d+) FAIL'),
+    'focuspause': (HUB, ['-porttest-focuspause'], 60, 200, r'\[PortTest\] focuspause: (\d+) passed, (\d+) failed'),
+    'facility': (HUB, ['-porttest-facility'], 150, 300, None),
 }
+# A run ends as soon as its result is in the log, not when its time is up (--full-time: as before). For a probe with
+# a summary line that is the line; for the two without one it is this line, then a while longer to see it holds.
+DONE = {
+    'boot': (r"\[PortTest\] boot: scene '.*' active", 20),
+    'facility': (r'facility state=Playing spawned=True', 5),
+}
+GRACE = 3      # seconds between the result line and ending the player (what follows the line is still logged)
+
+
+def probes_for(changed):
+    """The probes worth running for a set of changed files (repo paths, forward slashes): what only the window,
+    the documents, the release tools or their tests can reach needs one start of the game (boot); anything that
+    goes into the game or its conversion needs them all. A release always runs them all."""
+    outside = ('recomp/release/', 'recomp/docs/', 'recomp/tests/', 'recomp/export/', 'recomp/headset.py', 'private/',
+               'README', 'docs/', '.github/')
+    changed = [c.replace('\\', '/') for c in changed]
+    if changed and all(c.startswith(outside) for c in changed):
+        return ['boot']
+    return list(PROBES)
 EXC = re.compile(r'^[A-Za-z.]+Exception\b|^[A-Za-z.]+Exception:')
 
 
@@ -81,9 +106,10 @@ def fmod_key(cfg):
         return None
 
 
-def run_probe(name, exe, content, report, env):
+def run_probe(name, exe, content, report, env, full_time=False, own_saves=True, seed=None):
     scene, extra, seconds, timeout, rx = PROBES[name]
     log = os.path.join(report, f'boot_selftest_{name}.log')
+    if os.path.exists(log): os.remove(log)
     cmd = [exe, '-force-vulkan', '-porttest-boot', '-footlong-content', content, '-porttest-content', report,
            '-porttest-auto', str(seconds), '-logFile', log, '-screen-fullscreen', '0', '-screen-width', '960',
            '-screen-height', '540', '-porttest-gap-continue'] + (['-porttest-scene-ref', scene] if scene else []) + extra
@@ -91,11 +117,39 @@ def run_probe(name, exe, content, report, env):
     addons = sorted(m.group(1) for m in (re.match(r'^(footlong\.[a-z_]+)\.hdog$', f.lower()) for f in os.listdir(content))
                     if m and m.group(1) != 'footlong.base')
     if addons and '-footlong-modules' not in cmd: cmd += ['-footlong-modules', ','.join(addons)]
+    if own_saves:
+        # a save folder of its own (port/REPAIRS.md #550): no probe sees another's saves, so they can run side by side
+        mine = os.path.join(report, 'userdata', name)
+        shutil.rmtree(mine, ignore_errors=True)
+        if seed and os.path.isdir(os.path.join(seed, 'SaveData')):
+            # it starts from the saves the test product has (a played profile: some probes need one), as a copy
+            shutil.copytree(os.path.join(seed, 'SaveData'), os.path.join(mine, 'SaveData'))
+        cmd += ['-recomp-userdata', mine]
     t0 = time.time()
-    try:
-        rc = subprocess.run(cmd, env=env, timeout=timeout).returncode
-    except subprocess.TimeoutExpired:
-        rc = 'TIMEOUT'
+    done_rx, hold = (rx, GRACE) if rx else DONE.get(name, (None, 0))
+    proc = subprocess.Popen(cmd, env=env)
+    rc, seen, ended = None, None, False
+    while True:
+        try:
+            rc = proc.wait(timeout=0.5)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.time()
+        if now - t0 > timeout:
+            proc.kill(); proc.wait(); rc = 'TIMEOUT'
+            break
+        if full_time or not done_rx:
+            continue
+        if seen is None:
+            try:
+                with open(log, encoding='utf-8', errors='replace') as f:
+                    if re.search(done_rx, f.read()): seen = now
+            except OSError:
+                pass
+        elif now - seen >= hold:
+            proc.kill(); proc.wait(); rc, ended = 0, True      # the result is in: the rest of its time adds nothing
+            break
     txt = open(log, encoding='utf-8', errors='replace').read() if os.path.exists(log) else ''
     crash = 'Crash!!!' in txt
     exc = sum(1 for l in txt.splitlines() if EXC.match(l.strip()))
@@ -139,6 +193,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('folder'); ap.add_argument('--only', default=''); ap.add_argument('--report')
     ap.add_argument('--list', action='store_true', help='print the probes and exit (starts nothing)')
+    ap.add_argument('--jobs', type=int, default=1, help='probes run side by side (each has its own save folder)')
+    ap.add_argument('--full-time', action='store_true', help='let every probe run its whole time, as before')
+    ap.add_argument('--changed', metavar='FILE', action='append', default=[],
+                    help='a changed file (repeat): run only the probes such changes can affect (see probes_for)')
+    ap.add_argument('--seed-saves', metavar='DIR', help='the folder (holding SaveData) each probe\'s saves begin as a copy of '
+                                                        '(default: the test product\'s folder in LocalLow)')
+    ap.add_argument('--player-arg', action='append', default=[], help='one more argument for the player (repeat)')
     ap.add_argument('--launcher-data', metavar='DIR',
                     help='run as RecompLauncher does (RECOMPLAUNCHER_DATA=DIR): the saves go to DIR/userdata, and the '
                          'test product\'s LocalLow folder must stay untouched (port/REPAIRS.md #550)')
@@ -150,7 +211,7 @@ def main():
     cfg_path = os.path.join(folder, 'recomp_player.json')
     if not os.path.exists(cfg_path): sys.exit(f'{folder}: no recomp_player.json (not an assemble.py output)')
     cfg = json.load(open(cfg_path, encoding='utf-8'))
-    names = [n for n in a.only.split(',') if n] or list(PROBES)
+    names = [n for n in a.only.split(',') if n] or (probes_for(a.changed) if a.changed else list(PROBES))
     bad = [n for n in names if n not in PROBES]
     if bad: sys.exit(f'unknown probe(s) {bad}; known: {", ".join(PROBES)}')
     content = os.path.normpath(os.path.join(folder, cfg['content']))
@@ -170,11 +231,29 @@ def main():
           f'  content {content}\n  report {report}')
     results = []
     t_start = time.time()
-    for n in names:
+    # the saves each probe starts from: the test product's own folder (what the probes wrote there over time)
+    locallow = os.path.join(os.environ.get('USERPROFILE', os.path.expanduser('~')), 'AppData', 'LocalLow')
+    seed = a.seed_saves or next((d for d in (os.path.join(locallow, c, test_product) for c in
+                                             (os.listdir(locallow) if os.path.isdir(locallow) else []))
+                                 if os.path.isdir(os.path.join(d, 'SaveData'))), None)
+    print(f'  saves: each probe has its own folder under {os.path.join(report, "userdata")}'
+          + (f', begun as a copy of {seed}' if seed else ', begun empty'))
+    for extra in a.player_arg:
+        for n in names: PROBES[n] = (PROBES[n][0], list(PROBES[n][1]) + [extra]) + tuple(PROBES[n][2:])
+
+    def one(n):
         print(f'[{n}] running ...', flush=True)
-        r = run_probe(n, exe, content, report, env); results.append(r)
+        r = run_probe(n, exe, content, report, env, full_time=a.full_time, own_saves=not a.launcher_data, seed=seed)
         print(f'[{n}] {"PASS" if r["ok"] else "FAIL"}: {r["result"]}; rc={r["rc"]} crash={r["crash"]} '
-              f'exceptions={r["exceptions"]} {r["seconds"]} s')
+              f'exceptions={r["exceptions"]} {r["seconds"]} s', flush=True)
+        return r
+    if a.jobs > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(a.jobs) as pool:
+            results = list(pool.map(one, names))
+    else:
+        results = [one(n) for n in names]
+    print(f'{len(names)} probes in {time.time() - t_start:.0f} s' + (f' ({a.jobs} at a time)' if a.jobs > 1 else ''))
     if a.launcher_data:
         r = userdata_check(env['RECOMPLAUNCHER_DATA'], test_product, t_start); results.append(r)
         print(f'[userdata] {"PASS" if r["ok"] else "FAIL"}: {r["result"]}')
