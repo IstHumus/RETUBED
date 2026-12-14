@@ -10,7 +10,7 @@ frame rate.
 </p>
 <!-- /gameplay -->
 
-**Status: pre-release 0.2.11.** Tested on Nvidia with my Meta Quest 3 over Virtual Desktop and Steam Link. Other headsets and streaming options remain untested.
+**Status: pre-release 0.2.11.** Tested on Nvidia with my Meta Quest 3 over Virtual Desktop and Steam Link. Other headsets and streaming options remain untested by me.
 
 ## Download and play
 
