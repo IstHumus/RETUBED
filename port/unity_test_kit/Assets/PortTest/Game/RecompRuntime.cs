@@ -10,7 +10,8 @@ namespace PortTest
     // PORT (wp-recomp, port/REPAIRS.md #400) - NOT recovered code: applies the Recomp settings (RecompSettings) on PC.
     //  * At boot (BeforeSceneLoad, before the first scene): loads recomp_settings.json, applies the window settings
     //    (only if the file exists, and only under the rule below), starts the spectator camera if it is on (not in an
-    //    automated run: -porttest-auto or a Unity screen argument; there it stays off unless turned on in the run).
+    //    automated run: -porttest-auto or a Unity screen argument; there it stays off unless turned on in the run), and
+    //    decides whether the OpenXR eye gaze input is in this session (RecompEyeGaze).
     //  * Graphics levers (RecompGraphics): the build's values are read at boot (BeforeSceneLoad: the project's
     //    RenderParity values are in force from start-up), then the saved levers are applied (automated runs: defaults).
     //  * Every frame (one DontDestroyOnLoad object "Recomp (port)"): keeps the spectator camera present or absent,
@@ -93,6 +94,8 @@ namespace PortTest
                 s.ResetGraphics();
                 Debug.Log("[Recomp] boot: saved spectator camera / graphics not used - automated run");
             }
+            // the OpenXR eye gaze input: only when foveation follows the eyes (before the plugin creates its actions)
+            RecompEyeGaze.Boot(s);
             frameLimitsOff = AutomatedRun();
             if (frameLimitsOff) Debug.Log("[Recomp] boot: frame cap / VSync not applied - automated run (the settings are kept; a probe turns them on with TestFrameLimits)");
             RecompGraphics.CaptureBase();
@@ -480,6 +483,7 @@ namespace PortTest
         void Update()
         {
             if (bootWindowPending) TryBootWindow();
+            RecompEyeGaze.Tick();
             var s = RecompSettings.Current;
             RecompSpectatorCamera.SetEnabled(s.spectator);
             RecompGraphics.Apply(s);   // keeps an override in place if anything else writes the value

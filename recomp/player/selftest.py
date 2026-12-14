@@ -15,6 +15,16 @@ the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Ga
   facility   a campaign run from the Hub's panel; the vending machines are in Hub mode in the Hub and not in the
              run (chip-unlocked items are Hub-only, as on Quest)                    "hubmode: 2 passed, 0 failed"
   fingercurl, psvr2, foveation, controllers, focuspause: the Recomp features, each with its own summary line
+  trackingguard  Hub: an upside-down tracking space from the runtime (made-up head poses) is turned upright in the
+             same frame and the turn comes off when the runtime's space is upright again  "trackingguard: 10 passed, 0 failed"
+  scopezoom  Hub: every variable scope's zoom, turned by a hand (left hand holds the scope, the right grabs the zoom
+             ring or throw lever and turns about its axis): the ring follows, reaches both ends of the zoom curve, keeps
+             the 5 degree deadzone; the lever changes and keeps its setting (port/REPAIRS.md #563)
+                                                                                    "scopezoom: N passed, 0 failed"
+  challengetargets  the small challenges range: every range challenge's target groups spawned by the game's own
+             Challenge.StartGroup; each target carries its definition's score / hit / multi-hit type and score target,
+             no-shoot targets drawn as no-shoot, and a made-up target set (port/REPAIRS.md #564)
+                                                                                    "challengetargets: N passed, 0 failed"
   mods       on request only (--only mods): BepInEx as RETUBED starts it with mods on (winhttp.dll beside the game
              program of a test copy of its own, <folder>_selftest_mods; BepInEx outside it, <report>/mods/BepInEx, with
              core from --mods and the test plugin --mod-plugin, recomp/player/modtest/ModTest.cs built by
@@ -56,6 +66,10 @@ PROBES = {   # name: (scene ref or None, extra flags, seconds, timeout, summary 
     'foveation': (HUB, ['-porttest-foveation'], 45, 200, r'\[PortTest\] foveation: (\d+) passed, (\d+) failed'),
     'controllers': (HUB, ['-porttest-controllers'], 90, 300, r'controllers: SUMMARY (\d+) PASS, (\d+) FAIL'),
     'focuspause': (HUB, ['-porttest-focuspause'], 60, 200, r'\[PortTest\] focuspause: (\d+) passed, (\d+) failed'),
+    'trackingguard': (HUB, ['-porttest-trackingguard'], 60, 200, r'\[PortTest\] trackingguard: (\d+) passed, (\d+) failed'),
+    'scopezoom': (HUB, ['-porttest-scopezoom'], 240, 480, r'\[PortTest\] scopezoom: (\d+) passed, (\d+) failed'),
+    'challengetargets': ('extref://footlong.base/SceneDef_ChallengesRange', ['-porttest-challengetargets'], 120, 360,
+                         r'\[PortTest\] challengetargets: (\d+) passed, (\d+) failed'),
     'facility': (HUB, ['-porttest-facility'], 150, 300, r'\[PortTest\] hubmode: (\d+) passed, (\d+) failed'),
     # on request only (--only mods, with --mods and --mod-plugin): BepInEx through UnityDoorstop, see run_mods_probe
     'mods': (HUB, [], 180, 360, r'\] mods: (\d+) passed, (\d+) failed'),

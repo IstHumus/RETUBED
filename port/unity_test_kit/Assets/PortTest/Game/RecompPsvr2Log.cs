@@ -15,9 +15,12 @@ namespace PortTest
     //   - the system: game and engine version, Windows, graphics card, the XR runtime and the devices it reports
     //   - where the PSVR2 Toolkit's library was looked for and what was found (path, size, date), load and export
     //     errors, the result of every connection attempt that differs from the one before
-    //   - every command sent to the driver with its result code (trigger effects per controller, headset motor)
+    //   - every command sent to the driver with its result code (trigger effects per controller, headset motor), and
+    //     every unchanged effect sent again with the reason (the firearm's state changed, a shot; the periodic ones
+    //     only once per firearm held)
     //   - what the game saw: the firearm in each hand (type, name, break and reset positions, safety / cocked / double
-    //     action / automatic), the trigger passing the break and the reset, shots and hits that pulse the headset
+    //     action / automatic, magazine in or out, loaded or empty, action open or closed), the trigger passing the
+    //     break and the reset, the shots per hand, hits that pulse the headset
     //   - the settings, and every change of them
     // Nothing personal is written: no user name, no paths outside the Steam library and the temp path file.
     // Thread-safe (the driver calls happen on a worker thread). Stops growing at 4 MB.

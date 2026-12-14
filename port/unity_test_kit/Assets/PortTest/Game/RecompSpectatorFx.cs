@@ -68,7 +68,8 @@ namespace PortTest
     //   shape: cos(2 pi 28 Hz t + phase) x exp(-t / 25 ms) x (1 - t / 120 ms), gone after 120 ms (real time); mostly an
     //   upward pitch kick (pitch 0.7-1.0, yaw +-0.35, roll +-0.25 of the peak), translation mostly backwards; random per
     //   event. Impulses add; the sum is clamped to 0.5 deg per axis and 4 mm. (Round 16: every amplitude and the clamp halved,
-    //   user: "a little bit intense"; timing and distances unchanged.)
+    //   user: "a little bit intense"; timing and distances unchanged.) These are the values of the row's "Low"; "High"
+    //   (RecompSettings.cameraShakeStrength 2) is twice every amplitude and twice the clamp: the shake before round 16.
     //
     // SCREEN EFFECTS (On by default = today's picture). Off removes from the spectator picture only, by switching them
     // off in beginCameraRendering of the spectator camera and back on in endCameraRendering (URP updates the volumes for
@@ -758,6 +759,9 @@ namespace PortTest
 
         public static bool ShakeEnabled => RecompSettings.Current.spectator && RecompSettings.Current.cameraShake && Instance != null;
 
+        // 1 = Low (the constants above), 2 = High (twice them: amplitudes and clamp)
+        public static float ShakeStrength => RecompSettings.Current.cameraShakeStrength >= 1.5f ? 2f : 1f;
+
         static float Falloff(float d, float full, float cut)
         {
             if (d <= full) return 1f;
@@ -771,6 +775,7 @@ namespace PortTest
         static void Add(float amp, float rot, float pos)
         {
             if (amp <= 0f) return;
+            amp *= ShakeStrength;
             impulses.Add(new Impulse
             {
                 t0 = Time.realtimeSinceStartup,
@@ -844,8 +849,9 @@ namespace PortTest
                 pos += k.posDir * (k.pos * env * osc);
             }
             if (impulses.Count == 0) return false;
-            euler = new Vector3(Mathf.Clamp(euler.x, -ClampRot, ClampRot), Mathf.Clamp(euler.y, -ClampRot, ClampRot), Mathf.Clamp(euler.z, -ClampRot, ClampRot));
-            if (pos.magnitude > ClampPos) pos = pos.normalized * ClampPos;
+            float clampRot = ClampRot * ShakeStrength, clampPos = ClampPos * ShakeStrength;
+            euler = new Vector3(Mathf.Clamp(euler.x, -clampRot, clampRot), Mathf.Clamp(euler.y, -clampRot, clampRot), Mathf.Clamp(euler.z, -clampRot, clampRot));
+            if (pos.magnitude > clampPos) pos = pos.normalized * clampPos;
             return true;
         }
 

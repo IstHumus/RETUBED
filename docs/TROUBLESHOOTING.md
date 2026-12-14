@@ -114,6 +114,22 @@ that folder, open **Options** in the RETUBED window and choose **Set up the game
   recommend.
 - A short hitch about every two seconds is a known issue under investigation.
 
+## Controllers do not work with an eye tracker
+
+Some setups with eye tracking, such as an add-on eye tracker passed to the PC through a streaming app, turn down a
+game's request for eye tracking in a way that also leaves the game with no controllers: the game starts, but you
+cannot select a save. RETUBED asks for eye tracking only when it starts with *Foveated Rendering* on and *Foveation
+Follows Eyes* on (Foveated Rendering is Off by default), and it checks first that the request is accepted. If it is
+not, the game goes on without eye tracking, and the log (`Player.log`) says "eye gaze: not used this session".
+
+If your controllers still do not work while eye tracking is on:
+
+- Start the game with `RETUBED.exe -- -pcvr-eye-gaze off`. The game then never asks for eye tracking, and foveated
+  rendering keeps the sharp region in the middle of each lens.
+- Or set `"foveationEyeTracking": false` in `recomp_settings.json` (next to your saves).
+- Send your logs (**Options**, **Zip my logs...**). If the game sees its eye tracking request fail, it also turns
+  *Foveation Follows Eyes* off by itself, so the next start has working controllers.
+
 ## Hands at a wrong angle
 
 For controllers that SteamVR reports as Touch although they are not (PICO 4 Ultra, Steam Frame), add an offset after
@@ -179,15 +195,18 @@ new and marked experimental.
   Intel Arc. On other cards the setting does nothing; the log (`Player.log`) says "foveation: not supported".
 - **Without eye tracking** the sharp region stays in the middle of each lens. If you notice blur when you look
   towards the edge with your eyes, choose a lower level.
-- **With eye tracking** (*Foveation Follows Eyes*, on by default) the sharp region follows your eyes. The headset has
-  to pass its eye tracking to the PC:
+- **With eye tracking** (*Foveation Follows Eyes*, on by default) the sharp region follows your eyes. The game asks
+  for eye tracking only when it starts with Foveated Rendering on and Foveation Follows Eyes on, so after turning
+  them on, restart the game. The headset has to pass its eye tracking to the PC:
   - Steam Link (Quest Pro, Steam Frame, and others): turn on eye tracking in the headset, and "Share eye tracking
     data to other apps on this PC" in Steam Link's settings.
   - Virtual Desktop: turn on "Forward face/eye tracking to PC" in the streamer's options, and calibrate eye
     tracking in the headset.
   - Varjo, Pimax Crystal, Bigscreen Beyond 2e, and Vive Pro Eye pass it through their own software.
   - Quest Link / Air Link: only with Meta's developer features switched on, and reports on it are mixed.
-  The log says "foveation: eye tracker '...' found" when it arrives. If it does not, the fixed mode is used.
+  The log says "foveation: eye tracker '...' found" when it arrives. If it does not, the fixed mode is used. If your
+  PC VR app turns down the game's request for eye tracking, the game goes on without it so that the controllers keep
+  working (see "Controllers do not work with an eye tracker" above), and the fixed mode is used.
 - **This mode could only be tested with a made-up gaze**, not with a real eye tracker. If the sharp spot moves down
   when you look up, set `"foveationFlipVertical": true` in `recomp_settings.json` (next to your saves) and tell us.
 - Shimmer on thin bright lines far from where you look is how the technique looks; a lower level reduces it.

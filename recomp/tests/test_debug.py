@@ -283,5 +283,45 @@ class SessionTests(unittest.TestCase):
                 self.assertNotIn(secret, text)
 
 
+class StallSnapshotTest(unittest.TestCase):
+    def test_the_watchdog_lines_say_how_long_the_game_has_stood_still(self):
+        m = D.STALL_LINE.search('14:10:15.405 f906 STALL main thread stopped since 14:10:15.134 (271 ms ago), frame 906, in: x')
+        self.assertEqual(m.group(1), '271')
+        m = D.STALL_LINE.search('14:10:16.160 f906 STALL still stopped: 5.0 s (frame 906, in: x)')
+        self.assertEqual(m.group(2), '5.0')
+        self.assertEqual(D.STALL_LINE.search('14:10:17.317 f907 STALL over after 2174 ms (stopped at frame 906').group(3), 'over')
+        self.assertIsNone(D.STALL_LINE.search('14:10:17.307 f907 SLOW frame 906: 2181.2 ms'))
+
+    def test_a_secret_in_a_snapshot_is_blanked(self):
+        d = tempfile.mkdtemp(prefix='retubed_stall_')
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, 'x.dmp')
+        with open(path, 'wb') as f:
+            f.write(b'head' + 'the-key-123'.encode('utf-8') + b'mid' + 'the-key-123'.encode('utf-16-le') + b'tail')
+        self.assertEqual(D.blank_in_file(path, ['the-key-123', '', 'tiny']), 2)
+        with open(path, 'rb') as f:
+            data = f.read()
+        self.assertNotIn(b'the-key-123', data)
+        self.assertNotIn('the-key-123'.encode('utf-16-le'), data)
+        self.assertTrue(data.startswith(b'head') and data.endswith(b'tail'))
+        self.assertEqual(D.blank_in_file(path, None), 0)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows minidumps')
+    def test_a_snapshot_of_a_running_program_lists_its_threads(self):
+        import subprocess
+        d = tempfile.mkdtemp(prefix='retubed_stall_')
+        self.addCleanup(shutil.rmtree, d, True)
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        self.addCleanup(p.kill)
+        time.sleep(1.0)
+        path = os.path.join(d, 'x.dmp')
+        self.assertTrue(D.write_minidump(p.pid, path))
+        lines = D.minidump_threads(path)
+        self.assertIn('modules loaded', lines[0])
+        self.assertTrue(any('the first thread' in ln and '.dll+0x' in ln for ln in lines), lines[:5])
+        self.assertIn('threads;', lines[-1])
+        self.assertEqual(D.minidump_threads(__file__), ['  (not a minidump)'])
+
+
 if __name__ == '__main__':
     unittest.main()

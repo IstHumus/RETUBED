@@ -17,6 +17,12 @@ namespace PortTest
     //   driver    with the stand-in connected: the tab appears; a made-up firearm in the right hand sends the right
     //             controller's commands as its trigger moves; strength follows the setting; a shot and a hit pulse the
     //             headset motor; the toggles switch each off
+    //   loading   the first PSVR2 report (0.2.9): the effect of a pistol whose magazine goes in and chambers a round,
+    //             and of a derringer whose breech closes on its cartridges, did not reach the trigger; the same command
+    //             worked where it was sent anew between pulls. The stand-in passes a command on only when it differs
+    //             from its last one (as the toolkit's driver does) and can lose the controller's effect the way the
+    //             hardware did; the effect has to be back on the controller after the loading, after a while held
+    //             unchanged, and not be sent again while the trigger is inside a wall
     // Logs "[PortTest] psvr2: <check>: PASS|FAIL ..." and "[PortTest] psvr2: N passed, M failed".
     public sealed class RecompPsvr2Probe : MonoBehaviour
     {
@@ -29,15 +35,30 @@ namespace PortTest
             go.AddComponent<RecompPsvr2Probe>();
         }
 
+        // The toolkit's library and driver, and the controller: "last" is the last command sent; "passed" the last one
+        // the driver passed on (it ignores a command equal to it); "applied" what the controller's trigger does.
         sealed class Recorder : RecompPsvr2.IBackend
         {
             public readonly object gate = new object();
             public readonly List<string> log = new List<string>();
             public readonly byte[][] last = { new byte[RecompPsvr2.CommandBytes], new byte[RecompPsvr2.CommandBytes] };
+            readonly byte[][] passed = { new byte[RecompPsvr2.CommandBytes], new byte[RecompPsvr2.CommandBytes] };
+            readonly byte[][] applied = { new byte[RecompPsvr2.CommandBytes], new byte[RecompPsvr2.CommandBytes] };
+            readonly byte[] off = new byte[RecompPsvr2.CommandBytes];
             public readonly int[] triggerCalls = new int[2];
+            public readonly int[] againCalls = new int[2];
             public int rumble = -1, rumbleOn, closed;
 
             public bool Connect(out string note) { note = "stand-in"; return true; }
+
+            void Pass(int controller, byte[] command)
+            {
+                bool same = true;
+                for (int i = 0; i < RecompPsvr2.CommandBytes; i++) if (command[i] != passed[controller][i]) same = false;
+                if (same) return;   // the driver passes on changes only
+                Array.Copy(command, passed[controller], RecompPsvr2.CommandBytes);
+                Array.Copy(command, applied[controller], RecompPsvr2.CommandBytes);
+            }
 
             public int SetTrigger(int controller, byte[] command)
             {
@@ -45,10 +66,29 @@ namespace PortTest
                 {
                     Array.Copy(command, last[controller], RecompPsvr2.CommandBytes);
                     triggerCalls[controller]++;
+                    Pass(controller, command);
                     log.Add($"{(controller == 0 ? "L" : "R")}:{command[0]}/{command[8]}/{command[9]}/{command[10]}/{command[11]}");
                 }
                 return 0;
             }
+
+            public int SetTriggerAgain(int controller, byte[] command)
+            {
+                lock (gate)
+                {
+                    Array.Copy(command, last[controller], RecompPsvr2.CommandBytes);
+                    againCalls[controller]++;
+                    Pass(controller, off);
+                    Pass(controller, command);
+                    log.Add($"{(controller == 0 ? "L" : "R")} again:{command[0]}/{command[8]}/{command[9]}/{command[10]}/{command[11]}");
+                }
+                return 0;
+            }
+
+            /// <summary>The controller's effect is replaced by something else (the driver still counts it as passed).</summary>
+            public void Drop(int controller) { lock (gate) Array.Clear(applied[controller], 0, RecompPsvr2.CommandBytes); }
+
+            public string Applied(int controller) { lock (gate) return $"{applied[controller][0]}/{applied[controller][8]}/{applied[controller][9]}/{applied[controller][10]}/{applied[controller][11]}"; }
 
             public int SetRumble(byte hz)
             {
@@ -257,6 +297,56 @@ namespace PortTest
             bool ticked;
             lock (rec.gate) ticked = rec.log.Contains("R:3/0/4/80/0");
             Check("driver: break, reset tick, ready again", broke == "0/0/0/0/0" && ticked && again == "2/4/6/4/0", $"past the break {broke}; tick sent {ticked}; released {again}");
+
+            // ---- loading (strength 50%: 4). The pistol as psvr2_log.txt showed the G17: break 0.91 (position 8), reset 0.19
+            var pistol = new RecompPsvr2Triggers.Gun { held = true, live = true, breakRaw = 0.91f, resetRaw = 0.19f, magazine = 1 };
+            rightGun = pistol;
+            yield return Wait(0.6f);
+            string pistolEmpty = rec.Applied(1);
+            rec.Drop(1);
+            var pistolLoaded = pistol; pistolLoaded.magazine = 2; pistolLoaded.loaded = true;   // magazine in, a round chambered
+            rightGun = pistolLoaded;
+            yield return Wait(0.6f);
+            Check("loading: pistol, magazine in and a round chambered: the wall is back on the trigger", pistolEmpty == "2/6/8/4/0" && rec.Applied(1) == "2/6/8/4/0",
+                $"without a magazine {pistolEmpty}; lost on the controller while loading, then {rec.Applied(1)} (weapon 6-8 strength 4 wanted); sent again {rec.againCalls[1]} time(s)");
+
+            // the derringer as the log showed it: double action, break 0.90, reset 0.10; the breech closed on its cartridges
+            var derringer = new RecompPsvr2Triggers.Gun { held = true, live = true, doubleAction = true, breakRaw = 0.9f, resetRaw = 0.1f, actionOpen = true };
+            rightGun = derringer;
+            yield return Wait(0.6f);
+            string derringerOpen = rec.Applied(1);
+            rec.Drop(1);
+            var derringerClosed = derringer; derringerClosed.actionOpen = false; derringerClosed.loaded = true;
+            rightGun = derringerClosed;
+            yield return Wait(0.6f);
+            Check("loading: derringer, breech closed and loaded: the double-action pull is back on the trigger", derringerOpen == "5/1/8/1/4" && rec.Applied(1) == "5/1/8/1/4",
+                $"breech open {derringerOpen}; lost on the controller while closing it, then {rec.Applied(1)} (slope 1-8 strength 1-4 wanted)");
+
+            // not sent again while the finger is in the wall (sending it again there would reset the wall's break)
+            rightGun = pistolLoaded;
+            raw = 0.65f;
+            yield return Wait(0.6f);
+            int againBefore = rec.againCalls[1];
+            rec.Drop(1);
+            var pistolFired = pistolLoaded; pistolFired.loaded = false;
+            rightGun = pistolFired;
+            yield return Wait(0.6f);
+            string inWall = rec.Applied(1);
+            int againInWall = rec.againCalls[1] - againBefore;
+            raw = 0f;
+            yield return Wait(0.5f);
+            Check("loading: not sent again inside the wall, sent once the trigger is back", inWall == "0/0/0/0/0" && againInWall == 0 && rec.Applied(1) == "2/6/8/4/0",
+                $"trigger at 0.65 (wall 0.6-0.8): {inWall}, sent again {againInWall} time(s); released: {rec.Applied(1)}");
+
+            // held unchanged: sent again every few seconds
+            rightGun = pistolLoaded;
+            yield return Wait(0.6f);
+            rec.Drop(1);
+            yield return Wait(RecompPsvr2Triggers.AgainEvery + 0.7f);
+            Check("loading: an unchanged firearm in the hand gets its effect again within a few seconds", rec.Applied(1) == "2/6/8/4/0",
+                $"lost on the controller with nothing changing in the game, then {rec.Applied(1)} after {RecompPsvr2Triggers.AgainEvery + 0.7f:F1} s");
+            rightGun = semi;
+            yield return Wait(0.3f);
 
             int on0 = rec.rumbleOn;
             RecompPsvr2Triggers.TestShots++;

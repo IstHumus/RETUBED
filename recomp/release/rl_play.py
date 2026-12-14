@@ -326,12 +326,23 @@ def debug_start(data, stamp, game, argv, cfg):
         args = rl_debug.launch_argv(argv, rl_debug.paths(data, stamp)['log'])
         os.environ.update(rl_debug.env_additions(stamp))
         s = rl_debug.begin(data, stamp, game, args, openxr_runtime(), exe=cfg.get('exe') or 'RETUBED.exe',
-                           app=os.path.dirname(CONVERTER))
+                           app=os.path.dirname(CONVERTER), secrets=lambda: sound_key(cfg))
         log(f'debug session: {s.log} and {s.system}', also_stderr=False)
         return s, args
     except Exception as e:  # noqa: BLE001  (the record is extra: never the reason the game does not start)
         log(f'debug session: the PC record could not start ({e.__class__.__name__}: {e})', also_stderr=False)
         return None, args
+
+
+def sound_key(cfg):
+    """the FMOD bank key as launch.py derives it, in memory only: what a stall snapshot is searched for (rl_debug.py)"""
+    try:
+        sys.path.insert(0, cfg['kit_tools'])
+        import fmod_key
+        k = fmod_key.read_key(cfg['apk'], cfg['container'])
+        return [k, k.encode('latin1', 'ignore').decode('utf-8', 'ignore')] if k else []
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def debug_end(dbg, code):

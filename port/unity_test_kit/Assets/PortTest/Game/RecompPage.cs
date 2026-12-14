@@ -88,6 +88,7 @@ namespace PortTest
             ? new[] { "Left Eye", "Right Eye (default)" } : new[] { "Left Eye (default)", "Right Eye" };
         public static readonly string[] LensLabels = { "Rectilinear", "Barrel" };
         public static readonly string[] MotionBlurLabels = { "Off", "Low", "High" };
+        public static readonly string[] ShakeLabels = { "Off", "Low", "High" };
         public static readonly string[] WindowModeLabels = { "Full Screen", "Borderless Windowed", "Windowed" };
 
         const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
@@ -99,7 +100,8 @@ namespace PortTest
             public ConfiguRApp Owner;
             public Button Tab, SpectatorTab;
             public FixedVendOSSlider MotionBlur;
-            public VendOSToggle Bloom, Chromatic, FilmGrain, DepthOfField, Shake, ScreenEffects;
+            public VendOSToggle Bloom, Chromatic, FilmGrain, DepthOfField, ScreenEffects;
+            public FixedVendOSSlider Shake;
             public readonly List<string> SpectatorRows = new List<string>();
             public VendOSToggle Spectator;
             public FreeVendOSSlider Smoothness, Fov;
@@ -226,7 +228,12 @@ namespace PortTest
             p.Chromatic = ToggleRow(p, RowChromatic, () => RecompSettings.Current.chromaticAberration, v => RecompSettings.Current.chromaticAberration = v);
             p.FilmGrain = ToggleRow(p, RowFilmGrain, () => RecompSettings.Current.filmGrain, v => RecompSettings.Current.filmGrain = v);
             p.DepthOfField = ToggleRow(p, RowDepthOfField, () => RecompSettings.Current.depthOfField, v => RecompSettings.Current.depthOfField = v);
-            p.Shake = ToggleRow(p, RowShake, () => RecompSettings.Current.cameraShake, v => RecompSettings.Current.cameraShake = v);
+            p.Shake = FixedRow(p, RowShake, ShakeLabels, () => RecompSettings.Current.CameraShakeLevel, i =>
+            {
+                if (i == RecompSettings.Current.CameraShakeLevel) return false;
+                RecompSettings.Current.CameraShakeLevel = i;
+                return true;
+            });
             p.ScreenEffects = ToggleRow(p, RowScreenEffects, () => RecompSettings.Current.screenEffects, v => RecompSettings.Current.screenEffects = v);
             foreach (var kv in p.Rows) p.SpectatorRows.Add(kv.Key);
 

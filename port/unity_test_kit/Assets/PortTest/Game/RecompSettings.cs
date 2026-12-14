@@ -37,6 +37,19 @@ namespace PortTest
         public float barrelStrength = 5f;          // 0..100, Barrel only
         // spectator-only post-processing and shake (RecompSpectatorFx): Off by default
         public bool bloom, chromaticAberration, filmGrain, depthOfField, cameraShake;
+        // the Camera Shake row is Off / Low / High (user, 2026-12-13): Low = the shake as it has been since its
+        // amplitudes were halved, High = twice that (the amplitudes and clamp before the halving). cameraShake stays
+        // whether there is any shake (a saved On keeps shaking as before: Low); cameraShakeStrength is 1 (Low) or 2 (High).
+        public float cameraShakeStrength = 1f;
+        public int CameraShakeLevel
+        {
+            get => !cameraShake ? 0 : cameraShakeStrength < 1.5f ? 1 : 2;
+            set
+            {
+                cameraShake = value > 0;
+                if (value > 0) cameraShakeStrength = value == 1 ? 1f : 2f;
+            }
+        }
         public enum MotionBlurMode { Off = 0, Camera = 1, CameraAndObjects = 2 }
         public int motionBlurMode = (int)MotionBlurMode.Off;
         // the Motion Blur row is Off / Low / High (user, 2026-12-09): High = Camera + Objects as before, Low = the same
@@ -73,7 +86,9 @@ namespace PortTest
         public int msaa = 0;                  // URP MSAA samples; 0 = Quest
         public int anisotropic = 0;           // 0 = Quest (per texture), 1 = forced on
         public int foveation = 0;             // RecompFoveation: 0 = off (Quest picture), 1 Low, 2 Medium, 3 High
-        public bool foveationEyeTracking = true;   // follow the eyes when the headset tracks them (else fixed)
+        public bool foveationEyeTracking = true;   // follow the eyes when the headset tracks them (else fixed). The OpenXR eye
+                                                   // gaze input is only in a session started with this on and foveation not
+                                                   // Off (RecompEyeGaze); the default (foveation Off) never has it
         // not on the page (recomp_settings.json only): turn the rate image upside down. For a headset runtime whose eye
         // pictures turn out to be stored the other way up than the desktop's (the sharp spot then moves down when the eyes
         // look up); could not be checked without eye-tracking hardware
@@ -132,6 +147,7 @@ namespace PortTest
             if (motionBlur) { if (motionBlurMode == (int)MotionBlurMode.Off) motionBlurMode = (int)MotionBlurMode.Camera; motionBlur = false; }
             if (motionBlurMode < 0 || motionBlurMode > 2) motionBlurMode = (int)MotionBlurMode.Off;
             motionBlurStrength = !float.IsNaN(motionBlurStrength) && motionBlurStrength < 0.75f ? 0.5f : 1f;
+            cameraShakeStrength = !float.IsNaN(cameraShakeStrength) && cameraShakeStrength >= 1.5f ? 2f : 1f;
             if (lens != (int)Lens.Rectilinear && lens != (int)Lens.Barrel) lens = (int)Lens.Barrel;
             if (float.IsNaN(barrelStrength)) barrelStrength = 5f;
             barrelStrength = Mathf.Round(Mathf.Clamp(barrelStrength, 0f, 100f));
@@ -229,7 +245,7 @@ namespace PortTest
         public static void SaveNow() => Current.Save(FilePath);
 
         public override string ToString() =>
-            $"spectator {spectator}, smoothness {smoothness}, fov {fov}, eye {(Eye)eye}, lens {(Lens)lens}{(lens == 1 ? $" {barrelStrength}" : "")}, fx mb {(MotionBlurMode)motionBlurMode} x{motionBlurStrength:0.#} bloom {bloom} ca {chromaticAberration} grain {filmGrain} dof {depthOfField} shake {cameraShake} screen {screenEffects}, frame cap {(spectatorFrameCap > 0 ? spectatorFrameCap.ToString() : "unlimited")}, vsync {vsync}, mirrorEye {(mirrorEye < 0 ? "default" : ((MirrorEye)mirrorEye).ToString())}, " +
+            $"spectator {spectator}, smoothness {smoothness}, fov {fov}, eye {(Eye)eye}, lens {(Lens)lens}{(lens == 1 ? $" {barrelStrength}" : "")}, fx mb {(MotionBlurMode)motionBlurMode} x{motionBlurStrength:0.#} bloom {bloom} ca {chromaticAberration} grain {filmGrain} dof {depthOfField} shake {(cameraShake ? (cameraShakeStrength >= 1.5f ? "High" : "Low") : "Off")} screen {screenEffects}, frame cap {(spectatorFrameCap > 0 ? spectatorFrameCap.ToString() : "unlimited")}, vsync {vsync}, mirrorEye {(mirrorEye < 0 ? "default" : ((MirrorEye)mirrorEye).ToString())}, " +
             $"graphics lod x{lodBiasScale}, renderScale {(renderScale > 0f ? renderScale.ToString("0.##") : "Quest")}, msaa {(msaa > 0 ? msaa.ToString() : "Quest")}, aniso {(anisotropic == 1 ? "forced" : "Quest")}, " +
             $"window {(WindowMode)windowMode} {(width > 0 ? $"{width}x{height}" : "native")} @ {(refreshDenominator > 0 ? $"{(double)refreshNumerator / refreshDenominator:0.##} Hz" : "highest")}, windowed {windowedWidth}x{windowedHeight}";
     }

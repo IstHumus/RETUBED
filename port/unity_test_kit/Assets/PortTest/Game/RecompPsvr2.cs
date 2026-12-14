@@ -32,7 +32,12 @@ namespace PortTest
     //   3 vibration     position 0-9, amplitude 0-8, frequency Hz
     //   5 slope         start, end, start strength 1-8, end strength 1-8: resistance that grows along the pull
     // Positions are tenths of the trigger's travel. All calls go through a worker thread (the library waits on the
-    // driver), and only when the wanted state changes.
+    // driver), and only when the wanted state changes, or when RecompPsvr2Triggers asks for an effect to be sent again.
+    // Sending again: the toolkit's driver passes a command on to the controller only when it differs from the last one
+    // it passed (TriggerEffectManager compares them), so an unchanged effect that something else replaced on the
+    // controller is never put back by sending it once more. Sending again is therefore "off, then the effect" back to
+    // back: the two normally land between two of the driver's reports to the controller (one every 10.7 ms), so only
+    // the effect reaches it; at worst the off lasts one report. It is only done with the trigger at rest.
     //
     // Diagnostics (for testers with the hardware): psvr2_log.txt in the game's data folder records the search for the
     // library, every connection result and every command with its result code (RecompPsvr2Log).
@@ -99,6 +104,8 @@ namespace PortTest
             /// <summary>Connect; false with a reason when the driver cannot be reached now.</summary>
             bool Connect(out string note);
             int SetTrigger(int controller, byte[] command);
+            /// <summary>Make the driver apply this (unchanged) command to the controller again.</summary>
+            int SetTriggerAgain(int controller, byte[] command);
             int SetRumble(byte hz);
             void Close();
         }
@@ -132,6 +139,8 @@ namespace PortTest
         // wanted (main thread writes, worker reads under the lock)
         static Effect wantLeft, wantRight;
         static byte wantRumble;
+        static readonly string[] againWhy = new string[2];     // send this controller's effect again, and why (null: no)
+        static readonly bool[] againQuiet = new bool[2];       // ... without a log line
 
         public static Effect WantedLeft { get { lock (gate) return wantLeft; } }
         public static Effect WantedRight { get { lock (gate) return wantRight; } }
@@ -223,12 +232,21 @@ namespace PortTest
                 }
                 Effect l, r;
                 byte hz;
-                lock (gate) { l = wantLeft; r = wantRight; hz = wantRumble; }
+                string againL, againR;
+                bool quietL, quietR;
+                lock (gate)
+                {
+                    l = wantLeft; r = wantRight; hz = wantRumble;
+                    againL = againWhy[0]; againR = againWhy[1]; quietL = againQuiet[0]; quietR = againQuiet[1];
+                    againWhy[0] = againWhy[1] = null;
+                }
                 try
                 {
                     int rc = 0;
                     if (dirtyAll || !l.Equals(sentLeft)) { l.Encode(cmd); int r1 = b.SetTrigger(0, cmd); rc |= r1; sentLeft = l; RecompPsvr2Log.Line($"send left trigger: {l} -> result {r1}"); }
+                    else if (againL != null && l.mode != 0) { l.Encode(cmd); int r1 = b.SetTriggerAgain(0, cmd); rc |= r1; if (!quietL) RecompPsvr2Log.Line($"send left trigger again ({againL}): {l} -> result {r1}"); }
                     if (dirtyAll || !r.Equals(sentRight)) { r.Encode(cmd); int r2 = b.SetTrigger(1, cmd); rc |= r2; sentRight = r; RecompPsvr2Log.Line($"send right trigger: {r} -> result {r2}"); }
+                    else if (againR != null && r.mode != 0) { r.Encode(cmd); int r2 = b.SetTriggerAgain(1, cmd); rc |= r2; if (!quietR) RecompPsvr2Log.Line($"send right trigger again ({againR}): {r} -> result {r2}"); }
                     if (dirtyAll || hz != sentRumble) { int r3 = b.SetRumble(hz); rc |= r3; sentRumble = hz; RecompPsvr2Log.Line($"send headset motor: {(hz == 0 ? "off" : hz + " Hz")} -> result {r3}"); }
                     dirtyAll = false;
                     failures = rc != 0 ? failures + 1 : 0;
@@ -280,6 +298,19 @@ namespace PortTest
                 wantRumble = hz;
             }
             if (changed) wake.Set();
+        }
+
+        /// <summary>Send a controller's wanted effect again although it has not changed (main thread; nothing is sent
+        /// while it is off, or when it changes before the worker gets to it). quiet: no log line.</summary>
+        public static void SendAgain(int controller, string why, bool quiet = false)
+        {
+            if (controller < 0 || controller > 1) return;
+            lock (gate)
+            {
+                againWhy[controller] = why ?? "asked";
+                againQuiet[controller] = quiet;
+            }
+            wake.Set();
         }
 
         void Update()
@@ -486,6 +517,15 @@ namespace PortTest
             }
 
             public int SetTrigger(int controller, byte[] command) => trigger((byte)controller, command);
+
+            readonly byte[] offCommand = new byte[CommandBytes];
+
+            // the driver passes on only a command that differs from its last one: off first, then the effect
+            public int SetTriggerAgain(int controller, byte[] command)
+            {
+                int rc = trigger((byte)controller, offCommand);
+                return rc != 0 ? rc : trigger((byte)controller, command);
+            }
 
             public int SetRumble(byte hz)
             {

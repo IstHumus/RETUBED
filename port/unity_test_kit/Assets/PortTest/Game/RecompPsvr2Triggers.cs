@@ -25,6 +25,24 @@ namespace PortTest
     //                                  ticks once and the wall returns; while an automatic fires: a buzz at its rate
     // The trigger has ten positions and the wall may only give way at positions 3..8, so a firearm that fires at the
     // very end of the pull gives way slightly before its shot. Where the firearm fires is not changed.
+    //
+    // Keeping the effect on the controller (first report from real hardware, RETUBED 0.2.9): an effect is sent once,
+    // when it changes, and the toolkit's driver also passes on only commands that differ from its last one. A firearm
+    // that is loaded in the hand (a magazine and a round chambered, a breech closed on its cartridges) keeps one
+    // unchanged effect from the moment it is picked up through all of its loading, and on the hardware that effect
+    // was not felt, while the same command felt right on a revolver and on an emptied pistol, whose effects are sent
+    // anew between pulls. Something below the game replaces the controller's effect (the loading's vibrations on that
+    // hand, which Sony's driver handles, are the likely cause; not confirmed). So the effect is sent again
+    // (RecompPsvr2.SendAgain), with the trigger at rest only:
+    //   - 0.15 s after the firearm in the hand changes state (picked up, magazine in or out, a round chambered or
+    //     fired, the action opened or closed, cocked, the safety) or after a shot of it, unless it was sent after that
+    //   - every 2 s while it is held (a safety net)
+    // "At rest" is before the wall of a "weapon" effect (re-applying it inside the wall would reset its break), and
+    // not deep into a pull for the effects that push back the same at every position.
+    //
+    // Shots: the game's event tracker (EventTracker "Shoot" from FirearmBase.Fire), counted for the hand whose main
+    // grip holds that firearm; it fires in every game mode (the play-stats shot counter read before does not count in
+    // the sandbox, where the automatic-fire buzz and the headset pulse per shot never came).
     // Headset motor (frequency only, no strength): a short pulse per shot of the player, a longer one when hurt; the
     // strength setting lengthens the pulses.
     public static class RecompPsvr2Triggers
@@ -38,6 +56,10 @@ namespace PortTest
             public bool automatic;     // burst or full auto selected
             public float breakRaw;     // physical trigger position of the break, 0..1
             public float resetRaw;     // physical trigger position of the reset
+            // the firearm's loading (written to psvr2_log.txt; a change sends the effect again)
+            public int magazine;       // 0 no magazine well, 1 none in it, 2 a magazine in
+            public bool loaded;        // a round in a chamber (any barrel, any chamber of a cylinder)
+            public bool actionOpen;    // slide / bolt back, breech or cylinder open
         }
 
         public struct Latch
@@ -49,6 +71,12 @@ namespace PortTest
         }
 
         public const float TickSeconds = 0.045f;
+
+        /// <summary>Seconds after a change of the firearm or a shot before its effect is sent again.</summary>
+        public const float AgainAfter = 0.15f;
+
+        /// <summary>Seconds between sends of an unchanged effect while a firearm is held.</summary>
+        public const float AgainEvery = 2f;
 
         /// <summary>Strength setting (0..1) -> the motor's 1..8.</summary>
         public static int Strength(float setting) => Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp01(setting) * 8f), 1, 8);
@@ -95,6 +123,19 @@ namespace PortTest
             return RecompPsvr2.Effect.Weapon(Mathf.Clamp(end - 2, 2, 7), end, strength);
         }
 
+        /// <summary>The physical trigger position up to which an effect may be sent again (-1: never): before the
+        /// wall of a "weapon" effect, which breaks once per pull; not deep into a pull for the others.</summary>
+        public static float AtRest(RecompPsvr2.Effect e)
+        {
+            switch (e.mode)
+            {
+                case 2: return e.a / 10f - 0.05f;
+                case 1:
+                case 5: return e.a / 10f + 0.05f;
+                default: return -1f;   // off; the vibrations are short and change by themselves
+            }
+        }
+
         // ------------------------------------------------------------------ reading a firearm
 
         const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
@@ -107,6 +148,8 @@ namespace PortTest
             public bool doubleAction, hammerKind;
             public FireControlGroup fcg;
             public float resetNrm;
+            public bool hasWell;             // takes a detachable magazine
+            public bool noActionState;       // IsActionOpen threw for this firearm: not asked again
         }
 
         static readonly Dictionary<int, Info> infos = new Dictionary<int, Info>();
@@ -163,7 +206,7 @@ namespace PortTest
                     bool simple = fcg.type == FireControlGroup.FCGType.Simplified;
                     info.hammerKind = fcg.type == FireControlGroup.FCGType.HammerDisconnector || fcg.type == FireControlGroup.FCGType.HammerSearDisconnector;
                     float reset = simple ? Get(fcg, "simpleTriggerResetPosNrm", 0.4f) : Get(fcg, "disconnectorHammerEngagePosNrm", 0.1f);
-                    info.doubleAction = Get(fcg, "isDoubleAction", false);
+                    info.doubleAction = fcg.IsDoubleAction;   // the game's own answer: only a hammer-sear-disconnector group is double action
                     info.breakRaw = Raw(info.remap, engage);
                     info.resetRaw = Raw(info.remap, Mathf.Clamp(reset, 0.02f, Mathf.Max(0.02f, engage - 0.1f)));
                 }
@@ -187,6 +230,11 @@ namespace PortTest
                     info.resetNrm = Get(f, "triggerResetPosition", 0.1f);
                     info.breakRaw = Raw(info.remap, 1f);
                     info.resetRaw = Raw(info.remap, Mathf.Clamp(info.resetNrm, 0.02f, 0.9f));
+                }
+                if (info.kind != 0)
+                {
+                    var wells = f.GetMagazineWells();
+                    info.hasWell = wells != null && wells.Length > 0;
                 }
             }
             catch (Exception ex)
@@ -235,13 +283,23 @@ namespace PortTest
             }
             g.live = cocked || info.doubleAction;
             g.doubleAction = info.doubleAction && !cocked;
+            // the loading: only reported (and a change sends the effect again); what the trigger does is unchanged
+            try { g.loaded = f.IsLoaded(); } catch (Exception) { }
+            if (!info.noActionState)
+            {
+                try { g.actionOpen = f.IsActionOpen(); }
+                catch (Exception) { info.noActionState = true; }
+            }
+            if (info.hasWell)
+            {
+                try { g.magazine = f.HasMagazineLocked() ? 2 : 1; } catch (Exception) { }
+            }
             return true;
         }
 
         // ------------------------------------------------------------------ per frame
 
         static Latch latchLeft, latchRight;
-        static int shotsSeen = -1;
         static float rumbleUntil;
         static int rumbleHz;
         static Player healthOf;
@@ -256,12 +314,15 @@ namespace PortTest
         static readonly string[] loggedGun = new string[2];
         static readonly bool[] loggedBroke = new bool[2];
 
+        static string Loading(in Gun g) =>
+            $"{(g.magazine == 2 ? "magazine in, " : g.magazine == 1 ? "no magazine, " : "")}{(g.loaded ? "loaded" : "empty")}, action {(g.actionOpen ? "open" : "closed")}";
+
         static void LogHand(int h, in Gun g, in Latch latch, float raw)
         {
             if (!RecompPsvr2Log.Open) return;
             string hand = h == 0 ? "left" : "right";
             string text = !g.held ? "no firearm (by its main grip)"
-                : $"{heldName[h]}: break at {g.breakRaw:F2} of the trigger (position {BreakZone(g.breakRaw)}), reset at {g.resetRaw:F2}; {(g.blocked ? "BLOCKED (safety / cannot pull)" : "free")}, {(g.live ? "live" : "nothing to release")}{(g.doubleAction ? ", double-action pull" : "")}{(g.automatic ? ", automatic" : "")}";
+                : $"{heldName[h]}: break at {g.breakRaw:F2} of the trigger (position {BreakZone(g.breakRaw)}), reset at {g.resetRaw:F2}; {(g.blocked ? "BLOCKED (safety / cannot pull)" : "free")}, {(g.live ? "live" : "nothing to release")}{(g.doubleAction ? ", double-action pull" : "")}{(g.automatic ? ", automatic" : "")}; {Loading(g)}";
             if (text != loggedGun[h])
             {
                 loggedGun[h] = text;
@@ -274,13 +335,143 @@ namespace PortTest
             }
         }
 
+        // ---- sending an unchanged effect again (see the top): per hand
+        static readonly RecompPsvr2.Effect[] wanted = new RecompPsvr2.Effect[2];
+        static readonly float[] sentAt = new float[2];       // when the effect wanted now was sent (changed, or sent again)
+        static readonly float[] againAt = new float[2];      // it is to be sent again at or after this time (0: no)
+        static readonly string[] againWhy = new string[2];
+        static readonly bool[] againPeriodic = new bool[2];
+        static readonly bool[] periodicLogged = new bool[2];
+        static readonly int[] heldState = new int[2];        // the firearm's state last frame (0: no firearm)
+
+        static int State(in Gun g) => 1 | (g.magazine << 1) | (g.loaded ? 8 : 0) | (g.actionOpen ? 16 : 0) | (g.live ? 32 : 0) | (g.blocked ? 64 : 0) | (g.doubleAction ? 128 : 0);
+
+        static string Changes(int was, int now)
+        {
+            var parts = new List<string>(3);
+            int wasMag = (was >> 1) & 3, nowMag = (now >> 1) & 3;
+            if (wasMag != nowMag && nowMag != 0) parts.Add(nowMag == 2 ? "magazine in" : "magazine out");
+            if (((was ^ now) & 8) != 0) parts.Add((now & 8) != 0 ? "loaded" : "emptied");
+            if (((was ^ now) & 16) != 0) parts.Add((now & 16) != 0 ? "action opened" : "action closed");
+            if (((was ^ now) & 32) != 0) parts.Add((now & 32) != 0 ? "cocked" : "released");
+            if (((was ^ now) & 64) != 0) parts.Add((now & 64) != 0 ? "blocked" : "unblocked");
+            if (((was ^ now) & 128) != 0) parts.Add((now & 128) != 0 ? "double action" : "single action");
+            return "after: " + string.Join(", ", parts);
+        }
+
+        static void Again(int h, float at, string why)
+        {
+            if (at <= againAt[h]) return;
+            againAt[h] = at;
+            againWhy[h] = why;
+            againPeriodic[h] = false;
+        }
+
+        static void Upkeep(int h, in Gun g, RecompPsvr2.Effect e, float raw, bool shot, float now)
+        {
+            if (!e.Equals(wanted[h]))
+            {
+                wanted[h] = e;
+                sentAt[h] = now;
+            }
+            if (!g.held)
+            {
+                heldState[h] = 0;
+                againAt[h] = 0f;
+                periodicLogged[h] = false;
+                return;
+            }
+            int st = State(g);
+            if (st != heldState[h])
+            {
+                Again(h, now + AgainAfter, heldState[h] == 0 ? "picked up" : Changes(heldState[h], st));
+                heldState[h] = st;
+            }
+            if (shot) Again(h, now + AgainAfter, "after a shot");
+            float rest = AtRest(e);
+            if (rest < 0f) return;
+            if (againAt[h] > 0f && sentAt[h] >= againAt[h]) againAt[h] = 0f;   // it changed after that anyway
+            if (againAt[h] <= 0f && now - sentAt[h] >= AgainEvery)
+            {
+                againAt[h] = now;
+                againWhy[h] = $"held unchanged for {AgainEvery:F0} s";
+                againPeriodic[h] = true;
+            }
+            if (againAt[h] <= 0f || now < againAt[h] || raw > rest) return;
+            string why = againWhy[h];
+            bool quiet = againPeriodic[h] && periodicLogged[h];
+            if (againPeriodic[h] && !periodicLogged[h])
+            {
+                periodicLogged[h] = true;
+                why += "; the next ones while this firearm is held are not logged";
+            }
+            RecompPsvr2.SendAgain(h, why, quiet);
+            sentAt[h] = now;
+            againAt[h] = 0f;
+        }
+
+        static void ForgetUpkeep()
+        {
+            for (int h = 0; h < 2; h++)
+            {
+                wanted[h] = default;
+                sentAt[h] = againAt[h] = 0f;
+                heldState[h] = 0;
+                periodicLogged[h] = false;
+            }
+        }
+
+        // ---- shots of the player: the game's event tracker
+        static EventTracker shotSource;
+        static readonly UnityEngine.Events.UnityAction<EventTracker.EventType, object, object[]> onTracked = OnTracked;
+        static readonly FirearmBase[] heldFirearm = new FirearmBase[2];
+        static readonly int[] pendingShots = new int[3];     // left hand, right hand, another held firearm
+        static int testShotsSeen;
+
+        static void OnTracked(EventTracker.EventType type, object source, object[] data)
+        {
+            if (type != EventTracker.EventType.Shoot) return;
+            var f = source as FirearmBase;
+            if (ReferenceEquals(f, null)) return;
+            if (ReferenceEquals(f, heldFirearm[0])) pendingShots[0]++;
+            else if (ReferenceEquals(f, heldFirearm[1])) pendingShots[1]++;
+            else
+            {
+                try { if (f != null && f.IsHeld()) pendingShots[2]++; }
+                catch (Exception) { }
+            }
+        }
+
+        static void BindShots()
+        {
+            EventTracker t;
+            try { t = Singleton<EventTracker>.I; } catch (Exception) { t = null; }
+            if (t == null) t = null;   // a destroyed one counts as none
+            if (ReferenceEquals(t, shotSource)) return;
+            if (!ReferenceEquals(shotSource, null))
+            {
+                try { shotSource.OnEventTracked?.RemoveListener(onTracked); } catch (Exception) { }
+            }
+            shotSource = t;
+            if (t == null) return;
+            try
+            {
+                if (t.OnEventTracked == null) t.OnEventTracked = new EventTracker.ParameterEvent();
+                t.OnEventTracked.AddListener(onTracked);
+            }
+            catch (Exception ex)
+            {
+                RecompPsvr2Log.Line("the game's shot events could not be followed: " + ex.Message + " (no per-shot effects)");
+            }
+        }
+
         /// <summary>Test seam: the firearm state of a hand instead of the game's (null = the game's).</summary>
         public static Func<Footlong.Input.XRHand, Gun?> TestGun;
 
         /// <summary>Test seam: the physical trigger of a hand instead of the controller's.</summary>
         public static Func<Footlong.Input.XRHand, float> TestRaw;
 
-        /// <summary>Test seam: count a shot of the player / an amount of damage taken.</summary>
+        /// <summary>Test seam: count a shot of the player (one for each hand's trigger) / an amount of damage taken.</summary>
         public static int TestShots;
 
         public static void TestDamage(float amount) => pendingDamage += amount;
@@ -291,13 +482,18 @@ namespace PortTest
             if (idle) return;
             idle = true;
             latchLeft = latchRight = default;
-            shotsSeen = -1;
             rumbleUntil = 0f;
             healthOf = null;
+            pendingShots[0] = pendingShots[1] = pendingShots[2] = 0;
+            heldFirearm[0] = heldFirearm[1] = null;
+            testShotsSeen = TestShots;
+            ForgetUpkeep();
         }
 
         static Gun HandGun(Player player, Footlong.Input.XRHand hand)
         {
+            int hi = hand == Footlong.Input.XRHand.Left ? 0 : 1;
+            heldFirearm[hi] = null;
             var test = TestGun?.Invoke(hand);
             if (test.HasValue) return test.Value;
             if (player == null) return default;
@@ -305,7 +501,6 @@ namespace PortTest
             var held = ih != null ? ih.HoldingInteractable : null;
             if (held == null || !held.TryGetComponent(out FirearmBase f)) return default;
             if (f.mainGrip == null || f.mainGrip.MainHoldingHand != ih) return default;
-            int hi = hand == Footlong.Input.XRHand.Left ? 0 : 1;
             if (!Read(f, out var g))
             {
                 if (RecompPsvr2Log.Open && loggedGun[hi] != "unreadable:" + f.name)
@@ -316,68 +511,14 @@ namespace PortTest
                 return default;
             }
             g.held = true;
+            heldFirearm[hi] = f;
             heldName[hi] = f.GetType().Name + " '" + f.name + "'";
             return g;
         }
 
-        // The player's shot counter: PlayStatsManager.Stats.ShotsFired. Its types hang on the game's save assembly, which
-        // the kit does not reference, so it is reached by name; the two getters are bound once per object (no garbage
-        // per frame).
-        static bool statsLooked;
-        static PropertyInfo statsInstance, statsData, statsShots;
-        static UnityEngine.Object statsManager;
-        static Func<object> getData;
-        static object boundData;
-        static Func<int> getShots;
-        static float statsNextLook;
-
-        static int ShotsFired(float now)
-        {
-            try
-            {
-                if (!statsLooked)
-                {
-                    statsLooked = true;
-                    var t = Type.GetType("Footlong.PlayStatsManager, Footlong");
-                    for (var x = t; x != null && statsInstance == null; x = x.BaseType) statsInstance = x.GetProperty("I", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-                    statsData = t?.GetProperty("Stats", BindingFlags.Public | BindingFlags.Instance);
-                    statsShots = statsData?.PropertyType.GetProperty("ShotsFired", BindingFlags.Public | BindingFlags.Instance);
-                    if (statsInstance == null || statsShots == null)
-                    {
-                        Debug.Log("[Recomp] psvr2: the game's shot counter was not found: no per-shot effects");
-                        RecompPsvr2Log.Line("the game's shot counter was not found: no per-shot effects (automatic-fire buzz, headset pulse per shot)");
-                    }
-                }
-                if (statsInstance == null || statsShots == null) return 0;
-                if (statsManager == null && now >= statsNextLook)
-                {
-                    statsNextLook = now + 1f;
-                    getData = null;
-                    getShots = null;
-                    boundData = null;
-                    statsManager = statsInstance.GetValue(null) as UnityEngine.Object;
-                    if (statsManager != null) getData = (Func<object>)Delegate.CreateDelegate(typeof(Func<object>), statsManager, statsData.GetGetMethod());
-                }
-                if (statsManager == null || getData == null) return 0;
-                object data = getData();
-                if (data == null) return 0;
-                if (!ReferenceEquals(data, boundData))
-                {
-                    boundData = data;
-                    getShots = (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), data, statsShots.GetGetMethod());
-                }
-                return getShots();
-            }
-            catch (Exception ex)
-            {
-                statsInstance = null;
-                Debug.Log("[Recomp] psvr2: the game's shot counter cannot be read: " + ex.Message);
-                return 0;
-            }
-        }
-
         public static void Tick(bool triggers, float triggerStrength, bool rumble, float rumbleStrength)
         {
+            if (idle) testShotsSeen = TestShots;
             idle = false;
             float now = Time.unscaledTime;
             var player = Singleton<Player>.I;
@@ -394,10 +535,14 @@ namespace PortTest
                 healthSeen = health;
             }
 
-            // shots of the player (the game's own counter)
-            int shots = TestShots + ShotsFired(now);
-            int newShots = shotsSeen < 0 ? 0 : Mathf.Max(0, shots - shotsSeen);
-            shotsSeen = shots;
+            // shots of the player since the last frame, per hand (the firearms seen in the hands last frame)
+            BindShots();
+            int test = Mathf.Max(0, TestShots - testShotsSeen);
+            testShotsSeen = TestShots;
+            int shotsL = pendingShots[0] + test, shotsR = pendingShots[1] + test;
+            int newShots = pendingShots[0] + pendingShots[1] + pendingShots[2] + test;
+            string shotText = newShots > 0 ? $"shot counted (left hand {pendingShots[0]}, right hand {pendingShots[1]}, another held firearm {pendingShots[2]}{(test > 0 ? ", test " + test : "")})" : null;
+            pendingShots[0] = pendingShots[1] = pendingShots[2] = 0;
 
             var input = Singleton<Footlong.Input>.I;
             RecompPsvr2.Effect left = RecompPsvr2.Effect.Off, right = RecompPsvr2.Effect.Off;
@@ -408,20 +553,21 @@ namespace PortTest
                 LastRight = HandGun(player, Footlong.Input.XRHand.Right);
                 float rawL = TestRaw != null ? TestRaw(Footlong.Input.XRHand.Left) : input.GetAxis1D(Footlong.Input.XRKeyCode.Trigger, Footlong.Input.XRHand.Left);
                 float rawR = TestRaw != null ? TestRaw(Footlong.Input.XRHand.Right) : input.GetAxis1D(Footlong.Input.XRKeyCode.Trigger, Footlong.Input.XRHand.Right);
-                if (newShots > 0)
-                {
-                    Shot(ref latchLeft, now);
-                    Shot(ref latchRight, now);
-                }
+                if (shotsL > 0) Shot(ref latchLeft, now);
+                if (shotsR > 0) Shot(ref latchRight, now);
                 left = Choose(LastLeft, rawL, ref latchLeft, strength, now);
                 right = Choose(LastRight, rawR, ref latchRight, strength, now);
                 LogHand(0, LastLeft, latchLeft, rawL);
                 LogHand(1, LastRight, latchRight, rawR);
+                Upkeep(0, LastLeft, left, rawL, shotsL > 0, now);
+                Upkeep(1, LastRight, right, rawR, shotsR > 0, now);
             }
             else
             {
                 latchLeft = latchRight = default;
                 LastLeft = LastRight = default;
+                heldFirearm[0] = heldFirearm[1] = null;
+                ForgetUpkeep();
             }
 
             if (rumble)
@@ -430,7 +576,7 @@ namespace PortTest
                 if (newShots > 0)
                 {
                     Pulse(20, Mathf.Lerp(0.03f, 0.12f, k), now);
-                    RecompPsvr2Log.Line($"shot counted ({newShots}): headset pulse 20 Hz for {Mathf.Lerp(0.03f, 0.12f, k) * 1000f:F0} ms");
+                    RecompPsvr2Log.Line($"{shotText}: headset pulse 20 Hz for {Mathf.Lerp(0.03f, 0.12f, k) * 1000f:F0} ms");
                 }
                 if (pendingDamage > 0f)
                 {
@@ -438,6 +584,7 @@ namespace PortTest
                     RecompPsvr2Log.Line($"hurt ({pendingDamage:F1} health): headset pulse 12 Hz for {Mathf.Lerp(0.12f, 0.45f, k) * 1000f:F0} ms");
                 }
             }
+            else if (shotText != null && triggers) RecompPsvr2Log.Line(shotText);
             pendingDamage = 0f;
             RecompPsvr2.Want(left, right, rumble && now < rumbleUntil ? rumbleHz : 0);
         }

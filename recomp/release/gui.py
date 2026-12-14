@@ -561,7 +561,7 @@ def cmd_logs(a):
 
 # Play (Debug) sessions (rl_debug.py): <data>\logs\debug\debug_<stamp>.log (the game's), _system.txt and _gpu.csv
 DEBUG_TAILS = (8 << 20, 4 << 20, 2 << 20, 1 << 20, 256 << 10)     # how much of a debug log's end is kept, tried in turn
-DEBUG_KEEP = re.compile(rb'^\d\d:\d\d:\d\d\.\d{3} f-?\d+ (STALL|EV|SLOW|SHOT|WRN|ERR|EXC|AST|CAP) ')
+DEBUG_KEEP = re.compile(rb'^\d\d:\d\d:\d\d\.\d{3} f-?\d+ (STALL|EV|SLOW|SHOT|ESHOT|HIT|DMG|DIE|WRN|ERR|EXC|AST|CAP) ')
 DEBUG_HEADER_END = b'=== end of header ==='
 
 
@@ -571,6 +571,11 @@ def debug_files(logs, stamp):
         p = os.path.join(logs, 'debug', n)
         if os.path.isfile(p):
             out.append((p, 'debug/' + n))
+    # stall snapshots (rl_debug.py): small ones go along; what each thread was in is in the system file anyway
+    for i in range(1, 9):
+        p = os.path.join(logs, 'debug', f'debug_{stamp}_stall{i}.dmp')
+        if os.path.isfile(p) and os.path.getsize(p) <= CRASH_DUMP_MAX:
+            out.append((p, f'debug/debug_{stamp}_stall{i}.dmp'))
     return out
 
 

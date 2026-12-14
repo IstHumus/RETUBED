@@ -27,7 +27,7 @@ namespace PortTest.OpenXR
         OpenxrExtensionStrings = HandExtension + " " + TimeExtension, Version = "0.0.1",
         Category = UnityEditor.XR.OpenXR.Features.FeatureCategory.Feature, FeatureId = featureId)]
 #endif
-    public class PortHandTracking : OpenXRFeature
+    public partial class PortHandTracking : OpenXRFeature
     {
         public const string featureId = "com.porttest.openxr.feature.handtracking";
         public const string HandExtension = "XR_EXT_hand_tracking";
@@ -134,10 +134,15 @@ namespace PortTest.OpenXR
 
         protected override void OnSessionCreate(ulong xrSession) { session = xrSession; }
 
-        protected override void OnAppSpaceChange(ulong xrSpace) { space = xrSpace; }
+        protected override void OnAppSpaceChange(ulong xrSpace)
+        {
+            space = xrSpace;
+            AppSpaceChanges++;   // PortHandTracking.Spaces.cs: the tracking diagnostics read it
+        }
 
         protected override void OnSessionDestroy(ulong xrSession)
         {
+            ReleaseSpaces();
             Release();
             session = 0;
             space = 0;
@@ -146,6 +151,7 @@ namespace PortTest.OpenXR
 
         protected override void OnInstanceDestroy(ulong xrInstance)
         {
+            ReleaseSpaces();
             Release();
             if (buffer != IntPtr.Zero) { Marshal.FreeHGlobal(buffer); buffer = IntPtr.Zero; }
             instance = 0;

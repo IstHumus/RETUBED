@@ -31,7 +31,9 @@ namespace PortTest
     //     and post-processing are left at full rate.
     //   - gaze: the XR input device with the EyeTracking characteristic (OpenXR XR_EXT_eye_gaze_interaction; the build
     //     enables the plugin's Eye Gaze Interaction feature), pose in tracking space. Not tracked, no device, or the
-    //     "Eye Tracking" lever off: fixed.
+    //     "Eye Tracking" lever off: fixed. The eye gaze input itself is only in the session when, at start, this lever
+    //     was on and Foveated Rendering was not Off (RecompEyeGaze: a refused eye gaze action costs every controller);
+    //     turned on during a session, the eyes are followed from the next start.
     //   - stereo is multi-pass in this build (one render per eye), so each eye has its own image and focus point.
     // Needs a graphics card and driver with per-tile shading rates (ShadingRateInfo.supportsPerImageTile); without it the
     // lever says so and does nothing.
@@ -110,7 +112,8 @@ namespace PortTest
 
         public static string Histogram(int eye) => $"1x1 {eyes[eye].histogram[0]}, 2x2 {eyes[eye].histogram[1]}, 4x4 {eyes[eye].histogram[2]} of {eyes[eye].tiles.x}x{eyes[eye].tiles.y} tiles";
         public static string Describe() => !Supported ? "not available: " + SupportNote
-            : level == 0 ? "off" : (GazeTracked ? "following the eyes" : GazeDeviceSeen && useGaze ? "fixed (eyes not tracked right now)" : "fixed");
+            : level == 0 ? "off" : (GazeTracked ? "following the eyes" : GazeDeviceSeen && useGaze ? "fixed (eyes not tracked right now)"
+                : useGaze && !RecompEyeGaze.InSession ? "fixed (eye gaze input not in this session: " + RecompEyeGaze.Status + ")" : "fixed");
 
         public static void CheckSupport()
         {
@@ -154,7 +157,9 @@ namespace PortTest
             }
             newLevel = Mathf.Clamp(newLevel, 0, Labels.Length - 1);
             if (newLevel != level || eyeTracking != useGaze)
-                Debug.Log($"[Recomp] foveation: {Labels[newLevel]}, eye tracking {(eyeTracking ? "used when the headset has it" : "not used")}{(Supported ? "" : " (no effect: " + SupportNote + ")")}");
+                Debug.Log($"[Recomp] foveation: {Labels[newLevel]}, eye tracking {(eyeTracking ? "used when the headset has it" : "not used")}" +
+                          $"{(eyeTracking && newLevel > 0 && RecompEyeGaze.Decided && !RecompEyeGaze.InSession ? " (the eye gaze input is not in this session; it is chosen at start: from the next start if the headset has it)" : "")}" +
+                          $"{(Supported ? "" : " (no effect: " + SupportNote + ")")}");
             level = newLevel;
             useGaze = eyeTracking;
             if (level == 0) { foreach (var e in eyes) e.Release(); GazeTracked = false; }
@@ -178,7 +183,7 @@ namespace PortTest
                 GazeDeviceSeen = true;
                 trackedAt = now;
             }
-            else if (useGaze && XRSettings.isDeviceActive)
+            else if (useGaze && RecompEyeGaze.InSession && XRSettings.isDeviceActive)
             {
                 if (!gazeDevice.isValid && now - devicesAt > 2f)
                 {

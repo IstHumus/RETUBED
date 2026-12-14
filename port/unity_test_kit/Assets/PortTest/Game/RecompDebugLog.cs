@@ -31,13 +31,17 @@ namespace PortTest
     //
     // Every line: "<local time> f<frame> <kind> <text>"; continuation lines begin with "    | ". Kinds:
     //   HB     once a second (main thread): frame times, CPU / GPU times when the player measures them, memory, scene,
-    //          game mode, Facility run, player position, counts (Sosigs, projectiles, particles, lights, sound channels),
-    //          XR session state, pause, spectator camera, shots in the last second
+    //          game mode, Facility run, player position, the head's up vector in the tracking space (RecompTrackingGuard),
+    //          counts (Sosigs, projectiles, particles, lights, sound channels), XR session state, pause, spectator camera,
+    //          shots in the last second
     //   STALL  the watchdog thread: the main thread has not moved for 250 ms (where it stopped, what happened last,
     //          memory), then once a second while it lasts, then "STALL over after N ms"
     //   SLOW   a frame over 50 ms, with the time spent in each part of the frame
     //   EV     events the moment they happen: scenes, game mode, Facility run and level, security alerts, pause, focus,
-    //          XR session and display, low memory, quality and resolution changes, explosions
+    //          XR session and display, low memory, quality and resolution changes, explosions, the tracking space
+    //          (RecompTrackingGuard: XR start, first valid head pose, tracking origin events, an upside-down space turned
+    //          upright, a head tilted over 60 degrees from the tracking space's up for over a second; the full state is
+    //          its "[Recomp] tracking:" LOG line, which the game's own log has too)
     //   SHOT   a shot from a player's firearm (at most 20 lines a second; the rest are counted in HB)
     //   LOG / WRN / ERR / EXC / AST   every Unity message, from any thread, with stack traces for the last four (one
     //          stack trace is written once; later ones that are the same name its number)
@@ -169,7 +173,7 @@ namespace PortTest
             Safe(Header, "header");
             Safe(Hook, "hooks");
             Raw(HeaderEnd);
-            Raw("lines: <local time> f<frame> <kind> <text>; kinds: HB heartbeat (1/s), STALL watchdog, SLOW frame over 50 ms, EV event, SHOT player shot, LOG/WRN/ERR/EXC/AST Unity messages");
+            Raw("lines: <local time> f<frame> <kind> <text>; kinds: HB heartbeat (1/s), STALL watchdog, SLOW frame over 50 ms, EV event, SHOT player shot, ESHOT a shot by anyone else, HIT / DMG / DIE the player hit, damaged, killed, LOG/WRN/ERR/EXC/AST Unity messages");
             watchdog = new Thread(Watch) { IsBackground = true, Name = "RETUBED debug watchdog", Priority = System.Threading.ThreadPriority.AboveNormal };
             watchdog.Start();
             var go = new GameObject("Recomp.DebugLog");
@@ -221,7 +225,7 @@ namespace PortTest
             lock (gate)
             {
                 if (writer == null) return;
-                if (capped && (kind == "HB" || kind == "LOG" || kind == "SHOT")) return;
+                if (capped && (kind == "HB" || kind == "LOG" || kind == "SHOT" || kind == "ESHOT")) return;
                 try
                 {
                     writer.Write(line);
@@ -427,9 +431,107 @@ namespace PortTest
                     Interlocked.Exchange(ref lastShotTicks, Stopwatch.GetTimestamp());
                     if (shotLines++ < 20) Line("SHOT", text);
                 }
-                else sosigShots++;
+                else
+                {
+                    // anyone else's shot (a Sosig's gun): written at once, not only counted, so the last moment before a
+                    // freeze is on disk (up to 40 lines a second)
+                    sosigShots++;
+                    if (enemyShotLines++ < 40)
+                    {
+                        Vector3 head = PlayerHead();
+                        string who = src != null ? src.GetType().Name + " '" + src.name + "'" : "?";
+                        Line("ESHOT", $"{who} at {V(p)}, {Vector3.Distance(p, head):0.0} m from the player's head");
+                    }
+                }
             }
             catch (Exception) { }
+        }
+
+        // ---- hits on the player: the game's own events of the Player (subscribed when a new Player appears)
+        static Player hookedPlayer;
+        static int enemyShotLines, hitLines;
+
+        static Vector3 PlayerHead()
+        {
+            try
+            {
+                var pl = Singleton<Player>.I;
+                if (pl != null && pl.Head != null) return pl.Head.position;
+            }
+            catch (Exception) { }
+            return Vector3.zero;
+        }
+
+        static void HookPlayer()
+        {
+            Player pl = null;
+            try { pl = Singleton<Player>.I; } catch (Exception) { }
+            if (pl == null || ReferenceEquals(pl, hookedPlayer)) return;
+            hookedPlayer = pl;
+            // by name: the events' data types live in game assemblies this code does not reference
+            foreach (var e in new[] { ("OnProjectileHit", nameof(OnPlayerProjectile)), ("OnMeleeHit", nameof(OnPlayerMelee)),
+                                      ("OnTakeDamage", nameof(OnPlayerDamage)), ("OnDie", nameof(OnPlayerDie)) })
+            {
+                try
+                {
+                    EventInfo ev = typeof(Player).GetEvent(e.Item1, BindingFlags.Public | BindingFlags.Instance);
+                    Type data = ev.EventHandlerType.GetGenericArguments()[0];
+                    MethodInfo m = typeof(RecompDebugLog).GetMethod(e.Item2, BindingFlags.NonPublic | BindingFlags.Static).MakeGenericMethod(data);
+                    ev.AddEventHandler(pl, Delegate.CreateDelegate(ev.EventHandlerType, m));
+                }
+                catch (Exception ex) { Event("player event " + e.Item1 + " not hooked: " + ex.GetType().Name); }
+            }
+        }
+
+        static void OnPlayerProjectile<T>(T data) { PlayerEvent("HIT", "projectile", data); }
+        static void OnPlayerMelee<T>(T data) { PlayerEvent("HIT", "melee", data); }
+        static void OnPlayerDamage<T>(T data) { PlayerEvent("DMG", "damage", data); }
+        static void OnPlayerDie<T>(T data) { PlayerEvent("DIE", "the player died", data); }
+
+        static void PlayerEvent(string kind, string what, object data)
+        {
+            try
+            {
+                if (kind != "DIE" && hitLines++ >= 40) return;
+                float health = Try(() => hookedPlayer != null ? hookedPlayer.CurrentHealth : -1f, -1f);
+                Line(kind, $"{what}: health now {health:0.#}; {Describe(data)}");
+            }
+            catch (Exception) { }
+        }
+
+        // the simple public fields and properties of a game value (numbers, flags, enums, vectors, object names)
+        static string Describe(object o)
+        {
+            if (o == null) return "(no data)";
+            var sb = new StringBuilder();
+            int n = 0;
+            void Add(string name, object v)
+            {
+                if (n >= 14) return;
+                string text;
+                if (v == null) return;
+                if (v is float f) text = f.ToString("0.###", CultureInfo.InvariantCulture);
+                else if (v is double d) text = d.ToString("0.###", CultureInfo.InvariantCulture);
+                else if (v is bool || v is int || v is uint || v is long || v is Enum) text = v.ToString();
+                else if (v is Vector3 v3) text = V(v3);
+                else if (v is UnityEngine.Object uo) text = uo != null ? uo.GetType().Name + " '" + uo.name + "'" : null;
+                else if (v is string str) text = str.Length > 40 ? str.Substring(0, 40) + "..." : str;
+                else return;
+                if (text == null) return;
+                if (n++ > 0) sb.Append(", ");
+                sb.Append(name).Append(' ').Append(text);
+            }
+            try
+            {
+                Type t = o.GetType();
+                foreach (FieldInfo fi in t.GetFields(BindingFlags.Public | BindingFlags.Instance))
+                    try { Add(fi.Name, fi.GetValue(o)); } catch (Exception) { }
+                foreach (PropertyInfo pi in t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                    if (pi.CanRead && pi.GetIndexParameters().Length == 0)
+                        try { Add(pi.Name, pi.GetValue(o, null)); } catch (Exception) { }
+            }
+            catch (Exception) { }
+            return n > 0 ? sb.ToString() : o.GetType().Name;
         }
 
         // the watchdog keeps watching: a shutdown that hangs is worth seeing too (its lines say the game is quitting)
@@ -647,6 +749,7 @@ namespace PortTest
         {
             long now = Stopwatch.GetTimestamp();
             frame = Time.frameCount;
+            if ((frame & 15) == 0) HookPlayer();
             if (frameStart != 0)
             {
                 double f = Stopwatch.Frequency / 1000.0;
@@ -920,6 +1023,7 @@ namespace PortTest
             sb.Append("; Facility ").Append(facText);
             var player = Try(() => playerField?.GetValue(null) as Player, null);
             if (player != null) sb.Append("; player at ").Append(Try(() => V(player.Head != null ? player.Head.position : player.transform.position), "?"));
+            sb.Append("; ").Append(Try(() => RecompTrackingGuard.HeartbeatText, "tracking ?"));
             sb.Append("; sosigs ").Append(sosigs).Append(", projectiles ").Append(projectiles).Append(" (ECS entities ").Append(entities)
               .Append("), particle systems playing ").Append(particlesPlaying).Append(" (").Append(particleCount).Append(" particles), lights ").Append(lights)
               .Append(" (").Append(shadowLights).Append(" with shadows), sound channels ").Append(fmodChannels).Append(" (").Append(fmodReal).Append(" real)");
@@ -940,7 +1044,7 @@ namespace PortTest
             minMs = double.MaxValue; maxMs = sumMs = 0;
             cpuSum = cpuMax = gpuSum = gpuMax = presentSum = renderThreadSum = 0; timingFrames = 0;
             mainSum = mainMax = loopSum = loopMax = 0; busyFrames = 0;
-            playerShots = sosigShots = explosions = shotLines = 0;
+            playerShots = sosigShots = explosions = shotLines = enemyShotLines = hitLines = 0;
         }
 
         static string V(Vector3 v) => $"({v.x:0.0}, {v.y:0.0}, {v.z:0.0})";

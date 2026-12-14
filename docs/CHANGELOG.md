@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.10, 2026-12-13
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- Fixed the game sometimes starting upside down on SteamVR. Recenter your playspace if you are still getting issues.
+- Fixed the zoom ring on variable scopes not turning.
+- Fixed controllers not being detected while an eye tracker is running.
+- Fixed PSVR2 adaptive triggers not working on loaded guns, and the trigger buzz and headset pulse in sandbox.
+- Fixed no-shoot targets in Rolling Block Accuracy counting as normal targets.
+- Camera Shake now has Off, Low, and High.
+- Debug mode now records more when the game freezes.
+
 ## 0.2.9, 2026-12-13
 
 For game build v200596 ("Update 2 - Patch 2").

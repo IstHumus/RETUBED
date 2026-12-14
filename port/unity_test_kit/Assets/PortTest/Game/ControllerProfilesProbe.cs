@@ -25,6 +25,9 @@ namespace PortTest
     // correction(profile) x OVR constant (#350 constant rebuilt from the binary's raw bits as in VrInputProbe; the
     // correction table is restated here from NOTES.md / recomp_controller_offsets.default.json), right hand mirrored,
     // Touch = the OVR constant exactly (bit-identical path). And the override file parser on a sample text.
+    // Eye trackers (RecompEyeGaze): per profile, a fake eye gaze device first must map to no profile and give no input,
+    // with the controllers still found after it; then the rule that keeps the OpenXR eye gaze input out unless
+    // foveation follows the eyes (defaults, every combination, the -pcvr-eye-gaze switch, this run's boot decision).
     // Summary: "[PortTest] controllers: SUMMARY n PASS, m FAIL, k GAP (expected gaps: ...)".
     public sealed partial class ControllerProfilesProbe : MonoBehaviour
     {
@@ -246,12 +249,23 @@ namespace PortTest
                 {
                     spec = d; left = Make(d); right = Make(d);
                     ControllerProfiles.ResetState();
+                    // an eye tracker's device first (the plugin's eye gaze device, RecompEyeGaze): it is never a
+                    // controller, gives the game no input, and the controllers that follow are still found
+                    var eye = EyeFake();
+                    ControllerProfiles.TestSource = h => h == Footlong.Input.XRHand.Left ? eye : right;
+                    yield return null; yield return null;
+                    var eyeProfile = ControllerProfiles.LeftProfile;
+                    string eyeInput = Active();
                     ControllerProfiles.TestSource = h => h == Footlong.Input.XRHand.Left ? left : right;
                     yield return null;
                     string k = d.key;
                     // detection
                     var detected = ControllerProfiles.LeftProfile;
                     Log(k, "detection", ControllerProfiles.Key(detected) == k ? "PASS" : "FAIL", $"device '{d.name}' ({d.profile}) -> profile {ControllerProfiles.Key(detected)}");
+                    bool eyeOk = eyeProfile == ControllerProfiles.Profile.Unknown && eyeInput == "none"
+                                 && ControllerProfiles.Key(ControllerProfiles.LeftProfile) == k && ControllerProfiles.Key(ControllerProfiles.RightProfile) == k;
+                    Log(k, "eye tracker device before the controllers", eyeOk ? "PASS" : "FAIL",
+                        $"'{eye.name}' -> profile {ControllerProfiles.Key(eyeProfile)}, game input {eyeInput}; then left {ControllerProfiles.Key(ControllerProfiles.LeftProfile)}, right {ControllerProfiles.Key(ControllerProfiles.RightProfile)}");
 
                     // grab: Grip down then held (InteractionHand.Update GetButtonDown / CheckIfShouldDrop GetButton)
                     foreach (var h in new[] { L, R })
@@ -364,6 +378,7 @@ namespace PortTest
 
             PoseChecks(devicePresent);
             ParserCheck();
+            EyeGazeChecks();
             Debug.Log($"[PortTest] controllers: SUMMARY {pass} PASS, {fail} FAIL, {gap} GAP{(failures.Count > 0 ? " - failed: " + string.Join("; ", failures) : "")} (expected gaps: KHR simple has select + menu only)");
         }
 
@@ -436,6 +451,84 @@ namespace PortTest
             var wm = t[(int)ControllerProfiles.Profile.Wmr];
             bool ok = n == 2 && ix.euler == new Vector3(-12.5f, 1f, 0f) && ix.position == new Vector3(0f, 0.002f, 0.015f) && wm.euler == new Vector3(3f, 0f, 0f) && wm.position == Vector3.zero;
             Log("override", "recomp_controller_offsets.json parser", ok ? "PASS" : "FAIL", $"{n} profiles read; index {ix.euler} {ix.position:F3}; wmr {wm.euler}");
+        }
+
+        // ------------------------------------------------------------------ eye gaze (RecompEyeGaze)
+        // the plugin's eye gaze device (EyeGazeInteraction's localized name; usages of its pose, none of a controller's)
+        static ControllerProfiles.FakeSource EyeFake()
+        {
+            var f = new ControllerProfiles.FakeSource { name = "Eye Tracking OpenXR", manufacturer = "" };
+            f.bools["IsTracked"] = true;
+            f.vectors3["DevicePosition"] = Vector3.zero;
+            f.vectors3["gazePosition"] = Vector3.zero;
+            return f;
+        }
+
+        // A refused eye gaze action costs every controller (the plugin attaches no action at all), so the eye gaze input
+        // is only used when foveation follows the eyes: the defaults, the decision for every combination, the switch,
+        // and what the boot decided in this run (automated: foveation Off, so the feature must be left out).
+        void EyeGazeChecks()
+        {
+            var def = new RecompSettings();
+            bool w = RecompEyeGaze.Decide(def.foveation, def.foveationEyeTracking, RecompEyeGaze.Mode.Auto, out string why);
+            Log("eyegaze", "default settings use no eye gaze input", !w ? "PASS" : "FAIL",
+                $"foveation {def.foveation}, follows eyes {def.foveationEyeTracking} -> {(w ? "used" : "not used")} ({why})");
+
+            int cases = 0;
+            var wrong = new List<string>();
+            foreach (var mode in new[] { RecompEyeGaze.Mode.Auto, RecompEyeGaze.Mode.On, RecompEyeGaze.Mode.Off })
+                for (int fov = 0; fov <= 3; fov++)
+                    foreach (bool eyes in new[] { false, true })
+                    {
+                        cases++;
+                        bool expected = mode == RecompEyeGaze.Mode.Off ? false : mode == RecompEyeGaze.Mode.On ? true : fov > 0 && eyes;
+                        if (RecompEyeGaze.Decide(fov, eyes, mode, out _) != expected) wrong.Add($"{mode}/{fov}/{eyes}");
+                    }
+            Log("eyegaze", "decision: only when foveation is on and follows the eyes", wrong.Count == 0 ? "PASS" : "FAIL",
+                wrong.Count == 0 ? $"{cases} combinations as expected" : "wrong for " + string.Join(", ", wrong));
+
+            var parse = new (string[] args, RecompEyeGaze.Mode mode)[]
+            {
+                (new string[0], RecompEyeGaze.Mode.Auto),
+                (new[] { "game.exe", "-pcvr-eye-gaze", "off" }, RecompEyeGaze.Mode.Off),
+                (new[] { "-PCVR-EYE-GAZE", "ON" }, RecompEyeGaze.Mode.On),
+                (new[] { "-pcvr-eye-gaze", "auto" }, RecompEyeGaze.Mode.Auto),
+                (new[] { "-pcvr-eye-gaze" }, RecompEyeGaze.Mode.Auto),
+                (new[] { "-pcvr-eye-gaze", "maybe" }, RecompEyeGaze.Mode.Auto),
+            };
+            var badParse = new List<string>();
+            foreach (var (a, m) in parse)
+                if (RecompEyeGaze.ParseSwitch(a) != m) badParse.Add($"[{string.Join(" ", a)}] -> {RecompEyeGaze.ParseSwitch(a)}");
+            Log("eyegaze", "-pcvr-eye-gaze on|off|auto", badParse.Count == 0 ? "PASS" : "FAIL",
+                badParse.Count == 0 ? $"{parse.Length} command lines read as expected" : string.Join("; ", badParse));
+
+            // this run's boot decision
+            var cur = RecompSettings.Current;
+            bool wantNow = RecompEyeGaze.Decide(cur.foveation, cur.foveationEyeTracking, RecompEyeGaze.SwitchMode, out string whyNow);
+            object feature = RecompEyeGaze.FindFeature(out string note);
+            string detail = $"status: {RecompEyeGaze.Status}; feature {note}";
+            if (!RecompEyeGaze.Decided) Log("eyegaze", "boot decision", "FAIL", "RecompEyeGaze.Boot did not run");
+            else if (wantNow) Log("eyegaze", "boot decision", "GAP", $"this run wants the eye gaze input ({whyNow}); {detail}");
+            else if (feature == null || Application.isEditor) Log("eyegaze", "boot decision", "GAP", $"no eye gaze feature to leave out here; {detail}");
+            else
+            {
+                bool ok = !RecompEyeGaze.Wanted && RecompEyeGaze.LeftOut && !RecompEyeGaze.InSession && !RecompEyeGaze.FeatureEnabled(feature);
+                Log("eyegaze", "boot decision: the eye gaze feature is left out", ok ? "PASS" : "FAIL",
+                    $"wanted {RecompEyeGaze.Wanted}, left out {RecompEyeGaze.LeftOut}, in session {RecompEyeGaze.InSession}, feature enabled now {RecompEyeGaze.FeatureEnabled(feature)}; {detail}");
+            }
+
+            // on a headset with an eye tracker: its device is never at a hand node (the game reads the hands by node)
+            var eyeDevices = new List<InputDevice>();
+            InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.EyeTracking, eyeDevices);
+            if (eyeDevices.Count > 0)
+            {
+                List<InputDevice> hands = new List<InputDevice>(), tmp = new List<InputDevice>();
+                InputDevices.GetDevicesAtXRNode(XRNode.LeftHand, tmp); hands.AddRange(tmp);
+                InputDevices.GetDevicesAtXRNode(XRNode.RightHand, tmp); hands.AddRange(tmp);
+                bool clash = eyeDevices.Exists(e => hands.Contains(e));
+                Log("eyegaze", "real eye tracker device not at a hand node", clash ? "FAIL" : "PASS",
+                    $"{eyeDevices.Count} eye device(s) ('{eyeDevices[0].name}'), {hands.Count} hand device(s)");
+            }
         }
     }
 }

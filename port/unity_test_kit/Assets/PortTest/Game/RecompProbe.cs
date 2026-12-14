@@ -455,7 +455,7 @@ namespace PortTest
                 ("Eye", typeof(FixedVendOSSlider)), ("Lens", typeof(FixedVendOSSlider)), ("Barrel Strength", typeof(FreeVendOSSlider)),
                 ("Spectator Preview", typeof(VendOSToggle)), ("Motion Blur", typeof(FixedVendOSSlider)), ("Bloom", typeof(VendOSToggle)),
                 ("Chromatic Aberration", typeof(VendOSToggle)), ("Film Grain", typeof(VendOSToggle)), ("Depth of Field", typeof(VendOSToggle)),
-                ("Camera Shake", typeof(VendOSToggle)), ("Screen Effects", typeof(VendOSToggle)),
+                ("Camera Shake", typeof(FixedVendOSSlider)), ("Screen Effects", typeof(VendOSToggle)),
                 ("Mirror Eye", typeof(FixedVendOSSlider)), ("Window Mode", typeof(FixedVendOSSlider)), ("Resolution", typeof(FreeVendOSSlider)),
                 ("Refresh Rate", typeof(FreeVendOSSlider)),
             };
@@ -484,7 +484,7 @@ namespace PortTest
                          && Mathf.Approximately(ValueOf(page.Refresh), page.Rates.Count - 1) && page.Rates.Count == rates.Count
                          && Mathf.Approximately(ValueOf(page.Lens), 1f) && Mathf.Approximately(ValueOf(page.BarrelStrength), 5f) && RecompSettings.Current.lens == 1
                          && !page.Preview.IsOn && !RecompPreview.On && RecompPreview.Instance == null
-                         && Mathf.Approximately(ValueOf(page.MotionBlur), 0f) && !page.Bloom.IsOn && !page.Chromatic.IsOn && !page.FilmGrain.IsOn && !page.DepthOfField.IsOn && !page.Shake.IsOn
+                         && Mathf.Approximately(ValueOf(page.MotionBlur), 0f) && !page.Bloom.IsOn && !page.Chromatic.IsOn && !page.FilmGrain.IsOn && !page.DepthOfField.IsOn && Mathf.Approximately(ValueOf(page.Shake), 0f)
                          && page.ScreenEffects.IsOn;
             Check("5 defaults: Off, 50, 75, Right Eye, Lens Rectilinear, Barrel Strength 40, build's mirror eye, Borderless Windowed, native size, highest rate", defOk,
                 $"spectator {page.Spectator.IsOn}, smoothness {ValueOf(page.Smoothness)}, fov {ValueOf(page.Fov)}, eye {ValueOf(page.Eye)}, lens {ValueOf(page.Lens)}, barrel {ValueOf(page.BarrelStrength)}, mirror {ValueOf(page.MirrorEye)} " +
@@ -1688,8 +1688,10 @@ namespace PortTest
             Footlong.PortCompat.PortGameEvents.RaiseShot(Near(0.5f), null);
             yield return MeasureShake(spec);
             float offAngle = shakeMaxAngle;
-            page.Shake.ToggleOn();
+            bool rowOk = page.Shake != null && Mathf.Approximately(SliderOf(page.Shake).maxValue, 2f);
+            SetValue(page.Shake, 1f);          // Low: the shake as it has been
             yield return Frames(2);
+            bool lowOk = RecompSettings.Current.cameraShake && RecompSettings.Current.CameraShakeLevel == 1 && Mathf.Approximately(RecompSpectatorFx.ShakeStrength, 1f);
 
             // own gun at arm's length (0.5 m), Smoothness 0
             SetValue(page.Smoothness, 0f);
@@ -1698,8 +1700,8 @@ namespace PortTest
             Footlong.PortCompat.PortGameEvents.RaiseShot(Near(0.5f), null);
             yield return MeasureShake(spec);
             float a0 = shakeMaxAngle, p0 = shakeMaxPos, s0 = shakeSettle;
-            Check("S1 shot 0.5 m away (own gun): quick subtle kick, halved in round 16 (0.05-0.35 deg; recomp15 measured 0.49 before halving), <= 4 mm, gone within 0.15 s; Off: none",
-                a0 >= 0.05f && a0 <= 0.35f && a0 <= RecompSpectatorFx.ClampRot + 0.01f && p0 <= RecompSpectatorFx.ClampPos + 1e-4f && s0 <= 0.15f + 0.034f && offAngle == 0f,
+            Check("S1 shot 0.5 m away (own gun), Low: quick subtle kick (0.05 deg up to the constant's 0.4 deg peak, which a fast frame rate samples almost fully), <= 4 mm, gone within 0.15 s; Off: none",
+                a0 >= 0.05f && a0 <= RecompSpectatorFx.ShotRot + 0.01f && a0 <= RecompSpectatorFx.ClampRot + 0.01f && p0 <= RecompSpectatorFx.ClampPos + 1e-4f && s0 <= 0.15f + 0.034f && offAngle == 0f,
                 $"peak {a0:0.000} deg, {p0 * 1000f:0.0} mm, last movement {s0 * 1000f:0} ms after the shot; toggle Off peak {offAngle:0.000} deg");
 
             // beyond the cut-off
@@ -1714,7 +1716,7 @@ namespace PortTest
             Footlong.PortCompat.PortGameEvents.RaiseExplosion(Near(RecompSpectatorFx.BlastCut + 1f), null);
             yield return MeasureShake(spec);
             float blastFar = shakeMaxAngle;
-            Check("S2 range: shot at 3 m none; explosion at 3 m a kick (halved: <= 0.12 deg; recomp15 0.16 before), at 6 m none", far == 0f && blast > 0.01f && blast <= 0.12f && blastFar == 0f,
+            Check("S2 range: shot at 3 m none; explosion at 3 m a kick (Low: up to the constants' 0.5 deg x the 3 m falloff 0.33 = 0.17 deg), at 6 m none", far == 0f && blast > 0.01f && blast <= 0.17f && blastFar == 0f,
                 $"shot 3 m {far:0.000} deg, explosion 3 m {blast:0.000} deg, explosion 6 m {blastFar:0.000} deg");
 
             // independent of Smoothness
@@ -1736,8 +1738,23 @@ namespace PortTest
                 $"damage call {damaged}, hits seen {RecompSpectatorFx.HitsSeen - hits}, peak {shakeMaxAngle:0.000} deg");
             Check("S5 the Head camera's pose (in its tracking space) is untouched by the shake", Vector3.Distance(head.transform.localPosition, headPos0) < 1e-5f && Quaternion.Angle(head.transform.localRotation, headRot0) < 0.001f,
                 $"head moved {Vector3.Distance(head.transform.localPosition, headPos0) * 1000f:0.000} mm, {Quaternion.Angle(head.transform.localRotation, headRot0):0.0000} deg in its playspace (world pose moved {Vector3.Distance(head.transform.position, headWorld0) * 1000f:0} mm: the playspace)");
+            // High: the same shot, the same random seed, twice the kick (the amplitudes before the halving)
+            SetValue(page.Shake, 2f);
+            yield return Frames(2);
+            bool highOk = RecompSettings.Current.cameraShake && RecompSettings.Current.CameraShakeLevel == 2 && Mathf.Approximately(RecompSpectatorFx.ShakeStrength, 2f);
+            RecompSpectatorFx.SeedRandom(7);
+            Footlong.PortCompat.PortGameEvents.RaiseShot(Near(0.5f), null);
+            yield return MeasureShake(spec);
+            float aHigh = shakeMaxAngle, pHigh = shakeMaxPos;
+            Check("S6 Camera Shake row: Off / Low / High; High is twice Low (same shot: sampled peak 1.5x to 2.5x, within twice the clamp)",
+                rowOk && lowOk && highOk && a0 > 0f && aHigh >= 1.5f * a0 && aHigh <= 2.5f * a0 && aHigh <= 2f * RecompSpectatorFx.ClampRot + 0.02f && pHigh <= 2f * RecompSpectatorFx.ClampPos + 2e-4f,
+                $"row options {(page.Shake != null ? SliderOf(page.Shake).maxValue + 1 : 0)}; Low: level set {lowOk}, peak {a0:0.000} deg; High: level set {highOk}, peak {aHigh:0.000} deg, {pHigh * 1000f:0.0} mm (ratio {(a0 > 0f ? aHigh / a0 : 0f):0.00})");
+            // a saved "On" from before the row had three options is Low
+            var oldOn = JsonUtility.FromJson<RecompSettings>("{\"cameraShake\":true}");
+            oldOn.Sanitize();
+            Check("S7 a Camera Shake saved as On before is Low now", oldOn.CameraShakeLevel == 1 && Mathf.Approximately(oldOn.cameraShakeStrength, 1f), $"level {oldOn.CameraShakeLevel}, strength {oldOn.cameraShakeStrength}");
             Log($"shake events seen so far from the game: shots {RecompSpectatorFx.ShotsSeen}, explosions {RecompSpectatorFx.ExplosionsSeen}, player hits {RecompSpectatorFx.HitsSeen}");
-            page.Shake.ToggleOff();
+            SetValue(page.Shake, 0f);
             yield return Frames(2);
         }
 

@@ -6218,6 +6218,28 @@
    "said": [
     "562: content files are opened for reading, shared: PackedFile.cs (2 opens)"
    ]
+  },
+  "563_ScopeMagnificationWheel_deadzone_masks.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/ScopeMagnificationWheel.cs": -1
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "563: ScopeMagnificationWheel.Update deadzone selects (facge) repaired, gap note dropped"
+   ]
+  },
+  "564_Challenge_StartGroup_target_types.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Challenge.cs": 7
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "564: Challenge.StartGroup copies the target settings into both kinds of spawned target, gap note dropped"
+   ]
   }
  }
 }

@@ -14,11 +14,16 @@ start:
     code and run time, the display-driver resets, crashes, and hangs Windows logged meanwhile (Event Log, read only),
     and the Windows Error Reporting and Unity crash reports of the session;
   * samples the graphics card's memory and the PC's free memory every 2 s with Windows' typeperf into
-    debug_<stamp>_gpu.csv (outside the game, so a frozen game does not stop it).
+    debug_<stamp>_gpu.csv (outside the game, so a frozen game does not stop it);
+  * watches the game's debug log for a stall (its watchdog's STALL lines): when the game has stood still for
+    STALL_DUMP_SECONDS, a snapshot of the game's threads is written to debug_<stamp>_stall<n>.dmp (a Windows minidump:
+    the threads' stacks and the list of loaded modules, not the game's memory), and what each thread was in (module +
+    offset) is added to the system file. A second one follows when the same stall lasts STALL_DUMP_AGAIN seconds.
 A session that did not end (the PC restarted, the start script was ended) is finished at the next debug start: the
 events since it began are added to its file.
-Never written: environment variables (the FMOD bank key is passed there), events of other programs (only display
-drivers, Windows crashes, and the game's own crash and hang events are kept), the PC's name, or crash dump contents.
+Never written: environment variables (the FMOD bank key is passed there; a stall snapshot is searched for it and any
+copy is blanked before the file is closed), events of other programs (only display drivers, Windows crashes, and the
+game's own crash and hang events are kept), the PC's name, or the contents of Windows' own crash dumps.
 Every query is read only, needs no administrator rights, and is quiet when Windows refuses it.
 Standard library only (the release's own Python).
 """
@@ -42,6 +47,10 @@ ENGINE_ARGS = ['-timestamps', '-log-memory-performance-stats']
 STAMP_ENV = 'RETUBED_LOG_STAMP'
 END_MARK = '--- end ---'
 SAMPLE_SECONDS = 2
+STALL_DUMP_SECONDS = 5        # a stall this long: the first snapshot of the game's threads
+STALL_DUMP_AGAIN = 30         # the same stall still going: one more
+STALL_DUMPS_MOST = 4          # per session
+STALL_LINE = re.compile(r' STALL (?:main thread stopped since .*?\((\d+) ms ago\)|still stopped: ([0-9.]+) s|(over) after)')
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 POWERSHELL = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0',
                           'powershell.exe')
@@ -515,6 +524,144 @@ def redact_pc_name(csv_path):
         pass
 
 
+# ------------------------------------------------------------------------------------------- stall snapshots
+def find_process(exe_path):
+    """the process id of the running program whose file is exe_path, or None"""
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype = ctypes.c_void_p
+    psapi = ctypes.windll.psapi
+    want = os.path.normcase(os.path.abspath(exe_path))
+    ids = (ctypes.c_uint32 * 4096)()
+    got = ctypes.c_uint32()
+    if not psapi.EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(got)):
+        return None
+    buf = ctypes.create_unicode_buffer(1024)
+    for pid in ids[:got.value // 4]:
+        h = k.OpenProcess(0x1000, False, pid)                       # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            continue
+        try:
+            n = ctypes.c_uint32(len(buf))
+            if k.QueryFullProcessImageNameW(ctypes.c_void_p(h), 0, buf, ctypes.byref(n)) and \
+                    os.path.normcase(buf.value) == want:
+                return pid
+        finally:
+            k.CloseHandle(ctypes.c_void_p(h))
+    return None
+
+
+def write_minidump(pid, path):
+    """A minidump of the process: its threads (stacks, registers) and its module list; no heap. True when written."""
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype = ctypes.c_void_p
+    k.CreateFileW.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x0410 | 0x0040, False, pid)                  # QUERY_INFORMATION | VM_READ | DUP_HANDLE
+    if not h:
+        return False
+    f = k.CreateFileW(path, 0x40000000, 0, None, 2, 0x80, None)     # GENERIC_WRITE, CREATE_ALWAYS
+    if not f or f == ctypes.c_void_p(-1).value:
+        k.CloseHandle(ctypes.c_void_p(h))
+        return False
+    try:
+        dbghelp = ctypes.WinDLL('dbghelp.dll')
+        kind = 0x0000 | 0x1000 | 0x0020                             # Normal | WithThreadInfo | WithUnloadedModules
+        ok = dbghelp.MiniDumpWriteDump(ctypes.c_void_p(h), pid, ctypes.c_void_p(f), kind, None, None, None)
+        return bool(ok)
+    except OSError:
+        return False
+    finally:
+        k.CloseHandle(ctypes.c_void_p(f))
+        k.CloseHandle(ctypes.c_void_p(h))
+
+
+def blank_in_file(path, secrets):
+    """every copy of a secret text in the file (as UTF-8 and as UTF-16) is overwritten with zero bytes; the count"""
+    forms = []
+    for sec in secrets or ():
+        if sec and len(sec) >= 6:
+            forms += [sec.encode('utf-8', 'ignore'), sec.encode('utf-16-le', 'ignore')]
+    if not forms:
+        return 0
+    with open(path, 'r+b') as f:
+        data = bytearray(f.read())
+        n = 0
+        for form in forms:
+            i = data.find(form)
+            while i >= 0:
+                data[i:i + len(form)] = bytes(len(form))
+                n += 1
+                i = data.find(form, i + len(form))
+        if n:
+            f.seek(0)
+            f.write(data)
+    return n
+
+
+INTERESTING = re.compile(r'^(amd|ati|nv|vulkan|vrclient|openvr|openxr|unityopenxr|steamxr|virtualdesktop|d3d|dxgi|'
+                         r'libovr|ovr|oculus|fmod|obs|gameoverlay|steamoverlay|unityplayer)', re.I)
+
+
+def minidump_threads(path, most_frames=28):
+    """What each thread of a minidump was in, without symbols: the module and offset of the instruction it stood at,
+    then the return addresses found on its stack that point into a loaded module (nearest first). Managed (Mono)
+    code has no module and does not show. Lines for the system file."""
+    import struct
+    with open(path, 'rb') as f:
+        d = f.read()
+    if d[:4] != b'MDMP':
+        return ['  (not a minidump)']
+    nstreams, dir_rva = struct.unpack_from('<II', d, 8)
+    streams = {}
+    for i in range(nstreams):
+        kind, size, rva = struct.unpack_from('<III', d, dir_rva + 12 * i)
+        streams[kind] = (rva, size)
+    mods = []
+    if 4 in streams:
+        rva = streams[4][0]
+        (n,) = struct.unpack_from('<I', d, rva)
+        for i in range(n):
+            base, size, _c, _t, name_rva = struct.unpack_from('<QIIII', d, rva + 4 + 108 * i)
+            (ln,) = struct.unpack_from('<I', d, name_rva)
+            name = d[name_rva + 4:name_rva + 4 + ln].decode('utf-16-le', 'replace')
+            mods.append((base, base + size, os.path.basename(name)))
+    mods.sort()
+
+    def where(addr):
+        for a, b, name in mods:
+            if a <= addr < b:
+                return f'{name}+0x{addr - a:X}'
+        return None
+    out = [f'  {len(mods)} modules loaded; third-party ones: ' +
+           ', '.join(sorted({m[2] for m in mods if INTERESTING.match(m[2]) and not m[2].lower().startswith('unityplayer')})[:40])]
+    if 3 not in streams:
+        return out + ['  (no thread list)']
+    rva = streams[3][0]
+    (n,) = struct.unpack_from('<I', d, rva)
+    quiet = 0
+    for i in range(n):
+        tid, _s, _pc, _p, _teb, stack_start, stack_size, stack_rva, ctx_size, ctx_rva = \
+            struct.unpack_from('<IIIIQQIIII', d, rva + 4 + 48 * i)
+        rip = struct.unpack_from('<Q', d, ctx_rva + 0xF8)[0] if ctx_size >= 0x100 else 0
+        frames = []
+        for off in range(0, min(stack_size, 64 * 1024) - 7, 8):
+            (v,) = struct.unpack_from('<Q', d, stack_rva + off)
+            w = where(v)
+            if w and (not frames or frames[-1] != w):
+                frames.append(w)
+                if len(frames) >= most_frames:
+                    break
+        at = where(rip) or f'0x{rip:X} (no module: managed or generated code)'
+        loud = i == 0 or any(INTERESTING.match(x) and not x.lower().startswith('unityplayer') for x in frames[:most_frames])
+        if loud:
+            out.append(f'  thread {tid}{" (the first thread: usually the main thread)" if i == 0 else ""}: at {at}')
+            out += ['      ' + x for x in frames]
+        else:
+            quiet += 1
+            out.append(f'  thread {tid}: at {at}; then ' + ', '.join(frames[:4]))
+    out.append(f'  {n} threads; {quiet} shown short (nothing but Windows, Unity, and Mono on their stacks)')
+    return out
+
+
 # ------------------------------------------------------------------------------------------- the session
 class Session:
     def __init__(self, data, stamp, game, launch_args, runtime, exe='RETUBED.exe', app=None, started=None):
@@ -525,6 +672,10 @@ class Session:
         self.dir, self.log, self.system, self.gpu = p['dir'], p['log'], p['system'], p['gpu']
         self.lock = threading.Lock()
         self.thread = self.sampler = None
+        self.secrets = None            # a function that returns texts a stall snapshot must not hold (the FMOD bank key)
+        self.watcher = None
+        self.stop = threading.Event()
+        self.dumps = []
 
     def write(self, lines):
         with self.lock:
@@ -551,7 +702,63 @@ class Session:
         self.sampler = start_sampler(self.gpu)
         self.thread = threading.Thread(target=self.before, name='debug before', daemon=True)
         self.thread.start()
+        if sys.platform == 'win32':
+            self.watcher = threading.Thread(target=self.watch_stalls, name='debug stalls', daemon=True)
+            self.watcher.start()
         return self
+
+    # the game's debug log is read as it grows; its watchdog says when the main thread stands still
+    def watch_stalls(self):
+        pos, taken, tail = 0, 0, b''           # taken: snapshots of the stall that is going on
+        while not self.stop.wait(0.5):
+            try:
+                with open(self.log, 'rb') as f:
+                    f.seek(pos)
+                    chunk = f.read()
+                    pos = f.tell()
+            except OSError:
+                continue
+            lines = (tail + chunk).split(b'\n')
+            tail = lines.pop()
+            for raw in lines:
+                m = STALL_LINE.search(raw.decode('utf-8', 'replace'))
+                if not m:
+                    continue
+                if m.group(3):
+                    taken = 0
+                    continue
+                seconds = float(m.group(2)) if m.group(2) else int(m.group(1)) / 1000.0
+                due = (taken == 0 and seconds >= STALL_DUMP_SECONDS) or (taken == 1 and seconds >= STALL_DUMP_AGAIN)
+                if due and len(self.dumps) < STALL_DUMPS_MOST:
+                    taken += 1
+                    self.snapshot(seconds)
+
+    def snapshot(self, seconds):
+        n = len(self.dumps) + 1
+        path = os.path.join(self.dir, f'debug_{self.stamp}_stall{n}.dmp')
+        lines = ['', f'--- stall snapshot {n} ({local_time(time.time())} local time): the game had stood still for {seconds:.0f} s ---']
+        try:
+            pid = find_process(os.path.join(self.game, self.exe))
+            if pid is None:
+                lines.append('the game\'s process was not found')
+            elif not write_minidump(pid, path):
+                lines.append('Windows did not write the snapshot')
+            else:
+                blanked = 0
+                try:
+                    blanked = blank_in_file(path, self.secrets() if self.secrets else None)
+                except Exception as e:  # noqa: BLE001  (a snapshot that cannot be checked is not kept)
+                    os.remove(path)
+                    lines.append(f'the snapshot could not be checked and was removed ({e.__class__.__name__})')
+                    self.write(lines)
+                    return
+                self.dumps.append(path)
+                lines.append(f'{os.path.basename(path)}: {os.path.getsize(path):,} bytes (threads\' stacks and the module list; '
+                             f'{blanked} copies of the sound key blanked). What each thread was in:')
+                lines += self.section('threads', lambda: minidump_threads(path))
+        except Exception as e:  # noqa: BLE001
+            lines.append(f'snapshot not taken ({e.__class__.__name__}: {e})')
+        self.write(lines)
 
     def release_lines(self):
         out = []
@@ -622,6 +829,9 @@ class Session:
 
     def finish(self, code):
         end = time.time()
+        self.stop.set()
+        if self.watcher:
+            self.watcher.join(30)
         stop_sampler(self.sampler)
         if self.thread:
             self.thread.join(120)
@@ -642,9 +852,12 @@ class Session:
         self.write(lines)
 
 
-def begin(data, stamp, game, launch_args, runtime, exe='RETUBED.exe', app=None):
-    """starts a debug session's outside record (returns at once: the slow parts run while the game starts)"""
-    return Session(data, stamp, game, launch_args, runtime, exe=exe, app=app).start()
+def begin(data, stamp, game, launch_args, runtime, exe='RETUBED.exe', app=None, secrets=None):
+    """starts a debug session's outside record (returns at once: the slow parts run while the game starts).
+    secrets: a function returning the texts a stall snapshot must not hold."""
+    s = Session(data, stamp, game, launch_args, runtime, exe=exe, app=app)
+    s.secrets = secrets
+    return s.start()
 
 
 if __name__ == '__main__':
