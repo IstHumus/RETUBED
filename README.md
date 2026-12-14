@@ -221,7 +221,7 @@ the game starts exactly as without this feature.
 - **Updates:** mods live in `recompdata\mods`, outside the game folder, so they survive RETUBED updates and
   rebuilds. A plugin made for one game build may need an update from its author after a game update.
 
-Mods are unsupported. Problems caused by mods are not RETUBED's to fix: before you report a problem, turn mods off
+Mods are unsupported. Problems caused by mods are not RETUBED's to fix. Before you report a problem, turn mods off
 and check that it still happens.
 
 ## Known issues
