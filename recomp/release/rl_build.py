@@ -53,6 +53,7 @@ CONVERTER = os.path.normpath(os.path.join(RECOMP, '..'))      # <converter> (the
 
 HEARTBEAT = 25            # seconds: RecompLauncher stops a step that prints nothing for an hour; we never go near that
 STAMP = 'rl_build_stamp.json'
+BYPASS = 'unsupported_build.json'   # <datadir>: the files the player chose to build from although the check refused them
 # the input ids of recomplauncher.json (wrong-input <id> reopens that row of Easy Setup)
 INPUT_APK, INPUT_DATA = 'game', 'content'
 EXIT = {'ok': 0, 'args': 2, 'wrong_input': 10, 'disk': 11, 'path': 12, 'release': 13, 'convert': 14, 'stopped': 15,
@@ -445,6 +446,7 @@ class Build:
         build = f'{g["build"]}'
         apk, data = self.a.apk, self.a.data
         prev = (stamp or {}).get('inputs', {})
+        self.built_from = prev
         if not apk or not os.path.isfile(apk):
             raise Stop(EXIT['wrong_input'], [(INPUT_APK, 'That file is not there any more. Pick the APK you copied off '
                                                      'your Quest (com.rustltd.h3vr2.apk).')])
@@ -453,18 +455,22 @@ class Build:
                                                      'you copied off your Quest.')])
         self.p.progress(0.002, 'Checking your APK')
         h, ident_apk = known_hash(apk, prev.get('apk'))
+        carry = None
         if h.upper() != g['apk_sha256'].upper():
             code, name = apk_version(apk)
             what = (f'version {name} (build v{code})' if name and code else f'build v{code}' if code else 'another build') \
                 + f' of the game (SHA-256 {h[:12]}...)'
             ours = f'version {g.get("version_name")} (build {build})' if g.get('version_name') else f'build {build}'
+            refuse_apk = Stop(EXIT['wrong_input'], [(INPUT_APK, f'This APK is {what}. This release of RETUBED converts only '
+                                                                f'{ours}. Update the game where the file came from, or '
+                                                                f'get the RETUBED release for your version.')])
             if getattr(self.a, 'any_build', False):
                 self.p.note(f'UNSUPPORTED BUILD, checks bypassed by the player: this APK is {what}; this release converts {ours}')
+            elif self.bypass_may_carry(h, code, name, g):
+                carry = (code, name, what, ours, refuse_apk)      # decided once the content file's hash is known
             else:
                 print(f'wrong-build {code or 0} {name or "?"}', flush=True)       # the window offers the bypass on this
-                raise Stop(EXIT['wrong_input'], [(INPUT_APK, f'This APK is {what}. This release of RETUBED converts only '
-                                                         f'{ours}. Update the game where the file came from, or '
-                                                         f'get the RETUBED release for your version.')])
+                raise refuse_apk
         if not data or not os.path.isfile(data):
             raise Stop(EXIT['wrong_input'], [(INPUT_DATA, 'That file is not there any more. Pick footlong.base.hdog from '
                                                       'the com.rustltd.h3vr2 folder you copied off your Quest.')])
@@ -477,6 +483,20 @@ class Build:
         self.p.progress(0.004, 'Checking the content file (2.8 GB)')
         hd, ident_data = known_hash(data, prev.get('data'))
         want = supported_container_sha256()
+        if not getattr(self.a, 'any_build', False) and (carry or hd.lower() != want.lower()):
+            # an earlier bypass carries over to this build (an update's rebuild, say) when the files are the very ones
+            # the player bypassed the check for and the APK is still the game version this release converts
+            code, name = (carry[0], carry[1]) if carry else apk_version(apk)
+            if self.bypass_carries(h, hd, code, name, g):
+                self.a.any_build = True
+                self.p.note('UNSUPPORTED BUILD, the player\'s earlier bypass carried over: the same files, and the APK is '
+                            f'version {name} (build v{code}), the version this release converts'
+                            + (f'; this APK is {carry[2]}; this release converts {carry[3]}' if carry else ''))
+            elif carry:
+                print(f'wrong-build {carry[0] or 0} {carry[1] or "?"}', flush=True)
+                raise carry[4]
+        if getattr(self.a, 'any_build', False) and (h.upper() != g['apk_sha256'].upper() or hd.lower() != want.lower()):
+            self.remember_bypass(h, hd, apk)
         if hd.lower() != want.lower() and getattr(self.a, 'any_build', False):
             self.p.note(f'UNSUPPORTED BUILD, checks bypassed by the player: the content file is not the supported one (SHA-256 {hd[:12]}...)')
         elif hd.lower() != want.lower():
@@ -486,6 +506,45 @@ class Build:
                                                       f'a Quest with build {build} installed, after the game has '
                                                       f'finished its download.')])
         return {'apk': dict(ident_apk, sha256=h.upper()), 'data': dict(ident_data, sha256=hd.lower())}
+
+    # -- the bypass of the build check, remembered for later builds of the same files
+    @staticmethod
+    def version_is_ours(code, name, g):
+        """the APK says it is the game version this release converts (its file differs: repacked or re-signed)"""
+        if not code or f'v{code}' != f'{g.get("build")}':
+            return False
+        return not g.get('version_name') or name == g.get('version_name')
+
+    def bypassed_before(self):
+        """the file pairs (APK hash, content hash) the player has bypassed the check for: the record of this folder,
+        and the files the game here was last built from (a finished build from files the check refuses can only have
+        been a bypassed one: games built by a release from before the record are covered that way)"""
+        pairs = []
+        rec = load_json(os.path.join(self.data, BYPASS))
+        built = getattr(self, 'built_from', None) or {}
+        for a, d in ((rec or {}).get('apk_sha256') if isinstance(rec, dict) else None,
+                     (rec or {}).get('data_sha256') if isinstance(rec, dict) else None), \
+                    ((built.get('apk') or {}).get('sha256'), (built.get('data') or {}).get('sha256')):
+            if a and d:
+                pairs.append((f'{a}'.upper(), f'{d}'.lower()))
+        return pairs
+
+    def bypass_may_carry(self, apk_hash, code, name, g):
+        return self.version_is_ours(code, name, g) and any(a == apk_hash.upper() for a, _ in self.bypassed_before())
+
+    def bypass_carries(self, apk_hash, data_hash, code, name, g):
+        return self.version_is_ours(code, name, g) and (apk_hash.upper(), data_hash.lower()) in self.bypassed_before()
+
+    def remember_bypass(self, apk_hash, data_hash, apk):
+        code, name = apk_version(apk)
+        try:
+            os.makedirs(self.data, exist_ok=True)
+            write_json(os.path.join(self.data, BYPASS), {
+                'apk_sha256': apk_hash.upper(), 'data_sha256': data_hash.lower(), 'version_code': code,
+                'version_name': name, 'release': self.release.get('version') if getattr(self, 'release', None) else None,
+                'when': time.strftime('%Y-%m-%dT%H:%M:%S')})
+        except OSError as e:
+            self.p.note(f'the bypass could not be remembered for later builds: {e}')
 
     def check_space(self):
         os.makedirs(self.data, exist_ok=True)

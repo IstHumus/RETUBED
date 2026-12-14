@@ -83,6 +83,21 @@ support for it.
   folder**). **Zip my logs...** includes it.
 - Mods are not supported: problems caused by mods are not RETUBED's to fix.
 
+## "The VR session was lost"
+
+"The VR session was lost: the VR runtime reported an error and stopped, and the game was closed." The VR runtime
+(the part of your PC VR app that games talk to) ended the game's VR session, usually with an error it reports to the
+game. That is not a crash of the game itself. Without a VR session the game cannot finish shutting VR down and would
+stay frozen, so it waits a few seconds, writes what happened to its log, and closes.
+
+- Close and restart your PC VR app (Virtual Desktop's Streamer, SteamVR, or your headset's PC app), then start the
+  game again.
+- With Virtual Desktop: in the Streamer's options, switch its OpenXR runtime from Virtual Desktop's own to SteamVR (or
+  the other way around). For one player, the game lost its VR session on the first shot in the Facility with Virtual
+  Desktop's own runtime and not with SteamVR.
+- If it happens again, send a debug log (below). The message, the runtime's error, and how long the game waited are
+  in the logs that **Zip my logs...** collects.
+
 ## The game freezes or crashes: send a debug log
 
 A debug start writes a detailed record of what the game is doing, many times a second, so that a freeze or a crash
@@ -172,13 +187,15 @@ you install yourself over Sony's SteamVR driver (see that project's own installa
 - **Headset vibration** needs a headset modified as the toolkit describes (that project warns it can damage the
   headset; it is your decision). The motor has no strength control, so *Vibration Strength* makes the pulses longer.
   A pulse comes with each of your shots and a longer one when you are hurt.
-- None of this was tested on a real PSVR2. A Sony app update can break the toolkit until it is updated; the game
-  then simply shows no tab. `RETUBED.exe -- -pcvr-no-psvr2` keeps the game from looking for the toolkit at all.
+- We have no PSVR2 ourselves: this was written from the toolkit's documentation and is checked with players' logs. A
+  Sony app update can break the toolkit until it is updated; the game then simply shows no tab.
+  `RETUBED.exe -- -pcvr-no-psvr2` keeps the game from looking for the toolkit at all.
 
 **If it does not work, send the log.** Every time the game runs with a headset it writes `psvr2_log.txt` beside
 your saves (`AppData\LocalLow\RETUBED\RETUBED` in your Windows user folder; the run before is kept as
 `psvr2_log_prev.txt`). It says where the toolkit was looked for and what was found, the result of every connection
-attempt and of every command sent to the driver, and which firearm the game saw in each hand. It holds no user name.
+attempt and of every command sent to the driver, which firearm the game saw in each hand (or what else the hand
+held), and which hand each of your shots came from. It holds no user name.
 To try every effect in turn, start the game with `RETUBED.exe -- -pcvr-psvr2-test`: once the driver is connected
 each trigger effect plays for two seconds on the left controller, then on the right, then the headset motor runs at
 10, 15, 20, and 25 Hz. Pull both triggers slowly through their travel while it runs, then send the log with a note of
@@ -210,6 +227,19 @@ new and marked experimental.
 - **This mode could only be tested with a made-up gaze**, not with a real eye tracker. If the sharp spot moves down
   when you look up, set `"foveationFlipVertical": true` in `recomp_settings.json` (next to your saves) and tell us.
 - Shimmer on thin bright lines far from where you look is how the technique looks; a lower level reduces it.
+
+## The mouse pointer disappears over the game window
+
+That is on purpose: after two seconds without mouse movement the pointer is hidden over the game window, so it stays
+out of screen recordings. Move the mouse or press a button and it is back. To keep it always visible, start the game
+with `RETUBED.exe -- -pcvr-cursor-hide off`.
+
+## The mouse, keyboard, and gamepads do nothing in the game's menus
+
+That is on purpose: with a headset, the game's menus listen only to the headset's controllers, as on Quest. On the
+desktop, a click into the game window would otherwise press whatever part of a menu the headset happens to be looking
+at, and a setting could change by itself. To let the mouse, the keyboard, and gamepads reach the menus anyway, start the
+game with `RETUBED.exe -- -pcvr-desktop-ui on`.
 
 ## Known issues
 

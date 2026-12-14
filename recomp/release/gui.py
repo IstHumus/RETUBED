@@ -453,7 +453,8 @@ def log_sessions(data, game_logs=None, crashes=None):
         except ValueError:
             continue
         files = [(os.path.join(logs, n), 'launcher/' + n)]
-        for extra in (f'player_{m.group(1)}.log', f'player_{m.group(1)}.log.summary.txt'):
+        # .vrlost.txt: the game ended itself because the VR session was lost (RecompXrLossGuard; rl_play.VR_LOST_SUFFIX)
+        for extra in (f'player_{m.group(1)}.log', f'player_{m.group(1)}.log.summary.txt', f'player_{m.group(1)}.log.vrlost.txt'):
             p = os.path.join(logs, 'game', extra)
             if os.path.isfile(p):
                 files.append((p, 'engine/' + extra))

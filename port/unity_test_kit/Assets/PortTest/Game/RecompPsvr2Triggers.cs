@@ -26,14 +26,19 @@ namespace PortTest
     // The trigger has ten positions and the wall may only give way at positions 3..8, so a firearm that fires at the
     // very end of the pull gives way slightly before its shot. Where the firearm fires is not changed.
     //
-    // Keeping the effect on the controller (first report from real hardware, RETUBED 0.2.9): an effect is sent once,
-    // when it changes, and the toolkit's driver also passes on only commands that differ from its last one. A firearm
-    // that is loaded in the hand (a magazine and a round chambered, a breech closed on its cartridges) keeps one
-    // unchanged effect from the moment it is picked up through all of its loading, and on the hardware that effect
-    // was not felt, while the same command felt right on a revolver and on an emptied pistol, whose effects are sent
-    // anew between pulls. Something below the game replaces the controller's effect (the loading's vibrations on that
-    // hand, which Sony's driver handles, are the likely cause; not confirmed). So the effect is sent again
-    // (RecompPsvr2.SendAgain), with the trigger at rest only:
+    // Which firearm a hand holds (second report from real hardware, RETUBED 0.2.10; see FirearmInHand): the hand holds
+    // an Interactable, the firearm's own only while nothing is affixed to it. A magazine locked in its well, the barrel
+    // of a closed break action or derringer, or an attachment makes the game join the parts into one body (a
+    // CompoundRigidbody, the "Affixment Root", with an Interactable of its own), and the hand then holds that. Reading
+    // only the held Interactable found no firearm in those cases, so no effect was sent at all for a pistol with its
+    // magazine in or a closed breech loader (psvr2_log.txt: "no firearm (by its main grip)" while the same firearm
+    // fired, its shots counted as "another held firearm"). The firearm is found through the hand's grab point and the
+    // compound's parts now.
+    //
+    // Keeping the effect on the controller (first report, RETUBED 0.2.9, read then as the hardware dropping an unchanged
+    // effect; the second report showed those effects had never been sent, see above): an effect is sent once, when it
+    // changes, and the toolkit's driver also passes on only commands that differ from its last one. As a safety net
+    // the effect is still sent again (RecompPsvr2.SendAgain), with the trigger at rest only:
     //   - 0.15 s after the firearm in the hand changes state (picked up, magazine in or out, a round chambered or
     //     fired, the action opened or closed, cocked, the safety) or after a shot of it, unless it was sent after that
     //   - every 2 s while it is held (a safety net)
@@ -311,6 +316,10 @@ namespace PortTest
 
         // for psvr2_log.txt: what is held and what its trigger does, written when it changes
         static readonly string[] heldName = new string[2];
+        static readonly string[] holdsText = new string[2];   // the line when the hand holds something else (null: nothing)
+        static readonly FirearmBase[] namedFirearm = new FirearmBase[2];
+        static readonly string[] namedRoute = new string[2];
+        const string NoFirearm = "no firearm (by its main grip)";
         static readonly string[] loggedGun = new string[2];
         static readonly bool[] loggedBroke = new bool[2];
 
@@ -321,7 +330,7 @@ namespace PortTest
         {
             if (!RecompPsvr2Log.Open) return;
             string hand = h == 0 ? "left" : "right";
-            string text = !g.held ? "no firearm (by its main grip)"
+            string text = !g.held ? holdsText[h] ?? NoFirearm
                 : $"{heldName[h]}: break at {g.breakRaw:F2} of the trigger (position {BreakZone(g.breakRaw)}), reset at {g.resetRaw:F2}; {(g.blocked ? "BLOCKED (safety / cannot pull)" : "free")}, {(g.live ? "live" : "nothing to release")}{(g.doubleAction ? ", double-action pull" : "")}{(g.automatic ? ", automatic" : "")}; {Loading(g)}";
             if (text != loggedGun[h])
             {
@@ -437,10 +446,21 @@ namespace PortTest
             else if (ReferenceEquals(f, heldFirearm[1])) pendingShots[1]++;
             else
             {
-                try { if (f != null && f.IsHeld()) pendingShots[2]++; }
+                try
+                {
+                    if (f != null && f.IsHeld())
+                    {
+                        pendingShots[2]++;
+                        // which firearm, and which hand holds its main grip (a hand here means it was not found in that hand)
+                        var by = f.mainGrip != null ? f.mainGrip.MainHoldingHand : null;
+                        otherShot = $"'{f.name}', main grip held by {(by != null ? by.xrHand.ToString().ToLowerInvariant() + " hand" : "no hand")}";
+                    }
+                }
                 catch (Exception) { }
             }
         }
+
+        static string otherShot;
 
         static void BindShots()
         {
@@ -488,6 +508,116 @@ namespace PortTest
             heldFirearm[0] = heldFirearm[1] = null;
             testShotsSeen = TestShots;
             ForgetUpkeep();
+            ForgetLookUps();
+        }
+
+        static void ForgetLookUps()
+        {
+            Array.Clear(lookKey, 0, lookKey.Length);
+            for (int h = 0; h < 2; h++) { lookFound[h] = null; lookRoute[h] = null; holdsText[h] = null; namedFirearm[h] = null; namedRoute[h] = null; }
+        }
+
+        // ---- which firearm a hand holds by its main grip (see the top: the held Interactable can be a compound's)
+        static readonly List<FirearmBase> partFirearms = new List<FirearmBase>();
+        static readonly int[] lookKey = new int[2 * 3];             // per hand: held Interactable, grab point, compound parts
+        static readonly FirearmBase[] lookFound = new FirearmBase[2];
+        static readonly string[] lookRoute = new string[2];
+
+        static bool MainGripIn(FirearmBase f, InteractionHand ih) => f != null && f.mainGrip != null && f.mainGrip.MainHoldingHand == ih;
+
+        static CompoundRigidbody CompoundOf(Interactable held)
+        {
+            if (held.compound != null) return held.compound;
+            var root = held.Root;
+            return root != null ? root.compound : null;
+        }
+
+        /// <summary>The firearm whose main grip this hand holds, also when the hand holds the compound of a firearm and
+        /// what is affixed to it; route says how it was found (null: it is the held Interactable itself).</summary>
+        public static FirearmBase FirearmInHand(InteractionHand ih, out string route)
+        {
+            route = null;
+            var held = ih != null ? ih.HoldingInteractable : null;
+            if (held == null) return null;
+            // the firearm's own Interactable (nothing affixed)
+            if (held.TryGetComponent(out FirearmBase f) && MainGripIn(f, ih)) return f;
+            // the grab point the hand holds belongs to the firearm (the compound carries its parts' grab points)
+            var gp = ih.grabInfo.grabPoint;
+            if (gp != null)
+            {
+                f = gp.GetComponentInParent<FirearmBase>(true);
+                if (MainGripIn(f, ih))
+                {
+                    var c0 = CompoundOf(held);
+                    route = c0 != null ? $"through the compound '{c0.name}' of {c0.ChildCount()} parts" : $"through the grab point '{gp.name}'";
+                    return f;
+                }
+            }
+            // a part of the compound the hand holds
+            var c = CompoundOf(held);
+            if (c != null)
+            {
+                for (int i = 0; i < c.childBodies.Count; i++)
+                {
+                    var part = c.childBodies[i];
+                    if (part == null) continue;
+                    part.GetComponentsInChildren(true, partFirearms);
+                    foreach (var x in partFirearms)
+                    {
+                        if (!MainGripIn(x, ih)) continue;
+                        partFirearms.Clear();
+                        route = $"through the compound '{c.name}' of {c.ChildCount()} parts";
+                        return x;
+                    }
+                }
+                partFirearms.Clear();
+            }
+            return null;
+        }
+
+        // what a hand holds that is not a firearm by its main grip, for psvr2_log.txt
+        static string Holds(InteractionHand ih)
+        {
+            var held = ih.HoldingInteractable;
+            var sb = new System.Text.StringBuilder(NoFirearm);
+            sb.Append($"; holds '{held.name}'");
+            var gp = ih.grabInfo.grabPoint;
+            if (gp != null)
+            {
+                var owner = gp.GetComponentInParent<FirearmBase>(true);
+                sb.Append($" by the grab point '{gp.name}'");
+                if (owner != null) sb.Append($" of the firearm '{owner.name}' (its main grip is held by {(owner.mainGrip != null && owner.mainGrip.MainHoldingHand != null ? owner.mainGrip.MainHoldingHand.xrHand + " hand" : "no hand")})");
+            }
+            var c = CompoundOf(held);
+            if (c != null)
+            {
+                sb.Append($", a compound of {c.ChildCount()} parts:");
+                for (int i = 0; i < c.childBodies.Count && i < 6; i++)
+                    if (c.childBodies[i] != null) sb.Append($" '{c.childBodies[i].name}'");
+            }
+            return sb.ToString();
+        }
+
+        static FirearmBase LookUp(int hi, InteractionHand ih, out string route)
+        {
+            // looked up again only when what the hand holds changes (the held Interactable, its grab point, the parts)
+            var held = ih.HoldingInteractable;
+            var gp = held != null ? ih.grabInfo.grabPoint : null;
+            var c = held != null ? CompoundOf(held) : null;
+            int k0 = held != null ? held.GetInstanceID() : 0, k1 = gp != null ? gp.GetInstanceID() : 0, k2 = c != null ? c.ChildCount() + 1 : 0;
+            int b = hi * 3;
+            var known = lookFound[hi];
+            if (lookKey[b] == k0 && lookKey[b + 1] == k1 && lookKey[b + 2] == k2 && (known == null || MainGripIn(known, ih)))
+            {
+                route = lookRoute[hi];
+                return known;
+            }
+            lookKey[b] = k0; lookKey[b + 1] = k1; lookKey[b + 2] = k2;
+            var f = FirearmInHand(ih, out route);
+            lookFound[hi] = f;
+            lookRoute[hi] = route;
+            holdsText[hi] = f == null && held != null ? Holds(ih) : null;
+            return f;
         }
 
         static Gun HandGun(Player player, Footlong.Input.XRHand hand)
@@ -498,9 +628,9 @@ namespace PortTest
             if (test.HasValue) return test.Value;
             if (player == null) return default;
             var ih = player.GetInteractionHand(hand);
-            var held = ih != null ? ih.HoldingInteractable : null;
-            if (held == null || !held.TryGetComponent(out FirearmBase f)) return default;
-            if (f.mainGrip == null || f.mainGrip.MainHoldingHand != ih) return default;
+            if (ih == null) return default;
+            var f = LookUp(hi, ih, out string route);
+            if (f == null) return default;
             if (!Read(f, out var g))
             {
                 if (RecompPsvr2Log.Open && loggedGun[hi] != "unreadable:" + f.name)
@@ -512,7 +642,12 @@ namespace PortTest
             }
             g.held = true;
             heldFirearm[hi] = f;
-            heldName[hi] = f.GetType().Name + " '" + f.name + "'";
+            if (!ReferenceEquals(namedFirearm[hi], f) || !ReferenceEquals(namedRoute[hi], route))
+            {
+                namedFirearm[hi] = f;
+                namedRoute[hi] = route;
+                heldName[hi] = f.GetType().Name + " '" + f.name + "'" + (route != null ? " (held " + route + ")" : "");
+            }
             return g;
         }
 
@@ -541,8 +676,9 @@ namespace PortTest
             testShotsSeen = TestShots;
             int shotsL = pendingShots[0] + test, shotsR = pendingShots[1] + test;
             int newShots = pendingShots[0] + pendingShots[1] + pendingShots[2] + test;
-            string shotText = newShots > 0 ? $"shot counted (left hand {pendingShots[0]}, right hand {pendingShots[1]}, another held firearm {pendingShots[2]}{(test > 0 ? ", test " + test : "")})" : null;
+            string shotText = newShots > 0 ? $"shot counted (left hand {pendingShots[0]}, right hand {pendingShots[1]}, another held firearm {pendingShots[2]}{(pendingShots[2] > 0 && otherShot != null ? ": " + otherShot : "")}{(test > 0 ? ", test " + test : "")})" : null;
             pendingShots[0] = pendingShots[1] = pendingShots[2] = 0;
+            otherShot = null;
 
             var input = Singleton<Footlong.Input>.I;
             RecompPsvr2.Effect left = RecompPsvr2.Effect.Off, right = RecompPsvr2.Effect.Off;

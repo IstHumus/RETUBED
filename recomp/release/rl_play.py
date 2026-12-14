@@ -22,7 +22,8 @@ player's environment only (never on a command line, never printed or written), a
 the PC around it, in <data>\\logs\\debug (rl_debug.py; a normal start never loads it).
 Under RecompLauncher (RECOMPLAUNCHER=1) nothing is ever downloaded or updated; there is no self-update at all.
 A newer RETUBED is the window's business (RETUBED.exe, gui.py): nothing here looks for one.
-Exit codes: the game's own (0 = quit normally), 1 the game folder is incomplete, 2 unknown option, 20 not built yet,
+Exit codes: the game's own (0 = quit normally; 22610 = it ended itself because the VR session was lost and Unity's
+OpenXR shutdown did not come back, see vr_lost), 1 the game folder is incomplete, 2 unknown option, 20 not built yet,
 21 no OpenXR runtime. A log of this wrapper: <data>\\logs\\play_<time>.log (the game's own: <game>\\logs).
 """
 import json
@@ -248,6 +249,47 @@ def start_failure(data, since, code):
     return None
 
 
+EXIT_VR_LOST = 22610             # the game's own: RecompXrLossGuard.ExitCode (0x5852)
+VR_LOST_SUFFIX = '.vrlost.txt'    # its marker beside the engine log: RecompXrLossGuard.MarkerSuffix
+
+
+def read_vr_lost(path):
+    """RecompXrLossGuard's marker ('key: value' lines) as a dict, or None"""
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read(65536)
+    except OSError:
+        return None
+    out = {}
+    for line in text.splitlines():
+        k, sep, v = line.partition(': ')
+        if sep and k and all(c.islower() or c == '_' for c in k):
+            out[k] = v.strip()
+    return out
+
+
+def vr_lost(data, since, code):
+    """The game ended itself because the VR session was lost and Unity's OpenXR shutdown never came back
+    (RecompXrLossGuard: exit code EXIT_VR_LOST, a marker beside the engine log). Returns (one line for the window: it
+    shows what is said on stderr; the marker's lines for the play log) or None. Says what happened only."""
+    marker = None
+    path = engine_log_since(data, since)
+    if path and os.path.isfile(path + VR_LOST_SUFFIX):
+        marker = read_vr_lost(path + VR_LOST_SUFFIX)
+    if code != EXIT_VR_LOST and marker is None:
+        return None
+    marker = marker or {}
+    error = marker.get('last_xr_error') or ''
+    if marker.get('kind') == 'error' or error:
+        line = ('The VR session was lost: the VR runtime reported an error and stopped' + (f' ({error})' if error else '')
+                + ', and the game was closed.')
+    else:
+        line = 'The VR session was lost: the VR runtime stopped, and the game was closed.'
+    details = [f'VR session lost (exit code {code}): ' + ('; '.join(f'{k} {v}' for k, v in marker.items() if k != 'line')
+                                                         if marker else 'no marker beside the engine log')]
+    return line, details
+
+
 def main(argv=None):
     global _log
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -307,7 +349,12 @@ def main(argv=None):
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
         log(f'game finished with exit code {code}', also_stderr=False)
-        why = start_failure(data, began, code)
+        lost = vr_lost(data, began, code)
+        if lost:
+            for d in lost[1]:
+                log(d, also_stderr=False)
+            log(lost[0])
+        why = None if lost else start_failure(data, began, code)
         if why:
             log(why)
         mods_hint(data, code)

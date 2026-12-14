@@ -17,6 +17,25 @@ the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Ga
   fingercurl, psvr2, foveation, controllers, focuspause: the Recomp features, each with its own summary line
   trackingguard  Hub: an upside-down tracking space from the runtime (made-up head poses) is turned upright in the
              same frame and the turn comes off when the runtime's space is upright again  "trackingguard: 10 passed, 0 failed"
+  cursorhide  Hub: the mouse pointer over the game window is hidden after two seconds without mouse movement or a
+             button (a made-up mouse), comes back on movement, and stays with -pcvr-cursor-hide off
+                                                                                    "cursorhide: 8 passed, 0 failed"
+  uiinput    Hub: the game's menus take the headset's controllers only (RecompUiInput), with a made-up gamepad and
+             mouse on the game's own UI module (XRUIInputModule): without the limit a mouse click on the game window
+             presses the Recomp tab's Window Mode row seen through the camera (a player's report), the stick moves the
+             row and the south button presses the VSync button; with the limit (the probe stands in for "a headset is
+             in use") none of them does, XR input stays on; without a headset nothing is limited
+                                                                                    "uiinput: 10 passed, 0 failed"
+  xrlost    Hub: the VR-loss guard (RecompXrLossGuard) with a made-up clock, a made-up stopped main thread, and the
+             exit replaced by a recorder: it acts only after the plug-in's "Shutting down OpenXR." line in a session
+             with VR, not when the main thread moves on or the game quits; it ends the game once, with its reason line,
+             marker, and exit code, after the stop time, and in debug mode not before the launcher's stall snapshot
+                                                                                    "xrlost: 10 passed, 0 failed"
+  patrol     on request only (--only patrol): a Facility free-play level (default FLevel_Bunker1_InfectedReach;
+             --player-arg=-porttest-patrol-level --player-arg=FLevel_Bunker4_Habs for Habs): the nav mesh is built
+             with the game's agent settings, every patrol route is connected, unalerted hall patrols and squads of
+             Greydogs and Operators walk their routes and engage an enemy they see (port/REPAIRS.md #565, #566)
+                                                                                    "patrol: N passed, 0 failed"
   scopezoom  Hub: every variable scope's zoom, turned by a hand (left hand holds the scope, the right grabs the zoom
              ring or throw lever and turns about its axis): the ring follows, reaches both ends of the zoom curve, keeps
              the 5 degree deadzone; the lever changes and keeps its setting (port/REPAIRS.md #563)
@@ -67,15 +86,21 @@ PROBES = {   # name: (scene ref or None, extra flags, seconds, timeout, summary 
     'controllers': (HUB, ['-porttest-controllers'], 90, 300, r'controllers: SUMMARY (\d+) PASS, (\d+) FAIL'),
     'focuspause': (HUB, ['-porttest-focuspause'], 60, 200, r'\[PortTest\] focuspause: (\d+) passed, (\d+) failed'),
     'trackingguard': (HUB, ['-porttest-trackingguard'], 60, 200, r'\[PortTest\] trackingguard: (\d+) passed, (\d+) failed'),
+    'cursorhide': (HUB, ['-porttest-cursorhide'], 60, 200, r'\[PortTest\] cursorhide: (\d+) passed, (\d+) failed'),
+    'uiinput': (HUB, ['-porttest-uiinput'], 90, 300, r'\[PortTest\] uiinput: (\d+) passed, (\d+) failed'),
+    'xrlost': (HUB, ['-porttest-xrlost'], 60, 200, r'\[PortTest\] xrlost: (\d+) passed, (\d+) failed'),
     'scopezoom': (HUB, ['-porttest-scopezoom'], 240, 480, r'\[PortTest\] scopezoom: (\d+) passed, (\d+) failed'),
     'challengetargets': ('extref://footlong.base/SceneDef_ChallengesRange', ['-porttest-challengetargets'], 120, 360,
                          r'\[PortTest\] challengetargets: (\d+) passed, (\d+) failed'),
     'facility': (HUB, ['-porttest-facility'], 150, 300, r'\[PortTest\] hubmode: (\d+) passed, (\d+) failed'),
+    'patrol': (HUB, ['-porttest-facility', '-porttest-facility-mode', 'free', '-porttest-patrol'], 900, 1200,
+               r'\[PortTest\] patrol: (\d+) passed, (\d+) failed'),
     # on request only (--only mods, with --mods and --mod-plugin): BepInEx through UnityDoorstop, see run_mods_probe
     'mods': (HUB, [], 180, 360, r'\] mods: (\d+) passed, (\d+) failed'),
     'debuglog': (HUB, ['-recomp-debug', '-porttest-debug-stall', '-timestamps', '-log-memory-performance-stats'], 120, 300, r'\[PortTest\] debuglog: (\d+) passed, (\d+) failed'),
 }
-ON_REQUEST = {'mods'}       # never in the default list nor in probes_for(): it needs files staged for it
+ON_REQUEST = {'mods', 'patrol'}   # never in the default list nor in probes_for(): mods needs files staged for it;
+                                  # patrol takes 7 minutes and depends on the AI's own timing (run it for releases)
 # A run ends as soon as its result is in the log, not when its time is up (--full-time: as before). For a probe with
 # a summary line that is the line; for the two without one it is this line, then a while longer to see it holds.
 DONE = {

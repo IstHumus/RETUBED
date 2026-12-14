@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using Footlong;
 using UnityEngine;
 using ConfiguRApp = Footlong.VendOS.ConfiguR.ConfiguR;
@@ -23,6 +24,14 @@ namespace PortTest
     //             from its last one (as the toolkit's driver does) and can lose the controller's effect the way the
     //             hardware did; the effect has to be back on the controller after the loading, after a while held
     //             unchanged, and not be sent again while the trigger is inside a wall
+    //   compound  the second PSVR2 report (0.2.10): a pistol with its magazine locked in got no effect at all, because the
+    //             game then joins firearm and magazine into one body (CompoundRigidbody) and the hand holds that body's
+    //             Interactable, not the firearm's. Real M1911A1s on the desktop rig (DesktopRig, the right controller
+    //             put on the main grip, the grip squeezed: the game's own hover and grab): A picked up empty, then its
+    //             magazine locked in while held (MagazineWell's affix, VirtualRigidbody.TransferHolding); B magazine in
+    //             first, then picked up. Each must end with the hand holding the compound, the firearm found through
+    //             it, RETUBED 0.2.10's lookup (kept in the probe as the control) finding none, "magazine in", and the
+    //             firearm's effect wanted for the right trigger
     // Logs "[PortTest] psvr2: <check>: PASS|FAIL ..." and "[PortTest] psvr2: N passed, M failed".
     public sealed class RecompPsvr2Probe : MonoBehaviour
     {
@@ -120,6 +129,221 @@ namespace PortTest
         {
             float t0 = Time.realtimeSinceStartup;
             while (Time.realtimeSinceStartup - t0 < seconds) yield return null;
+        }
+
+        static Footlong.Content.ItemDef FindItem(string name)
+        {
+            foreach (var d in Footlong.Content.ContentLoadManager.GetAssetsOfType<Footlong.Content.ItemDef>())
+                if (d != null && d.name == name) return d;
+            return null;
+        }
+
+        static GameObject CompoundObject(Interactable held)
+        {
+            if (held == null) return null;
+            if (held.compound != null) return held.compound.gameObject;
+            var root = held.Root;
+            return root != null && root.compound != null ? root.compound.gameObject : null;
+        }
+
+        static string MagText(int m) => m == 2 ? "magazine in" : m == 1 ? "magazine well empty" : "no magazine well";
+
+        // RETUBED 0.2.10's lookup, kept as the control: the firearm on the held Interactable itself, by its main grip
+        static FirearmBase OldLookup(InteractionHand ih)
+        {
+            var held = ih != null ? ih.HoldingInteractable : null;
+            if (held == null || !held.TryGetComponent(out FirearmBase f)) return null;
+            return f.mainGrip != null && f.mainGrip.MainHoldingHand == ih ? f : null;
+        }
+
+        // the right controller (no headset: PCVRPlatform's pose override, as ChallengeProbe and GunAutopilot do)
+        Transform rightCtrl, ctrlParent;
+        bool setPoseOverride;
+
+        bool PrepareRightHand()
+        {
+            if (rightCtrl != null) return true;
+            var player = Singleton<Player>.I;
+            if (player == null) return false;
+            DesktopRig.Apply(player);
+            var driver = FindFirstObjectByType<HandTrackingDriver>();
+            rightCtrl = driver == null ? null : typeof(HandTrackingDriver).GetField("rightController", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(driver) as Transform;
+            if (rightCtrl == null) return false;
+            ctrlParent = rightCtrl.parent;
+            if (Footlong.Platforms.PCVRPlatform.ControllerPoseOverride == null)
+            {
+                Footlong.Platforms.PCVRPlatform.ControllerPoseOverride = h => DesktopRig.HandPoses.TryGetValue(h, out var pp) ? pp : (Pose?)null;
+                setPoseOverride = true;
+            }
+            return true;
+        }
+
+        void PutRightController(Vector3 worldPos, Quaternion worldRot)
+        {
+            DesktopRig.HandPoses[Footlong.Input.XRHand.Right] = new Pose(
+                ctrlParent != null ? ctrlParent.InverseTransformPoint(worldPos) : worldPos,
+                ctrlParent != null ? Quaternion.Inverse(ctrlParent.rotation) * worldRot : worldRot);
+        }
+
+        // the right controller on a grab point, then the grip squeezed: the game's own hover and grab (no ForceGrab call
+        // from here; ForceGrab from outside threw on the desktop rig)
+        IEnumerator GrabWithRightHand(InteractionHand right, Footlong.Input input, Transform grip)
+        {
+            input.rightGrip_raw = 0f;
+            for (int i = 0; i < 150; i++)
+            {
+                if (i == 90) input.rightGrip_raw = 1f;
+                if (i > 90 && right.IsHoldingSomething) break;
+                PutRightController(grip.position - (right.transform.position - rightCtrl.position), grip.rotation);
+                yield return null;
+            }
+        }
+
+        static GameObject Spawn(Footlong.Content.ItemDef def, Vector3 pos, Quaternion rot)
+        {
+            try { return Items.SpawnItem(def, pos, rot); }
+            catch (Exception ex) { Log($"compound: spawning {def.name} threw {ex}"); return null; }
+        }
+
+        static string Insert(FirearmBase gun, Footlong.Content.ItemDef magDef, Footlong.Content.ItemDef roundDef, Vector3 pos, out GameObject magGo)
+        {
+            magGo = Spawn(magDef, pos, Quaternion.identity);
+            try
+            {
+                var mag = magGo != null ? magGo.GetComponentInChildren<Magazine>() : null;
+                if (mag == null) return "no Magazine on the spawned magazine";
+                if (roundDef != null) mag.LoadWithRound(roundDef);
+                var well = gun.GetMagazineWell(0);
+                if (well == null) return "no magazine well";
+                return well.TryInsertMagazine(mag, 1f, skipAudio: true) ? null : "TryInsertMagazine answered false";
+            }
+            catch (Exception ex) { return "threw " + ex; }
+        }
+
+        static Dictionary<Rigidbody, bool> Hold(GameObject root)
+        {
+            var d = new Dictionary<Rigidbody, bool>();
+            if (root != null) foreach (var rb in root.GetComponentsInChildren<Rigidbody>(true)) { d[rb] = rb.isKinematic; rb.isKinematic = true; }
+            return d;
+        }
+
+        static void Unhold(Dictionary<Rigidbody, bool> d)
+        {
+            foreach (var kv in d) if (kv.Key != null) kv.Key.isKinematic = kv.Value;
+        }
+
+        // what the right hand holds, and what the new and the 0.2.10 lookups find there
+        string Held(InteractionHand right, FirearmBase gun, out bool compound, out bool newFinds, out bool oldMisses)
+        {
+            var held = right.HoldingInteractable;
+            var cgo = CompoundObject(held);
+            compound = cgo != null && held != null && !held.TryGetComponent(out FirearmBase _);
+            var found = RecompPsvr2Triggers.FirearmInHand(right, out string route);
+            var old = OldLookup(right);
+            newFinds = found == gun;
+            oldMisses = old == null;
+            return $"the hand holds {(held == null ? "nothing" : $"'{held.name}'")}{(cgo != null ? $" (the compound '{cgo.name}' of {held.compound?.ChildCount() ?? held.Root?.compound?.ChildCount() ?? 0} parts)" : " (no compound)")}; " +
+                   $"found {(found != null ? $"'{found.name}' held {route ?? "as the held Interactable itself"}" : "none")}; 0.2.10's lookup finds {(old != null ? $"'{old.name}'" : "none")}";
+        }
+
+        void Effect(Recorder rec, out bool ok, out string text)
+        {
+            var g = RecompPsvr2Triggers.LastRight;
+            var latch = default(RecompPsvr2Triggers.Latch);
+            var expected = RecompPsvr2Triggers.Choose(g, 0f, ref latch, RecompPsvr2Triggers.Strength(RecompSettings.Current.psvr2TriggerStrength / 100f), Time.unscaledTime);
+            var wanted = RecompPsvr2.WantedRight;
+            ok = g.held && g.magazine == 2 && wanted.Equals(expected);
+            text = $"read: held {g.held}, {MagText(g.magazine)}, {(g.loaded ? "loaded" : "empty")}; wanted [{wanted}], expected [{expected}]; right controller {rec.Last(1)}";
+        }
+
+        void Release(Footlong.Input input, InteractionHand right, params GameObject[] objects)
+        {
+            input.rightGrip_raw = 0f;
+            try { if (right.IsHoldingSomething) right.ForceDrop(); } catch (Exception ex) { Log("compound: dropping threw " + ex); }
+            foreach (var o in objects) if (o != null) Destroy(o);
+        }
+
+        // Real M1911A1s in the right hand, taken with the game's own grab on the desktop rig:
+        //   A  picked up without a magazine (read: "magazine well empty"), then its magazine locked in while held: the
+        //      game's MagazineWell affix makes the compound and VirtualRigidbody.TransferHolding moves the hand onto it
+        //   B  its magazine locked in first (the compound exists), then picked up: the hand takes the compound
+        // Both must end with the hand holding the compound, the firearm found through it, 0.2.10's lookup finding none
+        // (the control), "magazine in", and its effect wanted for the right trigger.
+        IEnumerator Compound(Recorder rec)
+        {
+            var player = Singleton<Player>.I;
+            var right = player != null ? player.GetInteractionHand(Footlong.Input.XRHand.Right) : null;
+            var input = Singleton<Footlong.Input>.I;
+            Footlong.Content.ItemDef gunDef = null, magDef = null, roundDef = null;
+            try { gunDef = FindItem("M1911A1"); magDef = FindItem("M1911A1_7rd_Magazine"); roundDef = FindItem("Round_45ACP_FMJ_M1911"); }
+            catch (Exception ex) { Log("compound: the item list threw " + ex); }
+            if (right == null || input == null || gunDef == null || magDef == null || !PrepareRightHand())
+            {
+                Check("compound: set-up (right hand, input, controller, M1911A1 and its magazine)", false,
+                    $"right hand {right != null}, input {input != null}, controller {rightCtrl != null}, M1911A1 {gunDef != null}, its magazine {magDef != null}");
+                yield break;
+            }
+            if (right.IsHoldingSomething) { try { right.ForceDrop(); } catch (Exception) { } yield return null; }
+            yield return Wait(0.5f);   // the rig settles
+            var head = player.Head != null ? player.Head : Camera.main.transform;
+            var fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+            if (fwd.sqrMagnitude < 0.5f) fwd = Vector3.forward;
+            var pos = head.position + fwd * 0.45f + Vector3.down * 0.35f;
+
+            // ---- A: held first, then the magazine
+            var gunGoA = Spawn(gunDef, pos, Quaternion.LookRotation(fwd));
+            var gunA = gunGoA != null ? gunGoA.GetComponentInChildren<FirearmBase>() : null;
+            GameObject magGoA = null, compoundA = null;
+            if (gunA != null && gunA.mainGrip != null)
+            {
+                var kin = Hold(gunGoA);
+                yield return GrabWithRightHand(right, input, gunA.mainGrip.transform);
+                Unhold(kin);
+                yield return Wait(0.4f);
+                var before = RecompPsvr2Triggers.LastRight;
+                bool grabbed = gunA.mainGrip.MainHoldingHand == right;
+                Check("compound: a pistol picked up by its main grip, its magazine well empty: the right hand's firearm", grabbed && before.held && before.magazine == 1,
+                    $"main grip held by the right hand {grabbed}; the hand holds '{(right.HoldingInteractable != null ? right.HoldingInteractable.name : "nothing")}'; read: held {before.held}, {MagText(before.magazine)}");
+                string why = grabbed ? Insert(gunA, magDef, roundDef, pos, out magGoA) : "not held";
+                yield return Wait(0.5f);
+                string heldA = Held(right, gunA, out bool cA, out bool nA, out bool oA);
+                Effect(rec, out bool eA, out string effA);
+                compoundA = CompoundObject(right.HoldingInteractable);
+                if (why != null && why.StartsWith("threw")) Log($"compound A: locking the magazine in while held {why}");
+                Check("compound A: magazine locked in while held (TransferHolding): the hand holds the compound, the firearm is found through it, 0.2.10's lookup finds none, its effect is the right trigger's",
+                    why == null && cA && nA && oA && eA, $"inserted {(why == null ? "yes" : why.Split('\n')[0])}; {heldA}; {effA}");
+            }
+            else Check("compound A: the M1911A1 spawned with a main grip", false, gunA == null ? "no firearm" : "no main grip");
+            Release(input, right, compoundA, gunGoA, magGoA);
+            yield return Wait(0.3f);
+
+            // ---- B: the magazine first, then picked up
+            var gunGoB = Spawn(gunDef, pos, Quaternion.LookRotation(fwd));
+            var gunB = gunGoB != null ? gunGoB.GetComponentInChildren<FirearmBase>() : null;
+            GameObject magGoB = null, compoundB = null;
+            if (gunB != null && gunB.mainGrip != null)
+            {
+                var kinGun = Hold(gunGoB);
+                string why = Insert(gunB, magDef, roundDef, pos, out magGoB);
+                yield return Wait(0.2f);
+                var cgo = gunB.interactable != null ? CompoundObject(gunB.interactable) : null;
+                var kin = Hold(cgo != null ? cgo : gunGoB);
+                yield return GrabWithRightHand(right, input, gunB.mainGrip.transform);
+                Unhold(kin);
+                Unhold(kinGun);
+                yield return Wait(0.5f);
+                string heldB = Held(right, gunB, out bool cB, out bool nB, out bool oB);
+                Effect(rec, out bool eB, out string effB);
+                compoundB = CompoundObject(right.HoldingInteractable) ?? cgo;
+                Check("compound B: magazine locked in, then picked up: the hand holds the compound, the firearm is found through it, 0.2.10's lookup finds none, its effect is the right trigger's",
+                    why == null && cB && nB && oB && eB, $"inserted {(why == null ? "yes" : why.Split('\n')[0])}; {heldB}; {effB}");
+                if (why != null && why.StartsWith("threw")) Log("compound B: locking the magazine in " + why);
+            }
+            else Check("compound B: the M1911A1 spawned with a main grip", false, gunB == null ? "no firearm" : "no main grip");
+            Release(input, right, compoundB, gunGoB, magGoB);
+            DesktopRig.HandPoses[Footlong.Input.XRHand.Right] = new Pose(new Vector3(0.22f, 1.0f, 0.3f), Quaternion.identity);
+            if (setPoseOverride) { Footlong.Platforms.PCVRPlatform.ControllerPoseOverride = null; setPoseOverride = false; }
+            yield return Wait(0.3f);
         }
 
         VendOSApp vendOS;
@@ -345,6 +569,11 @@ namespace PortTest
             yield return Wait(RecompPsvr2Triggers.AgainEvery + 0.7f);
             Check("loading: an unchanged firearm in the hand gets its effect again within a few seconds", rec.Applied(1) == "2/6/8/4/0",
                 $"lost on the controller with nothing changing in the game, then {rec.Applied(1)} after {RecompPsvr2Triggers.AgainEvery + 0.7f:F1} s");
+
+            // ---- compound: the right hand's firearm read from the game (TestGun answers null for it)
+            rightGun = null;
+            raw = 0f;
+            yield return Compound(rec);
             rightGun = semi;
             yield return Wait(0.3f);
 

@@ -96,6 +96,10 @@ namespace PortTest
             }
             // the OpenXR eye gaze input: only when foveation follows the eyes (before the plugin creates its actions)
             RecompEyeGaze.Boot(s);
+            // the mouse pointer over the game window: hidden while the mouse is still
+            RecompCursorHide.Boot();
+            // a VR session lost in a frozen OpenXR shutdown ends the game with its reason on record
+            RecompXrLossGuard.Boot();
             frameLimitsOff = AutomatedRun();
             if (frameLimitsOff) Debug.Log("[Recomp] boot: frame cap / VSync not applied - automated run (the settings are kept; a probe turns them on with TestFrameLimits)");
             RecompGraphics.CaptureBase();
@@ -482,8 +486,10 @@ namespace PortTest
 
         void Update()
         {
+            RecompXrLossGuard.Tick();
             if (bootWindowPending) TryBootWindow();
             RecompEyeGaze.Tick();
+            RecompCursorHide.Tick();
             var s = RecompSettings.Current;
             RecompSpectatorCamera.SetEnabled(s.spectator);
             RecompGraphics.Apply(s);   // keeps an override in place if anything else writes the value

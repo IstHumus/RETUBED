@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.11, 2026-12-14
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- Fixed Sosig patrols standing still until alerted in some Facility levels.
+- Fixed the Warehouses boss squad spawning away from its patrol route.
+- Fixed settings changing by themselves after clicking the game window.
+- Fixed relays spawning on an occupied socket in relay boxes.
+- Fixed transit hall lights getting mixed-up colors.
+- Fixed the glitch spots on the glitching map display landing off the map.
+- The mouse pointer now hides over the game window after two seconds without movement.
+- The game now closes with a message when the VR session is lost, instead of freezing.
+- The checksum bypass now carries over when updating.
+
 ## 0.2.10, 2026-12-13
 
 For game build v200596 ("Update 2 - Patch 2").

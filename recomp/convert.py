@@ -856,9 +856,13 @@ def empty_player(c):
 def assemble_fp(c):
     ep = empty_player(c)
     script = player_script(c, 'assemble.py')
+    # game_settings.py decides what assemble writes into globalgamemanagers (--game-settings-from-apk): a change there
+    # (e.g. the nav mesh agent settings, port/REPAIRS.md #566) must assemble an already built game again
+    settings = player_script(c, 'game_settings.py')
     return text_digest('assemble', c.m.stage('stubs')['output'], c.m.stage('content')['output'], ep or '',
                        tree_digest(ep)[0] if ep else '', file_sha256(script) if script else 'none', c.out,
-                       c.a.vendor or '', bool(c.a.settings_from_apk), c.a.content_mode)
+                       c.a.vendor or '', bool(c.a.settings_from_apk), c.a.content_mode,
+                       file_sha256(settings) if settings and c.a.settings_from_apk else 'none')
 
 
 def assemble_run(c):

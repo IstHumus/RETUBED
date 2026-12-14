@@ -13,6 +13,13 @@ version string:
                   m_DefaultSolverIterations, m_DefaultSolverVelocityIterations, m_QueriesHitTriggers, m_QueriesHitBackfaces,
                   m_AutoSyncTransforms, m_ReuseCollisionCallbacks, m_DefaultMaxDepenetrationVelocity, m_DefaultMaxAngularSpeed
   TimeManager     Fixed Timestep (1/72 s), Maximum Allowed Timestep
+  NavMeshProjectSettings  the agent types (agentRadius 0.4, agentHeight 1.7, agentClimb 0.55 for the game's Humanoid,
+                  not Unity's 0.5 / 2.0 / 0.75) and the area table. The game builds its Facility nav mesh at run time
+                  (GridLevelGenerator: NavMeshSurface.BuildNavMesh for agent type 0), and the build takes the agent's
+                  dimensions from these settings: with Unity's defaults the PC nav mesh was eroded 0.5 m instead of
+                  0.4 m and needed 2.0 m of headroom instead of 1.7 m, so passages the game's own nav mesh has were cut
+                  (FLevel_Bunker4_Habs: hall patrols stopped at the break, port/REPAIRS.md #566). Not set by path (a)'s
+                  GameSettingsImport (the RecompEmpty project's ProjectSettings/NavMeshAreas.asset keeps Unity's).
   PlayerSettings  bundleVersion (Application.version: shown in the main menu, wrist menu and VendOS). PlayerSettings has
                   no readable type tree for UnityPy, so the string is replaced in place: the empty player is built with a
                   placeholder of the same padded length (RecompEmptyPlayer: RECOMP_VERSION_PLACEHOLDER, default 000000000).
@@ -30,6 +37,7 @@ PHYSICS = ['m_Gravity', 'm_LayerCollisionMatrix', 'm_BounceThreshold', 'm_SleepT
            'm_AutoSyncTransforms', 'm_ReuseCollisionCallbacks', 'm_DefaultMaxDepenetrationVelocity', 'm_DefaultMaxAngularSpeed']
 TIME = ['Fixed Timestep', 'Maximum Allowed Timestep']
 TAGS = ['layers', 'tags']
+NAVMESH = ['areas', 'm_LastAgentTypeID', 'm_Settings', 'm_SettingNames']
 BUILTIN_LAYERS = {0: 'Default', 1: 'TransparentFX', 2: 'Ignore Raycast', 4: 'Water', 5: 'UI'}
 # Unity's defaults (a new 6000.3 project), for `neutral`
 NEUTRAL = {
@@ -41,9 +49,18 @@ NEUTRAL = {
                        'm_DefaultMaxDepenetrationVelocity': 10.0, 'm_DefaultMaxAngularSpeed': 50.0},
     'TimeManager': {'Fixed Timestep': {'m_Count': 2822400, 'm_Rate': {'m_Denominator': 1, 'm_Numerator': 141120000}},
                     'Maximum Allowed Timestep': 0.3333333},
+    'NavMeshProjectSettings': {
+        'areas': [{'name': 'Walkable', 'cost': 1.0}, {'name': 'Not Walkable', 'cost': 1.0}, {'name': 'Jump', 'cost': 2.0}]
+                 + [{'name': '', 'cost': 1.0}] * 29,
+        'm_LastAgentTypeID': -887442657,
+        'm_Settings': [{'agentTypeID': 0, 'agentRadius': 0.5, 'agentHeight': 2.0, 'agentSlope': 45.0, 'agentClimb': 0.75,
+                        'ledgeDropHeight': 0.0, 'maxJumpAcrossDistance': 0.0, 'minRegionArea': 2.0, 'manualCellSize': 0,
+                        'cellSize': 0.1666666716337204, 'manualTileSize': 0, 'tileSize': 256, 'buildHeightMesh': 0,
+                        'maxJobWorkers': 0, 'preserveTilesOutsideBounds': 0, 'debug': {'m_Flags': 0}}],
+        'm_SettingNames': ['Humanoid']},
 }
 PLACEHOLDER = os.environ.get('RECOMP_VERSION_PLACEHOLDER', '000000000')
-FIELDS = {'TagManager': TAGS, 'PhysicsManager': PHYSICS, 'TimeManager': TIME}
+FIELDS = {'TagManager': TAGS, 'PhysicsManager': PHYSICS, 'TimeManager': TIME, 'NavMeshProjectSettings': NAVMESH}
 
 
 def _pstr(s):
@@ -162,6 +179,9 @@ def main():
         print('layers:', [(i, n) for i, n in enumerate(v['TagManager']['layers']) if n])
         print('physics:', {k: v['PhysicsManager'][k] for k in PHYSICS if k != 'm_LayerCollisionMatrix'})
         print('time:', v['TimeManager'], 'version:', v['bundleVersion'])
+        print('nav mesh agents:', [(a['agentTypeID'], v['NavMeshProjectSettings']['m_SettingNames'][i] if i < len(v['NavMeshProjectSettings']['m_SettingNames']) else '?',
+                                    {k: a[k] for k in ('agentRadius', 'agentHeight', 'agentSlope', 'agentClimb')})
+                                   for i, a in enumerate(v['NavMeshProjectSettings']['m_Settings'])])
     elif cmd == 'apply':
         print('changed:', apply(sys.argv[3], read_apk(sys.argv[2])) or 'nothing (already the APK\'s values)')
     elif cmd == 'check':

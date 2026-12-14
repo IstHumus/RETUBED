@@ -1,7 +1,7 @@
 """Developer check: the game settings in an assembled player's globalgamemanagers against a Unity-built one.
 
 usage: python recomp/dev/compare_settings.py <assembled *_Data> <reference *_Data>
-Compares the serialized bytes of TagManager, PhysicsManager and TimeManager, and PlayerSettings' bundleVersion string
+Compares the serialized bytes of TagManager, PhysicsManager, TimeManager, and NavMeshProjectSettings, and PlayerSettings' bundleVersion string
 (the objects recomp/player/game_settings.py writes from the APK). Needs UnityPy (the content conversion's dependency).
 Exit code 0 when all are identical.
 """
@@ -12,7 +12,7 @@ import sys
 import UnityPy
 
 UnityPy.config.FALLBACK_UNITY_VERSION = '6000.3.3f1'
-TYPES = ('TagManager', 'PhysicsManager', 'TimeManager')
+TYPES = ('TagManager', 'PhysicsManager', 'TimeManager', 'NavMeshProjectSettings')
 
 
 def objects(data_dir):

@@ -6240,6 +6240,50 @@
    "said": [
     "564: Challenge.StartGroup copies the target settings into both kinds of spawned target, gap note dropped"
    ]
+  },
+  "565_SpawnSquad_spawn_point.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/LevelLayoutUtils.cs": -2
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "565: LevelLayoutUtils.SpawnSquad spawns the squad on one point of its route (one Random.Next, the whole point)"
+   ]
+  },
+  "567_RelayBox_one_socket.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/RelayBox.cs": 0
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "567: RelayBox.PopulateRelaysIE uses one random socket per relay (test, position, rotation, parent)"
+   ]
+  },
+  "568_HallwayContents_light_color.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/HallwayContents.cs": -3
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "568: HallwayContents.SpawnInvisibleLights gives each light one palette color (one Next, the whole Color)"
+   ]
+  },
+  "569_GlitchyMapDisplay_one_vertex.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/GlitchyMapDisplay.cs": -2
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "569: GlitchyMapDisplay.InitMap puts each deterioration spot on one vertex (one Random.Range, the whole vertex)"
+   ]
   }
  }
 }
