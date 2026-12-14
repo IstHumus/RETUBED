@@ -6,6 +6,7 @@ For game build v200596 ("Update 2 - Patch 2").
 
 - Fixed Sosig patrols standing still until alerted in some Facility levels.
 - Fixed the Warehouses boss squad spawning away from its patrol route.
+- Fixed PSVR2 adaptive triggers on guns with a magazine, a closed breech, or an attachment.
 - Fixed settings changing by themselves after clicking the game window.
 - Fixed relays spawning on an occupied socket in relay boxes.
 - Fixed transit hall lights getting mixed-up colors.
