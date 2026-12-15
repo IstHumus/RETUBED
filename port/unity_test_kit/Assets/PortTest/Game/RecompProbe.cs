@@ -151,7 +151,7 @@ namespace PortTest
         }
 
         // the main Vendo before the onboarding one; then one already up (active, with a current app)
-        static bool Better(VendOSApp a, VendOSApp b)
+        internal static bool Better(VendOSApp a, VendOSApp b)
         {
             bool ao = Onboarding(a), bo = Onboarding(b);
             if (ao != bo) return !ao;
@@ -159,7 +159,7 @@ namespace PortTest
             return Score(a) > Score(b);
         }
 
-        static string PathOf(Transform t)
+        internal static string PathOf(Transform t)
         {
             var parts = new List<string>();
             for (; t != null; t = t.parent) parts.Add(t.name + (t.gameObject.activeSelf ? "" : "(off)"));
@@ -178,7 +178,7 @@ namespace PortTest
         }
 
         // every VendOS and Vendo in the loaded scenes, inactive ones included, and their state
-        static string Diagnose()
+        internal static string Diagnose()
         {
             var parts = new List<string>();
             try
@@ -232,7 +232,7 @@ namespace PortTest
             return null;
         }
 
-        static string TextOf(Component root)
+        internal static string TextOf(Component root)
         {
             if (root == null) return null;
             foreach (var c in root.GetComponentsInChildren<Component>(true))
@@ -722,7 +722,7 @@ namespace PortTest
 
         static readonly System.Reflection.FieldInfo optionsContainerField = typeof(FixedVendOSSlider).GetField("_optionsContainer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
 
-        static List<RectTransform> OptionLabels(FixedVendOSSlider r)
+        internal static List<RectTransform> OptionLabels(FixedVendOSSlider r)
         {
             var list = new List<RectTransform>();
             if (r != null && optionsContainerField?.GetValue(r) is Transform c)
@@ -2538,16 +2538,37 @@ namespace PortTest
             vendOS.NavigateAppState(conf, new ConfiguRApp.SettingsAppState(RecompPage.GraphicsKey));
             yield return Frames(3);
             // G3 rows, widgets, labels, defaults = "Quest"
-            string[] names = { "LOD Distance", "Render Scale", "Anti-Aliasing", "Anisotropic Filtering", "Reset to Quest Defaults" };
-            Type[] types = { typeof(FixedVendOSSlider), typeof(FreeVendOSSlider), typeof(FixedVendOSSlider), typeof(FixedVendOSSlider), typeof(Button) };
+            // every row of the tab, in RecompPage.GraphicsRowOrder (round 0.2.13: the check had only the first five and failed
+            // on the row count once Foveated Rendering was added). Rows whose default is not labeled "Quest (...)": the
+            // default option's own label
+            string[] names = { "LOD Distance", "Render Scale", "Anti-Aliasing", "Anisotropic Filtering", "Texture Quality", "Foveated Rendering",
+                               "Foveation Follows Eyes", "Reset to Quest Defaults" };
+            Type[] types = { typeof(FixedVendOSSlider), typeof(FreeVendOSSlider), typeof(FixedVendOSSlider), typeof(FixedVendOSSlider), typeof(FixedVendOSSlider),
+                             typeof(FixedVendOSSlider), typeof(VendOSToggle), typeof(Button) };
+            var plainDefault = new Dictionary<string, string> { { "Texture Quality", "Full Res" }, { "Foveated Rendering", "Off" } };
             var detail = new List<string>();
-            bool ok = g.Rows.Count == names.Length;
+            bool ok = g.Rows.Count == names.Length && string.Join("|", names) == string.Join("|", RecompPage.GraphicsRowOrder);
+            if (!ok) detail.Add($"rows {g.Rows.Count} ({string.Join(", ", g.Rows.Select(kv => kv.Key))}), expected {names.Length}");
             for (int i = 0; i < names.Length; i++)
             {
                 var r = g.Row(names[i]);
                 string label = r is Button ? RecompPage.ButtonText(r) : RecompPage.RowLabel(r);
                 bool one = r != null && r.GetType() == types[i] && label == names[i] && r.gameObject.activeInHierarchy;
                 if (r is FreeVendOSSlider f) { string ro = RecompPage.StepText(f); one &= Mathf.Approximately(ValueOf(f), 0f) && ro != null && ro.StartsWith("Quest (") && SliderOf(f).wholeNumbers; detail.Add($"{names[i]} '{ro}'"); }
+                else if (r is FixedVendOSSlider p && plainDefault.TryGetValue(names[i], out string want))
+                {
+                    // Texture Quality's default, Full Res, is at the right (the bar full); Foveated Rendering's, Off, at the left
+                    var ol = OptionLabels(p);
+                    int at = names[i] == "Texture Quality" ? ol.Count - 1 : 0;
+                    string l0 = ol.Count > 0 ? TextOf(ol[at]) : null;
+                    one &= Mathf.Approximately(ValueOf(p), at) && l0 == want;
+                    detail.Add($"{names[i]} {ValueOf(p)} '{l0}'");
+                }
+                else if (r is VendOSToggle tg)
+                {
+                    one &= tg.IsOn == new RecompSettings().foveationEyeTracking;
+                    detail.Add($"{names[i]} {(tg.IsOn ? "On" : "Off")}");
+                }
                 else if (r is FixedVendOSSlider x)
                 {
                     // the default is the option labeled "Quest (...)", wherever it is (Anti-Aliasing: Off | Quest | 4x | 8x)
@@ -2562,7 +2583,7 @@ namespace PortTest
                 ok &= one;
                 if (!one) detail.Add("WRONG");
             }
-            Check("G3 graphics rows exist (game widgets), shown, the default is the option labeled 'Quest (...)'", ok, string.Join("; ", detail));
+            Check("G3 graphics rows exist (game widgets), shown, each at its default ('Quest (...)', Full Res, Off, On)", ok, string.Join("; ", detail));
 
             // G4 each row changes the engine value it claims
             var a = RecompGraphics.Asset;
@@ -2593,7 +2614,7 @@ namespace PortTest
             g.Reset.onClick.Invoke();
             yield return Frames(3);
             var afterReset = RecompGraphics.Read();
-            bool widgets = Mathf.Approximately(ValueOf(g.LodDistance), 0f) && Mathf.Approximately(ValueOf(g.RenderScale), 0f) && Mathf.Approximately(ValueOf(g.AntiAliasing), g.MsaaOptions.IndexOf(0)) && Mathf.Approximately(ValueOf(g.Anisotropic), 0f);
+            bool widgets = Mathf.Approximately(ValueOf(g.LodDistance), 0f) && Mathf.Approximately(ValueOf(g.RenderScale), 0f) && Mathf.Approximately(ValueOf(g.AntiAliasing), g.MsaaOptions.IndexOf(0)) && Mathf.Approximately(ValueOf(g.Anisotropic), 0f) && Mathf.Approximately(ValueOf(g.TextureQuality), RecompGraphics.TextureSliderIndex(0));
             Check("G5 'Reset to Quest Defaults' restores every engine value, setting and widget", afterReset.SameAs(before) && RecompSettings.Current.GraphicsAreDefault && widgets && !RecompGraphics.AnyOverride,
                 $"after reset {afterReset} | start {before}; settings default {RecompSettings.Current.GraphicsAreDefault}; widgets at 'Quest' {widgets}");
 

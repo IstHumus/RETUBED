@@ -23,6 +23,12 @@ version string:
   PlayerSettings  bundleVersion (Application.version: shown in the main menu, wrist menu and VendOS). PlayerSettings has
                   no readable type tree for UnityPy, so the string is replaced in place: the empty player is built with a
                   placeholder of the same padded length (RecompEmptyPlayer: RECOMP_VERSION_PLACEHOLDER, default 000000000).
+  QualitySettings the texture mipmap limit group RecompWorld (not from the APK: PC only). The Texture Quality setting
+                  (PortTest.RecompGraphics) moves this group's offset; only world textures that recomp/player/mipgroups.py
+                  tags in the content are in it. Added to m_TextureMipmapLimitGroupNames with an entry {limitBiasMode 0
+                  (OffsetGlobalLimit), limitBias 0} in every quality level's textureMipmapLimitSettings (the entries
+                  follow the names by index), so the picture is the build's until the setting moves it. Path (a) gets
+                  the same group from the kit's RenderParity (TextureMipmapLimitGroups.CreateGroup, editor-only).
 How: UnityPy (no type trees in a player: its own 6000.3.3f1 trees; checked to re-save these three objects byte for byte),
 only those objects re-serialized, every other object kept as its bytes; the result is read back and compared.
 Not covered: URP asset / renderer / quality values (MonoBehaviours without type trees; they also decide shader variant
@@ -61,6 +67,33 @@ NEUTRAL = {
 }
 PLACEHOLDER = os.environ.get('RECOMP_VERSION_PLACEHOLDER', '000000000')
 FIELDS = {'TagManager': TAGS, 'PhysicsManager': PHYSICS, 'TimeManager': TIME, 'NavMeshProjectSettings': NAVMESH}
+TEXTURE_GROUPS = ('RecompWorld',)     # QualitySettings: PortTest.RecompGraphics.GroupName
+
+
+def ensure_texture_groups(q, groups=TEXTURE_GROUPS):
+    """QualitySettings (a type tree dict): every name of groups in m_TextureMipmapLimitGroupNames, and every quality
+    level's textureMipmapLimitSettings as long as the names, new entries {limitBiasMode 0, limitBias 0} (the offset 0:
+    the build's picture). Returns True when it changed anything. Existing groups and entries are kept as they are."""
+    names = q.setdefault('m_TextureMipmapLimitGroupNames', [])
+    changed = False
+    for g in groups:
+        if g not in names:
+            names.append(g); changed = True
+    for level in q.get('m_QualitySettings', []):
+        lst = level.setdefault('textureMipmapLimitSettings', [])
+        while len(lst) < len(names):
+            lst.append({'limitBiasMode': 0, 'limitBias': 0}); changed = True
+    return changed
+
+
+def texture_groups(q):
+    """{group: [(limitBiasMode, limitBias) per quality level]} of a QualitySettings dict"""
+    names = q.get('m_TextureMipmapLimitGroupNames', [])
+    out = {}
+    for i, n in enumerate(names):
+        out[n] = [(lv.get('textureMipmapLimitSettings', [])[i].get('limitBiasMode'), lv.get('textureMipmapLimitSettings', [])[i].get('limitBias'))
+                  if i < len(lv.get('textureMipmapLimitSettings', [])) else None for lv in q.get('m_QualitySettings', [])]
+    return out
 
 
 def _pstr(s):
@@ -102,10 +135,12 @@ def current(data_dir):
             d = o.read_typetree(); out[o.type.name] = {k: d[k] for k in FIELDS[o.type.name]}
         elif o.type.name == 'PlayerSettings':
             out['bundleVersion'] = o.read_typetree(check_read=False).get('bundleVersion')
+        elif o.type.name == 'QualitySettings':
+            out['textureGroups'] = texture_groups(o.read_typetree())
     return out
 
 
-def apply(data_dir, values, keep_orig=True):
+def apply(data_dir, values, keep_orig=True, texture_groups=TEXTURE_GROUPS):
     p, raw, env, sf = _load(data_dir)
     before = {pid: o.get_raw_data() for pid, o in sf.objects.items()}
     changed = []
@@ -118,6 +153,11 @@ def apply(data_dir, values, keep_orig=True):
                 if k not in d: sys.exit(f'{t}.{k} not in this player\'s {t}')
                 d[k] = v
             o.save_typetree(d); changed.append(t)
+        elif t == 'QualitySettings' and texture_groups:
+            d = o.read_typetree()
+            if o.get_raw_data() != before[o.path_id]: sys.exit('read changed the object')
+            if ensure_texture_groups(d, texture_groups):
+                o.save_typetree(d); changed.append(t)
         elif t == 'PlayerSettings' and values.get('bundleVersion'):
             r = o.get_raw_data()
             new = values['bundleVersion']
@@ -187,9 +227,10 @@ def main():
     elif cmd == 'check':
         want, got = read_apk(sys.argv[2]), current(sys.argv[3])
         diff = [k for k in want if want[k] != got.get(k)]
+        diff += [f'QualitySettings group {g}' for g in TEXTURE_GROUPS if g not in got.get('textureGroups', {})]
         print('player has the APK\'s settings' if not diff else f'differs: {diff}'); sys.exit(1 if diff else 0)
     elif cmd == 'neutral':
-        print('changed:', apply(sys.argv[2], dict(NEUTRAL, bundleVersion=PLACEHOLDER)))
+        print('changed:', apply(sys.argv[2], dict(NEUTRAL, bundleVersion=PLACEHOLDER), texture_groups=()))
     else:
         sys.exit(__doc__)
 

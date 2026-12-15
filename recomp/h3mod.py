@@ -2081,6 +2081,66 @@ def _guess_astc(t, hdr=False):
     return min(k for k, v in table.items() if v == hits[0])
 
 
+_TEXTURE_OPTIONS = {}
+
+
+def _mipgroups():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'player'))
+    import mipgroups
+    return mipgroups
+
+
+def texture_options_built(content_dir):
+    """the game's content is built for Texture Quality (recomp/player/mipgroups.py game_built): only then a mod's
+    world textures join the group, so a mod never stands out from the game around it"""
+    if content_dir not in _TEXTURE_OPTIONS:
+        try:
+            _TEXTURE_OPTIONS[content_dir] = _mipgroups().game_built(content_dir)
+        except Exception:  # noqa: BLE001 - without it the mod's textures simply keep their size
+            _TEXTURE_OPTIONS[content_dir] = False
+    return _TEXTURE_OPTIONS[content_dir]
+
+
+def _world_textures_to_group(sf, paths, notes):
+    """the mod's new textures that are world textures by the converter's rule (mipgroups.is_world: a material of this
+    bundle uses it, no sprite does, mips, larger than small, not data by name) get the group's name. A texture whose
+    type tree has no group field (an older Unity) is left as it is."""
+    MG = _mipgroups()
+    mat, spr = set(), set()
+    for p in sf.order:
+        o = sf.objects[p]
+        cid = sf.types[o.type_index].class_id
+        if cid not in (21, 213):
+            continue
+        try:
+            t = sf.read_tree(o)
+        except Exception:  # noqa: BLE001 - an object it cannot read just does not count
+            continue
+        if cid == 21:
+            for _, v in MG._pairs((t.get('m_SavedProperties') or {}).get('m_TexEnvs')):
+                ref = (v or {}).get('m_Texture') or {}
+                if ref.get('m_FileID') == 0 and ref.get('m_PathID'):
+                    mat.add(ref['m_PathID'])
+        else:
+            for k in ('texture', 'alphaTexture'):
+                ref = (t.get('m_RD') or {}).get(k) or {}
+                if ref.get('m_FileID') == 0 and ref.get('m_PathID'):
+                    spr.add(ref['m_PathID'])
+    for p in paths:
+        o = sf.objects.get(p)
+        if o is None:
+            continue
+        t = sf.read_tree(o, whole=True)
+        if 'm_MipmapLimitGroupName' not in t:
+            continue
+        info = dict(name=t.get('m_Name'), width=t.get('m_Width'), height=t.get('m_Height'), mips=t.get('m_MipCount'),
+                    ignore=bool(t.get('m_IgnoreMipmapLimit')), group=t.get('m_MipmapLimitGroupName') or '')
+        if MG.is_world(info, p in mat, p in spr):
+            t['m_MipmapLimitGroupName'] = MG.GROUP
+            sf.write_tree(o, t)
+            notes['texture_group'] = notes.get('texture_group', 0) + 1
+
+
 def _fix_new_texture(t, notes, dry):
     sd = t.get('m_StreamData')
     if isinstance(sd, dict) and sd.get('path'):
@@ -2282,6 +2342,7 @@ def _build_bundle(st, mod, b, donor_bytes, notes, dry, track):
                 raise ModError('mod_broken', 'a reference in the mod is not valid')
             return pptr(0, int(s['path']))
         return pptr(0, c.resolve(s, {}))
+    new_textures = []
     for n in b.get('new') or []:
         if not isinstance(n, dict) or not isinstance(n.get('class'), int) or not isinstance(n.get('path'), int) \
                 or isinstance(n.get('path'), bool) or not -(1 << 63) <= n['path'] < (1 << 63):
@@ -2308,6 +2369,7 @@ def _build_bundle(st, mod, b, donor_bytes, notes, dry, track):
             o = Obj(n['path'], 0, len(data), ti, data)
             t = sf.read_tree(o, whole=True)
             _fix_new_texture(t, notes, dry)
+            new_textures.append(n['path'])
             out = bytearray()
             _write_value(sf.types[ti].root, t, out, sf.E)
             data = bytes(out)
@@ -2342,6 +2404,8 @@ def _build_bundle(st, mod, b, donor_bytes, notes, dry, track):
         sf.write_tree(o, t)
         if cls == 114:
             track['components'].append((sf, e['path'], [x.get('path') for x in e.get('edits') or [] if isinstance(x, dict)]))
+    if new_textures and texture_options_built(st.content.dir):
+        _world_textures_to_group(sf, new_textures, notes)
     abo = next((sf.objects[p] for p in sf.order if sf.types[sf.objects[p].type_index].class_id == 142), None)
     if abo is None:
         raise VersionError('v_item_changed')

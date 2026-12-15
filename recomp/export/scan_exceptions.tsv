@@ -35,22 +35,24 @@ recomplauncher.json	secret	47839bc5685f3658dc3f44a51eeb40fdc333a5133e7e958269b84
 recomp/release/mods.py	secret	1587fae0175f8ec492c89f4b8bd11239b39262709916ec11a4af6e46fda94171	sha256 pins of the BepInEx release zip and its winhttp.dll (integrity checks of the optional mods download), not keys
 recomp/release/release_pins.json	secret	850b0aa871743aeca2bed675bcdc506e4699d5472a57d0553f6ffc75f0534762	sha256 pins of the packages the release zip carries (integrity checks), not keys
 port/unity_test_kit/tools/perf_sampler.py	abs-path	5d48bb59285ff621ab11103cb1ec32ca0b482c08646906483fb61e10b84a4b94	generic tool locations only (the adb install folder and Virtual Desktop's shared log); no user path
-README.md	secret	520f20c1b84a531038b0b3cb2325ed1fde20befdf25b5d5237b42420e6ba2d61	the BitTorrent info-hash of the release zip in its magnet link: public by design
-torrents/RETUBED-v0.2.12-Windows-x64.zip.torrent	binary	678706e2ab22fce60a3405e072713726b70454958299a5c1f1ff0eef81db559f	the .torrent of the published v0.2.8
+README.md	secret	3116ac3d0dac69aa1ca54f17efe3043b262b5615892206489f8b4395568c2554	the BitTorrent info-hash of the release zip in its magnet link: public by design
+torrents/RETUBED-v0.2.13-Windows-x64.zip.torrent	binary	c6c0984106a897d245e4a9e165ee02fb68465f23eba30eb7343b6328c527d836	the .torrent of the published v0.2.8
 docs/media/retubed-facility.webp	oversized	561713153acb2e5d999ed55d4ec8e392d09a234621cffcfc082abae78a2a14ad	a short gameplay clip for the front page (a Facility run), recorded by the project owner
 docs/media/retubed-dynamic.webp	oversized	016e3e371cadefa196441de73571fc6685c66bde298169f5887e40567f526595	a short gameplay clip for the front page (a shooting course with paper targets), recorded by the project owner
 docs/media/retubed-targets.webp	oversized	9035c447070d52772accd6a280978d030a93f9d7e32547beb2ced11583a40928	a short gameplay clip for the front page (paper targets at the indoor range), recorded by the project owner
 docs/media/retubed-more.webp	oversized	242bcb89d883af22cd015b29deaf84bd4e1655a32434cf6a361b3e9aadc09c0a	a short gameplay clip for the front page (a shotgun covered in laser sights), recorded by the project owner
 docs/media/retubed-range.webp	oversized	075f84f7f692ffea9ca94725e523201d0c43692bfeabe5ccfb57d111cea5b045	a short gameplay clip for the front page (firing at the sandbox range), recorded by the project owner
-recomp/headset.py	secret	3e051a1194b918f45486fd3b244d3aa4a8e4239a620324cdc5626c33fe26e96a	sha256 of the pre-order pack file of the supported build (an integrity pin, as in convert_content.py), not a key
-recomp/tests/test_gui.py	abs-path	ce4336ed133ef1ac4030a248b4da13445bcd07ed3075c9bc1016a16a610cfd63	the documentation's example unpack folder, used as a test value; no real local path
-README.md	abs-path	520f20c1b84a531038b0b3cb2325ed1fde20befdf25b5d5237b42420e6ba2d61	the documentation's example unpack folder that the page tells players to unpack into; no real local path
-docs/TROUBLESHOOTING.md	abs-path	3f5a5e3a69882613c1c8d5e76ee8a4292b2771a171d1e11cae8e51152eafd7ea	the documentation's example unpack folder; no real local path
-recomp/release/launcher/Retubed.cs	abs-path	dff2cdf8b9af9a4333337652170959c2c83a40a096fa24b168e3d53990fa050f	the documentation's example unpack folder in a message to the player; no real local path
-recomp/release/rl_build.py	abs-path	8b76a3cf7a6b67df91b7b511310bf8ef27327db1e15336beea4e15b4ead8f5a3	the documentation's example unpack folder in a message to the player; no real local path
-recomp/release/rl_debug.py	abs-path	829737733a3ab38c97297391a7c406faea6ced07b7756d64481e4300ac4981c0	the Windows folder's usual place as the fallback when SystemRoot is not set; a system path, no personal path
-recomp/tests/test_debug.py	abs-path	c2b227a83c83716730beb93bb651a7df56cba722c3cac2f2f4c519e930fef724	a made-up OpenXR runtime path used as a test value; no real local path
+recomp/headset.py	secret	0111d635d2f9e6f8e2ad5399e0dc2c78cf58cdb0c3116d744e6f5f830f690c1e	sha256 of the pre-order pack file of the supported build (an integrity pin, as in convert_content.py), not a key
+recomp/tests/test_gui.py	abs-path	e89fec7ee493fd570325355a6542402e739260758a090adf4644b4b8fd926245	the documentation's example unpack folder, used as a test value; no real local path
+README.md	abs-path	3116ac3d0dac69aa1ca54f17efe3043b262b5615892206489f8b4395568c2554	the documentation's example unpack folder that the page tells players to unpack into; no real local path
+docs/TROUBLESHOOTING.md	abs-path	aeaa3f935e7fcc2ab61b563eab20929f2b692f18f78f2527ee9b1d9bd87a6fd0	the documentation's example unpack folder; no real local path
+recomp/release/launcher/Retubed.cs	abs-path	1d920e56e996a4fe17c0155ba79ecd31a5dbb002b7b639be43610129d8bc29cd	the documentation's example unpack folder in a message to the player; no real local path
+recomp/release/rl_build.py	abs-path	53b8606d9d522a6e0c4f5ba797f373130b0ef1ea692bc4b2a886809e3f1c8b02	the documentation's example unpack folder in a message to the player; no real local path
+recomp/release/rl_debug.py	abs-path	ccedb5f5a2e9b465f49ea6f6c4170d4863f95055cf262aa02bf8e4b5c94cb27c	the Windows folder's usual place as the fallback when SystemRoot is not set; a system path, no personal path
+recomp/tests/test_debug.py	abs-path	92117c30e5d1e240c7a5781467727f4eafd861cdfaa04f836eb97141351a6ced	a made-up OpenXR runtime path used as a test value; no real local path
 port/unity_test_kit/Assets/PortTest/Game/RecompDebugLog.cs	abs-path	2a45253d4970c27b57a7984d6d1f6a570bffc1a36fecbeda4d565847d45440e3	a regular expression for a time stamp (digits and colons), not a path
 port/unity_test_kit/tools/summarize_player_log.py	abs-path	134225f5d3fb1892acea52d7a9d16ee10184f65839134c6ac7e2b5a990379adb	a regular expression for a time stamp (digits and colons), not a path
-recomp/release/gui.py	abs-path	c324ef42179538e663275efa5cf5c78fc411daa090295183059d3e0529718515	a regular expression for a time stamp (digits and colons), not a path
+recomp/release/gui.py	abs-path	24264813eadeae664d68cadd3372f2e12de84dabdf8bcce65b02956529dc4db6	a regular expression for a time stamp (digits and colons), not a path
 recomp/tests/test_vr_lost.py	abs-path	09ea8c4fce438a3f92aa7a7d12327272a0d366b62f2253fa6715c63e6774a3b9	a made-up OpenXR runtime path used as a test value; no real local path
+recomp/tests/test_driver_errors.py	abs-path	e2f7e0462420fad94e9d4d548ed435f0b3a7993097f210a16dfd8a997926f36e	Windows' own system folders in a made-up crash report used as a test value; no personal path
+recomp/tests/test_saves_found_hostile.py	abs-path	eb3ad063f332ff32427ba86310bfe9a019dc18cb8774d56279d5ab946ab6d267	a drive-letter path built as a hostile archive entry name for a refusal test; no real local path

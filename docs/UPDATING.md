@@ -97,6 +97,13 @@ every file against the release's own list, and swaps the release in; the player'
 from another release and is built again, stage by stage only where something changed. Raise `--version` for every release: a release with the same version is only
 offered when its files differ and it was built later.
 
+The changed files come out of the zip by HTTP Range requests. GitHub's file server refuses a request for the last bytes
+of a file (`bytes=-n`) with 501 and serves a range that names both ends. Updaters up to 0.2.12 asked for the last
+bytes, so every update from them downloads the whole zip. From 0.2.13 every request names both ends, and the zip's
+size comes from `RETUBED-update.json`. Releases 0.2.9, 0.2.10, and 0.2.11 differ from 0.2.12 by 49 to 85 files and
+about 2.5 MB of downloads in a 206 MB zip. Those files are the converter's text, the two file lists, the notices, and
+`RETUBED.exe`. Python, .NET, and the tools stay the same and are copied from the player's own folder.
+
 What the player goes through for a new game build: update RETUBED (drag the zip onto `RETUBED.exe`), connect the
 Quest with the updated game, wait for the copy and the build. Saves and settings are untouched. Say in the release
 notes which game build the release is for, and whether saves made by the older build load in it.

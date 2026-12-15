@@ -198,7 +198,7 @@ namespace PortTest
             $"{StartPrefix}{(string.IsNullOrEmpty(card) ? "a card" : card)} with {cardMB} MB. The game's budget is {budgetMB} MB. It uses {usedMB} MB now.";
 
         internal static string FullText(long usedMB, long budgetMB, long cardMB) =>
-            $"{FullPrefix}The game uses {usedMB} MB of its {budgetMB} MB budget on this {cardMB} MB card. The picture may slow down or freeze.";
+            $"{FullPrefix}The game uses {usedMB} MB of its {budgetMB} MB budget on this {cardMB} MB card. The picture may slow down or freeze. Texture Quality in Recomp Graphics can lower it.";
 
         // every frame from RecompRuntime.Update: a query every NormalPollSeconds until the line is written
         public static void Tick()

@@ -4,20 +4,29 @@
 //   drag a save onto a slot of the other device   it is copied there (what it replaces is backed up first)
 //   drag a save onto a slot of the same device    the two change places (onto an empty slot: the save moves)
 //   or click a save, then a slot of the other device: the same copy
+//   a clicked save also shows Export (a .zip of the slot, the Vault in it when "Vault copied" is on) and Delete over
+//   its card. Delete happens only after the button is held down for HoldFill.Seconds: it fills with red meanwhile,
+//   and letting go (or moving off it) empties it again. Space or Enter held on the focused button (Tab) is the same.
 // Every change is asked about first, in a panel over the cards; replacing a NEWER save is a separate, plainer question.
 //
 // It changes nothing itself. recomp/headset.py does, exactly as from its menu and command line:
-//   saves-json                                   what is on both sides (read only)
+//   saves-json                                   what is on every side (read only)
 //   import-saves / export-saves --from-slot A --to-slot B --yes [--replace-newer] [--vault | --no-vault] --no-global
-//   swap-saves --side pc|headset --a A --b B --yes
-//   import-venture --from-slot A --to-slot B --yes [--replace-newer] [--vault | --no-vault]
+//   import-venture / export-venture --from-slot A --to-slot B --yes [--replace-newer] [--vault | --no-vault]
 //                                                "From Venture" (top right) changes the lower row from the Quest's
 //                                                slots to the slots the Venture emulator on this PC has of the game
 //                                                ("VENTURE", with its game build); the button then reads "From Quest"
-//                                                and changes it back. Venture's saves are only read: they are copied
-//                                                to this PC as from the Quest, one slot at a time, asked about first
-//   import-saves --restore --yes / export-saves --restore --yes        the two undo buttons
-// so the backups, the checks and the refusals (game running, newer save) are the tool's own.
+//                                                and changes it back. Saves copy both ways between this PC and Venture
+//   swap-saves --side pc|headset|venture --a A --b B --yes
+//   delete-slot --side pc|headset|venture --slot N --yes         Delete
+//   export-slot --side pc|headset|venture --slot N --zip FILE [--vault]        Export
+//   found-json --path PATH / place-found --path PATH --from-slot A --to pc|headset|venture --to-slot B --yes ...
+//                                                "From a folder or file..." reads the saves in a folder or a backup
+//                                                file the player picks; they show in the lower row ("FROM FILE"), and
+//                                                the upper row becomes the place they go to (This PC, Quest, Venture).
+//                                                Found saves have no Export or Delete: the picked file is only read
+//   import-saves / export-saves / export-venture --restore --yes        the two undo buttons
+// so the backups, the checks and the refusals (game running, Venture running, newer save) are the tool's own.
 // Everything it draws is drawn here: no picture, font or text file of the game is used or shipped.
 using System;
 using System.Collections;
@@ -40,12 +49,16 @@ internal static class SavesText
     public const string RowPc = "THIS PC";                                   // the upper row's title
     public const string RowQuest = "QUEST";                                  // the lower row's title
     public const string RowVenture = "VENTURE";                              // the same while it shows Venture
+    public const string RowFile = "FROM FILE";                               // the same while it shows saves found in a file
+    public const string RowFolder = "FROM FOLDER";                           // the same, found in a folder
     public const string ThisPc = "this PC";                                  // in sentences: the PC
     public const string TheHeadset = "the headset";                          // in sentences: the Quest
     public const string Venture = "Venture";                                 // in sentences: Venture
     public const string Quest = "Quest";                                     // the small tag of a dragged Quest card
+    public const string Found = "found";                                     // the same, a found card
     public const string Looking = "Looking for saves...";                    // the panel while it first reads the slots
     public const string Refreshing = "Refreshing...";                        // the same, later
+    public const string Searching = "Looking for saves in {0}...";           // {0}: the picked folder or file
     public const string Incomplete = "This RETUBED folder is incomplete. {0} is missing. Unpack the RETUBED zip again.";  // {0}: the file
     public const string NoTool = "The save tool could not start. {0}";       // {0}: Windows' reason
     public const string NotRead = "The slots could not be read.";            // a row that could not be read
@@ -66,6 +79,7 @@ internal static class SavesText
     public const string Copy = "Copy";                                       // button
     public const string Overwrite = "Overwrite";                             // button
     public const string SlotOn = "Slot {0} on {1}";                          // {0}: the slot, {1}: ThisPc, TheHeadset, or Venture
+    public const string SlotFrom = "Slot {0} from {1}";                      // a found save; {0}: the slot, {1}: the file or folder
     public const string Arrow = "   >   ";                                   // between the two in a copy or a move
     public const string SwapArrow = "   <>   ";                              // between the two in a swap
     public const string Newer = "The save you would replace is NEWER";       // panel headline
@@ -86,6 +100,7 @@ internal static class SavesText
     public const string OldBackedUp = "The old save is backed up on this PC.";
     public const string ChooseOnHeadset = "Put the headset on, start the game, and choose Slot {0}.";  // {0}: the slot
     public const string ChooseOnPc = "Start the game and choose Slot {0}.";  // {0}: the slot
+    public const string ChooseInVenture = "Start the game in Venture and choose Slot {0}.";  // {0}: the slot
     public const string NewerSomething = "Something you would replace is NEWER";  // panel headline (the save tool's lines follow)
     public const string KeepNewerShort = "Keep the newer";                   // button
     public const string ReplaceOlderShort = "Replace with the older";        // button
@@ -119,25 +134,74 @@ internal static class SavesText
     public const string RunInProgress = "Facility Run in Progress";          // a card, as the game shows it
     public const string CardSaved = "saved {0}";                             // a card's foot; {0}: when
     public const string Slot = "Slot {0}";                                   // a card's name; {0}: 1, 2, 3
-    public const string HintVentureDrag = "Drop it on a slot of this PC to copy it there.";       // the line between the rows, dragging a Venture save
-    public const string HintVentureSwap = "Drop it on another slot of this PC to swap them.";     // the same, dragging a PC save in Venture mode
-    public const string HintVentureSelected = "Saves only copy from Venture to this PC.";         // a PC save selected in Venture mode
-    public const string HintVenture = "Drag a Venture save onto a slot of this PC to copy it.";   // Venture mode, nothing selected
+    public const string HintFound = "Drag a found save onto a slot above to put it there.";      // found saves shown, nothing selected
+    public const string HintFoundDrag = "Drop it on a slot above to put it there.";              // the same, dragging
     public const string HintDragging = "Drop it on the other device to copy it, or on the same device to swap.";  // dragging
     public const string Hint = "Drag a save to the other device to copy it, or within a device to swap.";       // nothing selected
     public const string HintSelected = "Click a slot on {0} to copy slot {1} there.";             // a save selected; {0}: the other device, {1}: the slot
     public const string ConnectQuest = "{0} Connect the Quest by USB, allow USB debugging, and press Refresh.";  // amber, the Quest row not read; {0}: its problem
+    public const string VentureMissing = "The game was not found in Venture. Start it there once, then press Refresh.";  // amber
     public const string RunningPc = "The game is running on this PC. Quit it before changing saves.";  // amber
     public const string RunningQuest = "The game is open on the headset. Quit it before changing its saves.";  // amber
+    public const string RunningVenture = "Venture is running the game. Quit it before changing its saves.";   // amber
     public const string Back = "Back";                                       // button
     public const string Refresh = "Refresh";                                 // button
-    public const string VaultOn = "Vault copied";                            // button: the Vault goes along with a copy
+    public const string VaultOn = "Vault copied";                            // button: the Vault goes along with a copy or an export
     public const string VaultOff = "Vault not copied";                       // the same button, off
     public const string FromQuest = "From Quest";                            // button: the lower row shows the Quest again
     public const string FromVenture = "From Venture";                        // button: the lower row shows Venture
+    public const string FromFile = "From a folder or file...";               // button: saves from a folder or a backup file
+    public const string DestPc = "This PC";                                  // the three buttons that choose where found saves go
+    public const string DestQuest = "Quest";
+    public const string DestVenture = "Venture";
     public const string UndoPc = "Undo last on PC";                          // button
     public const string UndoQuest = "Undo last on Quest";                    // button
-    public const string Footer = "Replaced or moved saves are backed up on this PC first.";  // under the buttons
+    public const string UndoVenture = "Undo last on Venture";                // button
+    public const string Footer = "Replaced, moved, or deleted saves are backed up on this PC first.";  // under the buttons
+    public const string PickTitle = "Import saves";                          // panel headline, before the file browser
+    public const string PickText = "Pick a folder with saves, or a backup file.";
+    public const string PickFolder = "Folder...";                            // button
+    public const string PickFile = "File...";                                // button
+    public const string PickFolderHelp = "Pick the folder that holds the saves.";  // the folder browser's line
+    public const string PickFileTitle = "Pick a backup file";                // the file browser's title
+    public const string PickFilter = "Backups (*.zip, *.tar, *.tar.gz, *.tgz)|*.zip;*.tar;*.tar.gz;*.tgz;*.gz|All files (*.*)|*.*";
+    public const string NothingFoundTitle = "Nothing to import";             // panel headline (one of the five lines follows)
+    public const string WhyNone = "No saves of the game were found there.";
+    public const string WhyMissing = "That folder or file is not there anymore.";
+    public const string WhyUnreadable = "That file could not be read. Pick a folder, a .zip file, or a .tar file.";
+    public const string WhyTooMany = "That holds too many files to search. Pick the backup itself or a folder closer to the saves.";
+    public const string WhyTooBig = "That holds files far larger than any save. Nothing was taken from it.";
+    public const string NotAllTitle = "Not every save is shown";             // panel headline
+    public const string MoreInside = "There are more saves inside. The newest are shown.";
+    public const string Damaged = "Some saves in it are damaged and are left out.";
+    public const string Export = "Export";                                   // button over a selected card
+    public const string Delete = "Delete";                                   // button over a selected card
+    public const string ExportName = "{0} slot {1} {2}.zip";                 // the file name offered; {0}: ExportPc..., {1}: the slot, {2}: its date
+    public const string ExportPc = "RETUBED";
+    public const string ExportQuest = "Quest";
+    public const string ExportVenture = "Venture";
+    public const string ExportFilter = "Zip files (*.zip)|*.zip";
+    public const string Exporting = "Saving slot {0}...";                    // {0}: the slot
+    public const string Exported = "Slot {0} from {1} is saved in {2}.";     // {0}: the slot, {1}: ThisPc..., {2}: the file name
+    public const string NothingSaved = "Nothing was saved";                  // panel headline (the save tool's lines follow)
+    public const string Deleting = "Deleting slot {0} on {1}...";            // {0}: the slot, {1}: ThisPc...
+}
+
+// How full the Delete button is, from how long it has been held. Pure, so it can be tested on its own
+// (recomp/tests/test_saves_found.py compiles this file): a fill of 1 deletes.
+internal static class HoldFill
+{
+    public const double Seconds = 5.0;          // held this long from empty, the save is deleted
+    public const double DrainSeconds = 0.45;    // let go, a full button empties in this long
+
+    public static double Step(double fill, bool held, double elapsed)
+    {
+        if (elapsed < 0 || double.IsNaN(elapsed)) elapsed = 0;
+        double f = held ? fill + elapsed / Seconds : fill - elapsed / DrainSeconds;
+        return f < 0 ? 0 : f > 1 ? 1 : f;
+    }
+
+    public static bool Complete(double fill) { return fill >= 1; }
 }
 
 internal sealed class Slot
@@ -154,6 +218,7 @@ internal sealed class Slot
 
 internal sealed class Side
 {
+    public string Kind;             // pc, headset, venture, found: as the save tool calls the side
     public bool Ready;              // the slots could be read
     public string Problem = "";     // why not
     public string Info = "";
@@ -175,23 +240,31 @@ internal sealed class SavesView : Control
     public const float W = 860, H = 770;
     const float CardW = 200, CardH = 250, Gap = 26, RowX = (W - 3 * CardW - 2 * Gap) / 2, RowW = 3 * CardW + 2 * Gap;
     const float PcY = 100, HsY = 420;
-    const int PC = 0, HS = 1;
+    const int PC = 0, HS = 1;               // the upper row and the lower row
 
     static readonly Color Bg = Color.FromArgb(43, 43, 43), CardFill = Color.FromArgb(54, 54, 54), Raised = Color.FromArgb(62, 62, 62);
     static readonly Color Line = Color.FromArgb(98, 98, 98), LineOver = Color.FromArgb(160, 160, 160), Bright = Color.FromArgb(236, 236, 236);
     static readonly Color Ink = Color.FromArgb(236, 236, 236), Dim = Color.FromArgb(150, 150, 150), Faint = Color.FromArgb(105, 105, 105);
-    static readonly Color Amber = Color.FromArgb(240, 180, 70), Red = Color.FromArgb(235, 100, 100);
+    static readonly Color Amber = Color.FromArgb(240, 180, 70), Red = Color.FromArgb(235, 100, 100), Black = Color.FromArgb(20, 20, 20);
     const string Family = "Segoe UI";
 
-    readonly string python, script, dest, adb;
-    readonly Side[] sides = { new Side(), new Side() };       // this PC, and the lower row: the Quest or Venture
-    readonly Side questSide, ventureSide = new Side();
-    bool ventureMode;
-    bool backupPc, backupHs, vault, busy, loaded, venture;
-    string ventureSlots = "", ventureLooked = "";
+    readonly string python, script, dest, adb, work;
+    // the upper row: this PC (with found saves: the place they go to); the lower row: the Quest, Venture, or found saves
+    readonly Side[] sides = new Side[2];
+    readonly Side pcSide = new Side { Kind = "pc" }, questSide = new Side { Kind = "headset" };
+    readonly Side ventureSide = new Side { Kind = "venture" }, foundSide = new Side { Kind = "found", Ready = true };
+    bool ventureMode, foundMode;
+    string foundDest = "pc";                // pc, headset, venture
+    string foundPath = "", foundName = "";
+    bool foundIsFolder;
+    bool backupPc, backupHs, backupVenture, vault, busy, loaded, venture;
+    string ventureLooked = "";
     string busyText = SavesText.Looking;
     int selSide = -1, selSlot = -1;
     int pressSide = -1, pressSlot = -1;     // the card the mouse button went down on
+    int pressBtn;                           // 1: Export, 2: Delete went down
+    int focusBtn;                           // 1: Export, 2: Delete has the keyboard (Tab)
+    bool focusByKey;                        // the outline shows only after Tab, not after a mouse press
     PointF pressAt, mouse = new PointF(-1, -1);
     bool dragging;
     readonly List<Btn> buttons = new List<Btn>();
@@ -200,19 +273,31 @@ internal sealed class SavesView : Control
     string[] overLines;
     bool overWarn;
     readonly List<Btn> overButtons = new List<Btn>();
+    // the Delete button held down
+    double holdFill;
+    bool holdHeld, holdByKey;
+    int holdSide = -1, holdSlot = -1;
+    readonly Stopwatch holdClock = new Stopwatch();
+    readonly System.Windows.Forms.Timer holdTick = new System.Windows.Forms.Timer { Interval = 16 };   // about 60 a second
+    double autoHold = -1, autoHeldFor;      // tests: holddelete=SECONDS
+    bool autoHoldShot;
 
     public float Zoom = 1f;         // window pixels per unit of this layout
     public Action Back;             // the Back button
     public Action Changed;          // something was read, asked or done (tests look and go on)
     public Action MidDrag;          // tests: a picture while a card is being dragged
+    public Action MidHold;          // tests: a picture while Delete is held
     public bool Failed;             // the last thing asked of the tool did not happen
 
-    public SavesView(string python, string script, string dest, string adb)
+    public SavesView(string python, string script, string dest, string adb, string work)
     {
-        this.python = python; this.script = script; this.dest = dest; this.adb = adb;
-        questSide = sides[HS];
+        this.python = python; this.script = script; this.dest = dest; this.adb = adb; this.work = work;
+        sides[PC] = pcSide;
+        sides[HS] = questSide;
         BackColor = Bg;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer
+                 | ControlStyles.Selectable, true);
+        holdTick.Tick += (s, e) => HoldTick();
     }
 
     public bool Busy { get { return busy; } }
@@ -222,20 +307,40 @@ internal sealed class SavesView : Control
         overTitle = null;
         dragging = false;
         pressSide = -1;
+        Focus();
         Refresh_();
     }
 
-    // Escape: let go of a dragged card, close a question; F5: read again
+    // Tab, Space and Enter come here (the selected card's two buttons), not to the window's own focus moves
+    protected override bool IsInputKey(Keys k)
+    {
+        Keys key = k & Keys.KeyCode;
+        return key == Keys.Tab || key == Keys.Space || key == Keys.Enter || base.IsInputKey(k);
+    }
+
+    // Escape: let go of a dragged card, close a question; F5: read again; Tab: Export or Delete; Space / Enter: press it
     public void Key(Keys k)
     {
         if (busy) return;
         if (k == Keys.Escape)
         {
-            if (dragging || pressSide >= 0) { dragging = false; pressSide = -1; Capture = false; Invalidate(); }
+            if (holdHeld) { holdHeld = false; Invalidate(); }
+            else if (dragging || pressSide >= 0) { dragging = false; pressSide = -1; Capture = false; Invalidate(); }
             else if (overTitle != null) CloseOver();
-            else if (selSide >= 0) { selSide = selSlot = -1; Invalidate(); }
+            else if (selSide >= 0) { Unselect(); Invalidate(); }
         }
         else if (k == Keys.F5 && overTitle == null) Refresh_();
+        else if (k == Keys.Tab && overTitle == null && CardButtons()) { focusBtn = focusBtn == 1 ? 2 : 1; focusByKey = true; Invalidate(); }
+        else if ((k == Keys.Space || k == Keys.Enter) && overTitle == null && CardButtons())
+        {
+            if (focusBtn == 1) AskExport();
+            else if (focusBtn == 2 && !holdHeld) StartHold(true);
+        }
+    }
+
+    public void KeyUp_(Keys k)
+    {
+        if ((k == Keys.Space || k == Keys.Enter) && holdHeld && holdByKey) { holdHeld = false; Invalidate(); }
     }
 
     void Tell()
@@ -275,6 +380,7 @@ internal sealed class SavesView : Control
         var cmd = new StringBuilder("-E -s ").Append(Quote(script)).Append(' ').Append(args);
         if (dest != null) cmd.Append(" --dest ").Append(Quote(dest));
         if (adb != null) cmd.Append(" --adb ").Append(Quote(adb));
+        if (work != null) cmd.Append(" --work-dir ").Append(Quote(work));
         var psi = new ProcessStartInfo(python, cmd.ToString())
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -343,27 +449,41 @@ internal sealed class SavesView : Control
         side.VaultFiles = Get(d, "vault_files", 0);
     }
 
+    static IDictionary Parse(string text)
+    {
+        try { return new JavaScriptSerializer().DeserializeObject(text.Trim()) as IDictionary; } catch (Exception) { return null; }
+    }
+
+    // which side each row shows
+    void Arrange()
+    {
+        Side to = foundDest == "headset" ? questSide : foundDest == "venture" ? ventureSide : pcSide;
+        sides[PC] = foundMode ? to : pcSide;
+        sides[HS] = foundMode ? foundSide : ventureMode ? ventureSide : questSide;
+        Unselect();
+        Invalidate();
+    }
+
     void Refresh_()
     {
-        selSide = selSlot = -1;
+        Unselect();
         Run(loaded ? SavesText.Refreshing : SavesText.Looking, "saves-json", (code, text) =>
         {
             loaded = true;
-            IDictionary doc = null;
-            try { doc = new JavaScriptSerializer().DeserializeObject(text.Trim()) as IDictionary; } catch (Exception) { }
+            IDictionary doc = Parse(text);
             if (code != 0 || doc == null)
             {
-                sides[PC].Ready = questSide.Ready = ventureSide.Ready = false;
-                sides[PC].Problem = questSide.Problem = ventureSide.Problem = SavesText.NotRead;
+                pcSide.Ready = questSide.Ready = ventureSide.Ready = false;
+                pcSide.Problem = questSide.Problem = ventureSide.Problem = SavesText.NotRead;
                 Failed = true;
                 Over(SavesText.Failed, Tail(text, 8), true, new Btn { Text = SavesText.Close, Act = CloseOver, Primary = true });
                 return;
             }
             var pc = doc["pc"] as IDictionary;
-            sides[PC].Ready = true;
-            sides[PC].Info = Shorten(Get(pc, "dest", ""), 62);
-            sides[PC].GameRunning = pc != null && pc.Contains("game_running") && pc["game_running"] != null;
-            ReadSlots(sides[PC], pc);
+            pcSide.Ready = true;
+            pcSide.Info = Shorten(Get(pc, "dest", ""), 62);
+            pcSide.GameRunning = pc != null && pc.Contains("game_running") && pc["game_running"] != null;
+            ReadSlots(pcSide, pc);
             var hs = doc["headset"] as IDictionary;
             questSide.Ready = Get(hs, "connected", false) && Get(hs, "installed", false);
             questSide.GameRunning = Get(hs, "game_running", false);
@@ -388,25 +508,25 @@ internal sealed class SavesView : Control
             var b = doc.Contains("backups") ? doc["backups"] as IDictionary : null;
             backupPc = Get(b, "pc", false);
             backupHs = Get(b, "headset", false);
+            backupVenture = Get(b, "venture", false);
             var v = doc.Contains("venture") ? doc["venture"] as IDictionary : null;
-            venture = Get(v, "found", false);
+            venture = Get(v, "target", "").Length > 0;          // the game's folder in Venture: its saves can be read and written
             var looked = new List<string>();
             var vl = v != null && v.Contains("looked") ? v["looked"] as IEnumerable : null;
             if (vl != null) foreach (object o in vl) looked.Add(o.ToString());
             ventureLooked = looked.Count > 0 ? looked[0] : "";
-            var names = new List<string>();
-            var vs = v != null && v.Contains("slots") ? v["slots"] as IEnumerable : null;
-            if (vs != null) foreach (object o in vs) names.Add("slot " + o);
-            ventureSlots = string.Join(", ", names.ToArray());
             ventureSide.Ready = venture;
             ventureSide.Problem = SavesText.NoVentureSaves;
+            ventureSide.GameRunning = Get(v, "running", false);
             string vb = Get(v, "build", "");
             ventureSide.Info = vb.Length > 0 ? string.Format(SavesText.VentureBuild, vb) : SavesText.VentureInfo;
             var cards = new Hashtable();
             if (v != null && v.Contains("cards")) cards["slots"] = v["cards"];
+            cards["vault_files"] = Get(v, "vault_files", 0);
             ReadSlots(ventureSide, cards);
             if (!venture) ventureMode = false;
-            sides[HS] = ventureMode ? ventureSide : questSide;
+            if (!venture && foundDest == "venture") foundDest = "pc";
+            Arrange();
         });
     }
 
@@ -424,7 +544,18 @@ internal sealed class SavesView : Control
     }
 
     // ------------------------------------------------------------------------------------------------ what is asked
-    string SideName(int side) { return side == PC ? SavesText.ThisPc : ventureMode ? SavesText.Venture : SavesText.TheHeadset; }
+    static string KindName(string kind)
+    {
+        return kind == "pc" ? SavesText.ThisPc : kind == "headset" ? SavesText.TheHeadset : SavesText.Venture;
+    }
+
+    string SideName(int side) { return sides[side].Kind == "found" ? Shorten(foundName, 34) : KindName(sides[side].Kind); }
+
+    string SlotName(int side, int n)
+    {
+        return sides[side].Kind == "found" ? string.Format(SavesText.SlotFrom, n, Shorten(foundName, 34))
+                                           : string.Format(SavesText.SlotOn, n, SideName(side));
+    }
 
     void Over(string title, string[] lines, bool warn, params Btn[] bs)
     {
@@ -449,13 +580,16 @@ internal sealed class SavesView : Control
         Over(title, Tail(text, 6), true, new Btn { Text = SavesText.Ok, Act = () => { overTitle = null; Refresh_(); }, Primary = true });
     }
 
-    // a save onto a slot of the other device: copy
+    void Unselect() { selSide = selSlot = -1; focusBtn = 0; holdHeld = false; holdFill = 0; }
+
+    // a save onto a slot of the other row: copy
     void Ask(int fromSide, int fromSlot, int toSide, int toSlot)
     {
         Slot from = sides[fromSide].Slots[fromSlot], to = sides[toSide].Slots[toSlot];
         bool newer = !to.Empty && to.SavedTime > from.SavedTime + 2;
-        string what = string.Format(SavesText.SlotOn, from.Number, SideName(fromSide)) + SavesText.Arrow + string.Format(SavesText.SlotOn, to.Number, SideName(toSide));
+        string what = SlotName(fromSide, from.Number) + SavesText.Arrow + SlotName(toSide, to.Number);
         Action go = () => Copy(fromSide, from.Number, toSide, to.Number, newer);
+        Unselect();
         if (newer)
             Over(SavesText.Newer, new[]
             {
@@ -473,7 +607,7 @@ internal sealed class SavesView : Control
                 what, "",
                 string.Format(SavesText.Saved, from.Saved),
                 to.Empty ? SavesText.TargetEmpty : string.Format(SavesText.Replaces, to.Saved),
-                vault ? SavesText.VaultToo : "",
+                vault && sides[fromSide].VaultFiles > 0 ? SavesText.VaultToo : "",
             }, false,
             new Btn { Text = to.Empty ? SavesText.Copy : SavesText.Overwrite, Act = go, Primary = true }, new Btn { Text = SavesText.Cancel, Act = CloseOver });
     }
@@ -481,8 +615,15 @@ internal sealed class SavesView : Control
     void Copy(int fromSide, int from, int toSide, int to, bool replaceNewer)
     {
         overTitle = null;
-        string args = (ventureMode ? "import-venture" : toSide == PC ? "import-saves" : "export-saves") + " --from-slot " + from + " --to-slot " + to
-                      + " --yes " + (ventureMode ? "" : "--no-global ") + (vault ? "--vault" : "--no-vault") + (replaceNewer ? " --replace-newer" : "");
+        string fk = sides[fromSide].Kind, tk = sides[toSide].Kind, args;
+        if (fk == "found")
+            args = "place-found --path " + Quote(foundPath) + " --from-slot " + from + " --to " + tk + " --to-slot " + to;
+        else
+        {
+            string verb = fk == "pc" ? (tk == "headset" ? "export-saves" : "export-venture") : fk == "headset" ? "import-saves" : "import-venture";
+            args = verb + " --from-slot " + from + " --to-slot " + to + (fk == "headset" || tk == "headset" ? " --no-global" : "");
+        }
+        args += " --yes " + (vault ? "--vault" : "--no-vault") + (replaceNewer ? " --replace-newer" : "");
         Run(string.Format(SavesText.Copying, from, SideName(toSide)), args, (code, text) =>
         {
             if (code == 0)
@@ -490,7 +631,7 @@ internal sealed class SavesView : Control
                 {
                     string.Format(SavesText.CopiedTo, from, SideName(fromSide), to, SideName(toSide)),
                     SavesText.OldBackedUp,
-                    string.Format(toSide == HS ? SavesText.ChooseOnHeadset : SavesText.ChooseOnPc, to),
+                    string.Format(tk == "headset" ? SavesText.ChooseOnHeadset : tk == "venture" ? SavesText.ChooseInVenture : SavesText.ChooseOnPc, to),
                 });
             else if (code == 10 && text.Contains("NEWER") && !replaceNewer)
             {
@@ -505,15 +646,16 @@ internal sealed class SavesView : Control
         });
     }
 
-    // a save onto another slot of the same device: the two change places
+    // a save onto another slot of the same row: the two change places
     void AskSwap(int side, int a, int b)
     {
         Slot from = sides[side].Slots[a], to = sides[side].Slots[b];
         Action go = () => Swap(side, from.Number, to.Number, to.Empty);
+        Unselect();
         if (to.Empty)
             Over(SavesText.MoveTitle, new[]
             {
-                string.Format(SavesText.SlotOn, from.Number, SideName(side)) + SavesText.Arrow + string.Format(SavesText.SlotOn, to.Number, SideName(side)), "",
+                SlotName(side, from.Number) + SavesText.Arrow + SlotName(side, to.Number), "",
                 string.Format(SavesText.Saved, from.Saved),
                 string.Format(SavesText.MovesTo, to.Number),
             }, false,
@@ -521,7 +663,7 @@ internal sealed class SavesView : Control
         else
             Over(SavesText.SwapTitle, new[]
             {
-                string.Format(SavesText.SlotOn, from.Number, SideName(side)) + SavesText.SwapArrow + string.Format(SavesText.SlotOn, to.Number, SideName(side)), "",
+                SlotName(side, from.Number) + SavesText.SwapArrow + SlotName(side, to.Number), "",
                 string.Format(SavesText.SlotSaved, from.Number, from.Saved),
                 string.Format(SavesText.SlotSaved, to.Number, to.Saved),
                 SavesText.SwapText,
@@ -533,7 +675,7 @@ internal sealed class SavesView : Control
     {
         overTitle = null;
         Run(string.Format(move ? SavesText.Moving : SavesText.Swapping, a, b, SideName(side)),
-            "swap-saves --side " + (side == PC ? "pc" : "headset") + " --a " + a + " --b " + b + " --yes", (code, text) =>
+            "swap-saves --side " + sides[side].Kind + " --a " + a + " --b " + b + " --yes", (code, text) =>
         {
             if (code == 0)
                 Done(new[]
@@ -545,9 +687,16 @@ internal sealed class SavesView : Control
         });
     }
 
-    // "From Venture" / "From Quest": which device the lower row shows
+    // "From Venture" / "From Quest": which device the lower row shows (with found saves shown: back to that device)
     void ToggleVenture()
     {
+        if (foundMode)
+        {
+            foundMode = false;
+            Arrange();
+            Tell();
+            return;
+        }
         if (!ventureMode && !venture)
         {
             Over(SavesText.NoVentureTitle, new[]
@@ -559,15 +708,74 @@ internal sealed class SavesView : Control
             return;
         }
         ventureMode = !ventureMode;
-        sides[HS] = ventureMode ? ventureSide : questSide;
-        selSide = selSlot = -1;
-        Invalidate();
+        Arrange();
         Tell();
     }
 
-    void Undo(int side)
+    // "From a folder or file...": a folder, or a backup file, chosen in Windows' own browser
+    void PickSource()
     {
-        string where = SideName(side);
+        Over(SavesText.PickTitle, new[] { SavesText.PickText }, false,
+             new Btn { Text = SavesText.PickFolder, Primary = true, Act = () => { CloseOver(); PickFolder(); } },
+             new Btn { Text = SavesText.PickFile, Act = () => { CloseOver(); PickFile(); } },
+             new Btn { Text = SavesText.Cancel, Act = CloseOver });
+    }
+
+    void PickFolder()
+    {
+        using (var d = new FolderBrowserDialog { Description = SavesText.PickFolderHelp, ShowNewFolderButton = false })
+            if (d.ShowDialog(FindForm()) == DialogResult.OK && d.SelectedPath.Length > 0) Scan(d.SelectedPath);
+    }
+
+    void PickFile()
+    {
+        using (var d = new OpenFileDialog { Title = SavesText.PickFileTitle, Filter = SavesText.PickFilter, CheckFileExists = true, Multiselect = false })
+            if (d.ShowDialog(FindForm()) == DialogResult.OK) Scan(d.FileName);
+    }
+
+    static string WhyText(string why)
+    {
+        return why == "missing" ? SavesText.WhyMissing : why == "unreadable" ? SavesText.WhyUnreadable
+             : why == "too_many" ? SavesText.WhyTooMany : why == "too_big" ? SavesText.WhyTooBig : SavesText.WhyNone;
+    }
+
+    void Scan(string path)
+    {
+        string name = Path.GetFileName(path.TrimEnd('\\', '/'));
+        if (name.Length == 0) name = path;
+        Run(string.Format(SavesText.Searching, Shorten(name, 40)), "found-json --path " + Quote(path), (code, text) =>
+        {
+            IDictionary doc = Parse(text);
+            if (code != 0 || doc == null) { NotDone(SavesText.Failed, text); return; }
+            if (!Get(doc, "found", false))
+            {
+                Failed = false;
+                Over(SavesText.NothingFoundTitle, new[] { WhyText(Get(doc, "why", "none")) }, false,
+                     new Btn { Text = SavesText.Ok, Act = CloseOver, Primary = true });
+                return;
+            }
+            Failed = false;
+            foundMode = true;
+            foundPath = path;
+            foundName = Get(doc, "name", name);
+            foundIsFolder = Get(doc, "kind", "file") == "folder";
+            var cards = new Hashtable();
+            cards["slots"] = doc["cards"];
+            cards["vault_files"] = Get(doc, "vault_files", 0);
+            ReadSlots(foundSide, cards);
+            foundSide.Info = Shorten(path, 62);
+            Arrange();
+            var notes = new List<string>();
+            if (Get(doc, "more", 0) > 0) notes.Add(SavesText.MoreInside);
+            if (Get(doc, "damaged", 0) > 0) notes.Add(SavesText.Damaged);
+            if (notes.Count > 0) Over(SavesText.NotAllTitle, notes.ToArray(), false, new Btn { Text = SavesText.Ok, Act = CloseOver, Primary = true });
+        });
+    }
+
+    void Undo(string kind)
+    {
+        string where = KindName(kind);
+        string verb = kind == "pc" ? "import-saves" : kind == "headset" ? "export-saves" : "export-venture";
         Over(SavesText.UndoTitle, new[]
         {
             string.Format(SavesText.UndoText, where),
@@ -576,12 +784,104 @@ internal sealed class SavesView : Control
         new Btn { Text = SavesText.PutBack, Primary = true, Act = () =>
         {
             overTitle = null;
-            Run(string.Format(SavesText.PuttingBack, where), (side == PC ? "import-saves" : "export-saves") + " --restore --yes", (code, text) =>
+            Run(string.Format(SavesText.PuttingBack, where), verb + " --restore --yes", (code, text) =>
             {
                 if (code == 0) Done(Tail(text, 2)); else NotDone(SavesText.NothingChanged, text);
             });
         } },
         new Btn { Text = SavesText.Cancel, Act = CloseOver });
+    }
+
+    // the second undo button: the device shown besides this PC
+    string OtherKind() { return ventureMode || (foundMode && foundDest == "venture") ? "venture" : "headset"; }
+
+    // ------------------------------------------------------------------------------------------------ Export, Delete
+    // shown over the selected card, unless it is a found one (the picked file is only read)
+    bool CardButtons()
+    {
+        return selSide >= 0 && !dragging && sides[selSide].Ready && sides[selSide].Kind != "found" && !sides[selSide].Slots[selSlot].Empty;
+    }
+
+    RectangleF ExportRect(int side, int i) { RectangleF r = Card(side, i); return new RectangleF(r.X + 12, r.Y + 10, 84, 30); }
+
+    RectangleF DeleteRect(int side, int i) { RectangleF r = Card(side, i); return new RectangleF(r.Right - 96, r.Y + 10, 84, 30); }
+
+    void AskExport()
+    {
+        if (!CardButtons()) return;
+        Slot s = sides[selSide].Slots[selSlot];
+        string kind = sides[selSide].Kind;
+        string day = DateTimeOffset.FromUnixTimeSeconds(s.SavedTime > 0 ? s.SavedTime : 0).LocalDateTime.ToString("yyyy-MM-dd");
+        string tag = kind == "pc" ? SavesText.ExportPc : kind == "headset" ? SavesText.ExportQuest : SavesText.ExportVenture;
+        int side = selSide, slot = selSlot;
+        using (var d = new SaveFileDialog { Filter = SavesText.ExportFilter, DefaultExt = "zip", AddExtension = true, OverwritePrompt = true,
+                                            FileName = string.Format(SavesText.ExportName, tag, s.Number, day) })
+            if (d.ShowDialog(FindForm()) == DialogResult.OK) Export(side, slot, d.FileName);
+    }
+
+    void Export(int side, int i, string path)
+    {
+        int n = sides[side].Slots[i].Number;
+        string where = SideName(side);
+        Unselect();
+        Run(string.Format(SavesText.Exporting, n), "export-slot --side " + sides[side].Kind + " --slot " + n + " --zip " + Quote(path) + (vault ? " --vault" : ""),
+            (code, text) =>
+        {
+            if (code == 0) { Failed = false; Over(SavesText.Done, new[] { string.Format(SavesText.Exported, n, where, Path.GetFileName(path)) }, false,
+                                                   new Btn { Text = SavesText.Ok, Act = CloseOver, Primary = true }); }
+            else NotDone(SavesText.NothingSaved, text);
+        });
+    }
+
+    void StartHold(bool byKey)
+    {
+        holdSide = selSide; holdSlot = selSlot;
+        holdHeld = true;
+        holdByKey = byKey;
+        holdClock.Restart();
+        holdTick.Start();
+        Invalidate();
+    }
+
+    // 60 times a second while Delete is held or still emptying: the fill follows the clock, not the ticks
+    void HoldTick()
+    {
+        double dt = holdClock.Elapsed.TotalSeconds;
+        holdClock.Restart();
+        holdFill = HoldFill.Step(holdFill, holdHeld, dt);
+        if (autoHold >= 0)
+        {
+            autoHeldFor += dt;
+            if (!autoHoldShot && autoHeldFor >= Math.Min(autoHold, HoldFill.Seconds / 2))
+            {
+                autoHoldShot = true;
+                Invalidate();
+                Update();
+                if (MidHold != null) MidHold();
+            }
+        }
+        if (holdHeld && HoldFill.Complete(holdFill))
+        {
+            autoHold = -1;
+            holdTick.Stop();
+            int side = holdSide, slot = holdSlot;
+            Delete(side, slot);
+            return;
+        }
+        if (autoHold >= 0 && autoHeldFor >= autoHold) { autoHold = -1; holdHeld = false; Tell(); }
+        if (!holdHeld && holdFill <= 0) { holdTick.Stop(); Tell(); }      // empty again (tests go on from here)
+        Invalidate();
+    }
+
+    void Delete(int side, int i)
+    {
+        int n = sides[side].Slots[i].Number;
+        Unselect();
+        Run(string.Format(SavesText.Deleting, n, SideName(side)), "delete-slot --side " + sides[side].Kind + " --slot " + n + " --yes", (code, text) =>
+        {
+            if (code == 0) { Failed = false; Refresh_(); }
+            else NotDone(SavesText.NothingChanged, text);
+        });
     }
 
     // ------------------------------------------------------------------------------------------------ the mouse
@@ -598,6 +898,12 @@ internal sealed class SavesView : Control
 
     // a card can be picked up, or clicked to select it: its side is read and it holds a save
     bool Holds(int side, int slot) { return side >= 0 && sides[side].Ready && !sides[side].Slots[slot].Empty; }
+
+    // a card can be dragged: with found saves shown only those (the upper row is where they go)
+    bool CanDrag(int side, int slot) { return Holds(side, slot) && !(foundMode && side == PC); }
+
+    // a card can be dropped on: not on found saves
+    bool CanDrop(int side) { return sides[side].Ready && sides[side].Kind != "found"; }
 
     PointF Logical(MouseEventArgs e) { return new PointF(e.X / Zoom, e.Y / Zoom); }
 
@@ -622,6 +928,7 @@ internal sealed class SavesView : Control
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
+        if (holdHeld && !holdByKey) holdHeld = false;
         if (!dragging) { mouse = new PointF(-1, -1); Invalidate(); }
     }
 
@@ -629,19 +936,28 @@ internal sealed class SavesView : Control
     {
         mouse = p;
         pressSide = pressSlot = -1;
+        pressBtn = 0;
         dragging = false;
         if (busy || overTitle != null) return;
+        if (!Focused) Focus();
+        focusByKey = false;
+        if (CardButtons())
+        {
+            if (ExportRect(selSide, selSlot).Contains(p)) { pressBtn = 1; focusBtn = 1; Invalidate(); return; }
+            if (DeleteRect(selSide, selSlot).Contains(p)) { pressBtn = 2; focusBtn = 2; StartHold(false); return; }
+        }
         int side, slot;
-        if (CardAt(p, out side, out slot) && Holds(side, slot)) { pressSide = side; pressSlot = slot; pressAt = p; }
+        if (CardAt(p, out side, out slot) && CanDrag(side, slot)) { pressSide = side; pressSlot = slot; pressAt = p; }
     }
 
     void Move_(PointF p)
     {
         mouse = p;
+        if (holdHeld && !holdByKey && !DeleteRect(holdSide, holdSlot).Contains(p)) holdHeld = false;   // off the button: it empties
         if (pressSide >= 0 && !dragging && (Math.Abs(p.X - pressAt.X) > 6 || Math.Abs(p.Y - pressAt.Y) > 6))
         {
             dragging = true;
-            selSide = selSlot = -1;
+            Unselect();
         }
         Invalidate();
     }
@@ -649,13 +965,21 @@ internal sealed class SavesView : Control
     void Up(PointF p)
     {
         mouse = p;
+        if (pressBtn != 0)
+        {
+            int b = pressBtn;
+            pressBtn = 0;
+            if (b == 2) holdHeld = false;
+            else if (CardButtons() && ExportRect(selSide, selSlot).Contains(p)) AskExport();
+            Invalidate();
+            return;
+        }
         if (dragging)
         {
             int fromSide = pressSide, fromSlot = pressSlot, side, slot;
             dragging = false;
             pressSide = pressSlot = -1;
-            if (CardAt(p, out side, out slot) && sides[side].Ready && !(side == fromSide && slot == fromSlot) && !busy
-                && !(ventureMode && side == HS))
+            if (CardAt(p, out side, out slot) && CanDrop(side) && !(side == fromSide && slot == fromSlot) && !busy)
             {
                 if (side == fromSide) AskSwap(side, fromSlot, slot);
                 else Ask(fromSide, fromSlot, side, slot);
@@ -667,7 +991,7 @@ internal sealed class SavesView : Control
         Click_(p);
     }
 
-    bool CanTarget(int side) { return selSide >= 0 && side != selSide && sides[side].Ready && !(ventureMode && side == HS); }
+    bool CanTarget(int side) { return selSide >= 0 && side != selSide && CanDrop(side) && !(foundMode && selSide == PC); }
 
     void Click_(PointF p)
     {
@@ -682,20 +1006,24 @@ internal sealed class SavesView : Control
         if (CardAt(p, out side, out i) && sides[side].Ready)
         {
             if (CanTarget(side)) { Ask(selSide, selSlot, side, i); return; }
-            if (side == selSide && i == selSlot) { selSide = selSlot = -1; }
-            else if (!sides[side].Slots[i].Empty) { selSide = side; selSlot = i; }
+            if (side == selSide && i == selSlot) Unselect();
+            else if (!sides[side].Slots[i].Empty) { Unselect(); selSide = side; selSlot = i; }
             Invalidate();
             return;
         }
-        selSide = selSlot = -1;
+        Unselect();
         Invalidate();
     }
 
     // tests: what a person would do with the mouse or a key, done by itself. False: not now (busy, or nothing to press).
-    //   drag=pc,1,hs,3   click=pc,2   ok (the panel's first button)   cancel (its last)   undo=pc|hs   vault   refresh   back
+    //   drag=pc,1,hs,3   click=pc,2   ok (the panel's first button)   cancel (its last)   undo=pc|hs|venture   vault
+    //   venture   refresh   back   pick (the panel before the file browser)   pickfile=PATH (a folder or file, no
+    //   browser)   dest=pc|hs|venture (where found saves go)   select=pc,2 (Export and Delete show)   export=PATH (of
+    //   the selected save, no browser)   holddelete=SECONDS (Delete held that long: MidHold takes a picture at
+    //   SECONDS or half of HoldFill.Seconds, whichever comes first)
     public bool Auto(string t)
     {
-        if (busy || !loaded) return false;
+        if (busy || !loaded || holdHeld || holdFill > 0 || autoHold >= 0) return false;
         if (t == "ok" || t == "cancel")
         {
             if (overTitle == null || overButtons.Count == 0) return false;
@@ -708,11 +1036,50 @@ internal sealed class SavesView : Control
         if (t == "refresh") { Refresh_(); return true; }
         if (t == "vault") { vault = !vault; Invalidate(); Tell(); return true; }
         if (t == "venture") { ToggleVenture(); return true; }
-        if (t == "undo=pc" || t == "undo=hs") { Undo(t == "undo=pc" ? PC : HS); return true; }
-        string[] w = t.Substring(t.IndexOf('=') + 1).Split(',');
-        if (t.StartsWith("click=") && w.Length == 2)
+        if (t == "pick") { PickSource(); return true; }
+        if (t.StartsWith("pickfile=")) { Scan(t.Substring(9)); return true; }
+        if (t.StartsWith("export="))
         {
-            PointF c = Middle(Card(w[0] == "pc" ? PC : HS, int.Parse(w[1]) - 1));
+            if (!CardButtons()) return false;
+            Export(selSide, selSlot, t.Substring(7));
+            return true;
+        }
+        if (t.StartsWith("undo=")) { string k = t.Substring(5); Undo(k == "hs" ? "headset" : k); return true; }
+        if (t.StartsWith("dest="))
+        {
+            string k = t.Substring(5);
+            foundDest = k == "hs" ? "headset" : k;
+            Arrange();
+            Tell();
+            return true;
+        }
+        if (t.StartsWith("holddelete="))
+        {
+            double secs;
+            if (!CardButtons() || !double.TryParse(t.Substring(11), System.Globalization.NumberStyles.Float,
+                                                    System.Globalization.CultureInfo.InvariantCulture, out secs)) return false;
+            autoHold = secs;
+            autoHeldFor = 0;
+            autoHoldShot = false;
+            focusBtn = 2;
+            StartHold(false);
+            return true;
+        }
+        string[] w = t.Substring(t.IndexOf('=') + 1).Split(',');
+        if ((t.StartsWith("click=") || t.StartsWith("select=")) && w.Length == 2)
+        {
+            int side = w[0] == "pc" ? PC : HS, slot = int.Parse(w[1]) - 1;
+            if (t.StartsWith("select="))
+            {
+                if (!Holds(side, slot)) return false;
+                Unselect();
+                selSide = side;
+                selSlot = slot;
+                Invalidate();
+                Tell();
+                return true;
+            }
+            PointF c = Middle(Card(side, slot));
             Down(c);
             Up(c);
             Tell();
@@ -759,7 +1126,7 @@ internal sealed class SavesView : Control
     // what letting go of the dragged card here would do, or null
     string DropWord(int side, int i)
     {
-        if (!dragging || !sides[side].Ready || (side == pressSide && i == pressSlot)) return null;
+        if (!dragging || !CanDrop(side) || (side == pressSide && i == pressSlot)) return null;
         bool empty = sides[side].Slots[i].Empty;
         if (side == pressSide) return empty ? SavesText.DropMove : SavesText.DropSwap;
         return empty ? SavesText.DropCopy : SavesText.DropOverwrite;
@@ -797,9 +1164,14 @@ internal sealed class SavesView : Control
         if (drop != null) Text_(g, drop, 12, FontStyle.Bold, Bright, new RectangleF(r.X, r.Y + 12, r.Width, 18));
         else if (target && ready && over) Text_(g, s.Empty ? SavesText.DropCopy : SavesText.DropOverwrite, 12, FontStyle.Bold, Bright, new RectangleF(r.X, r.Y + 12, r.Width, 18));
         Text_(g, string.Format(SavesText.Slot, i + 1), 27, FontStyle.Bold, ink, new RectangleF(r.X, r.Bottom - 62, r.Width, 40));
+        if (selected && CardButtons() && overTitle == null)
+        {
+            DrawButton(g, new Btn { R = ExportRect(side, i), Text = SavesText.Export }, focusByKey && focusBtn == 1);
+            DrawDelete(g, DeleteRect(side, i), focusByKey && focusBtn == 2);
+        }
     }
 
-    void DrawButton(Graphics g, Btn b)
+    void DrawButton(Graphics g, Btn b, bool focus = false)
     {
         bool over = b.Enabled && b.R.Contains(mouse) && !busy && !dragging;
         Color fill = b.Primary ? (over ? Color.White : Color.FromArgb(228, 228, 228)) : over ? Color.FromArgb(76, 76, 76) : Raised;
@@ -811,12 +1183,60 @@ internal sealed class SavesView : Control
             using (var pen = new Pen(edge, 1.4f)) g.DrawPath(pen, path);
         }
         Text_(g, b.Text, 13, FontStyle.Bold, ink, b.R);
+        if (focus) FocusRing(g, b.R);
     }
 
-    void RowTitle(Graphics g, int side, float y, string title)
+    static void FocusRing(Graphics g, RectangleF r)
+    {
+        var f = RectangleF.Inflate(r, 3, 3);
+        using (GraphicsPath path = Round(f, 8))
+        using (var pen = new Pen(Bright, 1.2f) { DashStyle = DashStyle.Dot }) g.DrawPath(pen, path);
+    }
+
+    // Delete: red fills it from the left as it is held; the label is black where the red is under it, red elsewhere
+    void DrawDelete(Graphics g, RectangleF r, bool focus)
+    {
+        bool hot = HeldHere() || (r.Contains(mouse) && !busy && !dragging);
+        float edgeX = r.X + (float)(r.Width * holdFill);
+        GraphicsState saved = g.Save();
+        using (GraphicsPath path = Round(r, 6))
+        {
+            using (var brush = new SolidBrush(hot ? Color.FromArgb(76, 76, 76) : Raised)) g.FillPath(brush, path);
+            if (holdFill > 0)
+            {
+                g.SetClip(path);
+                g.IntersectClip(new RectangleF(r.X, r.Y, edgeX - r.X, r.Height));
+                using (var red = new SolidBrush(Red)) g.FillRectangle(red, r);
+                g.Restore(saved);
+                saved = g.Save();
+            }
+            using (var pen = new Pen(Red, 1.4f)) g.DrawPath(pen, path);
+        }
+        // the label twice, each clipped to its side of the fill's edge
+        g.SetClip(new RectangleF(edgeX, r.Y, r.Right - edgeX + 1, r.Height));
+        Text_(g, SavesText.Delete, 13, FontStyle.Bold, Red, r);
+        g.Restore(saved);
+        if (holdFill > 0)
+        {
+            saved = g.Save();
+            g.SetClip(new RectangleF(r.X - 1, r.Y, edgeX - r.X + 1, r.Height));
+            Text_(g, SavesText.Delete, 13, FontStyle.Bold, Black, r);
+            g.Restore(saved);
+        }
+        if (focus) FocusRing(g, r);
+    }
+
+    bool HeldHere() { return holdHeld && holdSide == selSide && holdSlot == selSlot; }
+
+    void RowTitle(Graphics g, int side, float y, string title, bool info = true)
     {
         Text_(g, title, 17, FontStyle.Bold, Ink, new RectangleF(RowX, y, 300, 24), StringAlignment.Near);
-        Text_(g, sides[side].Info, 11.5f, FontStyle.Regular, Dim, new RectangleF(RowX + 200, y + 3, RowW - 200, 20), StringAlignment.Far);
+        if (info) Text_(g, sides[side].Info, 11.5f, FontStyle.Regular, Dim, new RectangleF(RowX + 200, y + 3, RowW - 200, 20), StringAlignment.Far);
+    }
+
+    static string RowName(string kind)
+    {
+        return kind == "pc" ? SavesText.RowPc : kind == "headset" ? SavesText.RowQuest : SavesText.RowVenture;
     }
 
     void Draw(Graphics g)
@@ -826,22 +1246,29 @@ internal sealed class SavesView : Control
         g.ScaleTransform(Zoom, Zoom);
         g.Clear(Bg);
         Text_(g, SavesText.Title, 26, FontStyle.Bold, Ink, new RectangleF(RowX - 2, 16, 300, 36), StringAlignment.Near);
-        RowTitle(g, PC, PcY - 32, SavesText.RowPc);
-        RowTitle(g, HS, HsY - 32, ventureMode ? SavesText.RowVenture : SavesText.RowQuest);
-        for (int side = 0; side < 2; side++) for (int i = 0; i < 3; i++) DrawCard(g, side, i);
+        RowTitle(g, PC, PcY - 32, RowName(sides[PC].Kind), !foundMode);
+        RowTitle(g, HS, HsY - 32, foundMode ? (foundIsFolder ? SavesText.RowFolder : SavesText.RowFile) : RowName(sides[HS].Kind));
+        for (int side = 0; side < 2; side++) for (int i = 0; i < 3; i++) if (!(side == selSide && i == selSlot)) DrawCard(g, side, i);
+        if (selSide >= 0) DrawCard(g, selSide, selSlot);      // last: its two buttons stay on top
 
         // between the rows: what to do next, or what stands in the way
         string hint, warn = null;
         if (!loaded) hint = "";
-        else if (ventureMode && dragging) hint = pressSide == HS ? SavesText.HintVentureDrag : SavesText.HintVentureSwap;
-        else if (ventureMode && selSide == PC) hint = SavesText.HintVentureSelected;
-        else if (ventureMode && selSide < 0) hint = SavesText.HintVenture;
+        else if (foundMode && dragging) hint = SavesText.HintFoundDrag;
+        else if (foundMode && selSide == HS) hint = string.Format(SavesText.HintSelected, SideName(PC), sides[HS].Slots[selSlot].Number);
+        else if (foundMode) hint = SavesText.HintFound;
         else if (dragging) hint = SavesText.HintDragging;
         else if (selSide < 0) hint = SavesText.Hint;
         else hint = string.Format(SavesText.HintSelected, SideName(1 - selSide), selSlot + 1);
-        if (loaded && !ventureMode && !sides[HS].Ready) warn = string.Format(SavesText.ConnectQuest, sides[HS].Problem);
-        else if (sides[PC].GameRunning) warn = SavesText.RunningPc;
-        else if (sides[HS].GameRunning) warn = SavesText.RunningQuest;
+        for (int side = 0; side < 2 && loaded && warn == null; side++)
+        {
+            Side s = sides[side];
+            if (s.Kind == "headset" && !s.Ready) warn = string.Format(SavesText.ConnectQuest, s.Problem);
+            else if (s.Kind == "venture" && !s.Ready) warn = SavesText.VentureMissing;
+        }
+        for (int side = 0; side < 2 && warn == null; side++)
+            if (sides[side].GameRunning)
+                warn = sides[side].Kind == "pc" ? SavesText.RunningPc : sides[side].Kind == "headset" ? SavesText.RunningQuest : SavesText.RunningVenture;
         var mid = new RectangleF(RowX - 80, PcY + CardH + 4, RowW + 160, HsY - 32 - (PcY + CardH + 4));
         if (warn != null && !dragging) Text_(g, warn, 12.5f, FontStyle.Bold, Amber, mid);
         else Text_(g, hint, 12.5f, FontStyle.Regular, Dim, mid);
@@ -849,11 +1276,27 @@ internal sealed class SavesView : Control
         buttons.Clear();
         float by = HsY + CardH + 26;
         buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 96, 18, 96, 34), Text = SavesText.Back, Act = () => { if (Back != null) Back(); } });
+        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 96 - 10 - 132, 18, 132, 34),
+                              Text = foundMode ? (ventureMode ? SavesText.FromVenture : SavesText.FromQuest) : ventureMode ? SavesText.FromQuest : SavesText.FromVenture,
+                              On = ventureMode && !foundMode, Act = ToggleVenture });
+        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 96 - 10 - 132 - 10 - 196, 18, 196, 34), Text = SavesText.FromFile, On = foundMode, Act = PickSource });
+        if (foundMode)
+        {
+            string[] kinds = { "pc", "headset", "venture" };
+            string[] names = { SavesText.DestPc, SavesText.DestQuest, SavesText.DestVenture };
+            for (int k = 0; k < 3; k++)
+            {
+                string kind = kinds[k];
+                buttons.Add(new Btn { R = new RectangleF(RowX + RowW - (3 - k) * 98 + 6, PcY - 36, 92, 28), Text = names[k], On = foundDest == kind,
+                                      Enabled = kind != "venture" || venture, Act = () => { foundDest = kind; Arrange(); } });
+            }
+        }
         buttons.Add(new Btn { R = new RectangleF(RowX, by, 104, 34), Text = SavesText.Refresh, Act = Refresh_ });
         buttons.Add(new Btn { R = new RectangleF(RowX + 114, by, 156, 34), Text = vault ? SavesText.VaultOn : SavesText.VaultOff, On = vault, Act = () => vault = !vault });
-        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 96 - 10 - 132, 18, 132, 34), Text = ventureMode ? SavesText.FromQuest : SavesText.FromVenture, On = ventureMode, Act = ToggleVenture });
-        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 366, by, 166, 34), Text = SavesText.UndoPc, Enabled = backupPc, Act = () => Undo(PC) });
-        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 190, by, 190, 34), Text = SavesText.UndoQuest, Enabled = backupHs && questSide.Ready && !ventureMode, Act = () => Undo(HS) });
+        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 366, by, 166, 34), Text = SavesText.UndoPc, Enabled = backupPc, Act = () => Undo("pc") });
+        bool v = OtherKind() == "venture";
+        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 190, by, 190, 34), Text = v ? SavesText.UndoVenture : SavesText.UndoQuest,
+                              Enabled = v ? backupVenture && ventureSide.Ready : backupHs && questSide.Ready, Act = () => Undo(OtherKind()) });
         foreach (Btn b in buttons) DrawButton(g, b);
         Text_(g, SavesText.Footer, 11, FontStyle.Regular, Dim, new RectangleF(0, by + 42, W, 18));
 
@@ -866,8 +1309,10 @@ internal sealed class SavesView : Control
                 using (var fill = new SolidBrush(Color.FromArgb(235, 72, 72, 72))) g.FillPath(fill, path);
                 using (var pen = new Pen(Bright, 1.6f)) g.DrawPath(pen, path);
             }
+            string kind = sides[pressSide].Kind;
             Text_(g, string.Format(SavesText.Slot, pressSlot + 1), 17, FontStyle.Bold, Ink, new RectangleF(r.X, r.Y + 4, r.Width, 24));
-            Text_(g, pressSide == PC ? SavesText.ThisPc : ventureMode ? SavesText.Venture : SavesText.Quest, 11, FontStyle.Regular, Dim, new RectangleF(r.X, r.Y + 28, r.Width, 16));
+            Text_(g, kind == "pc" ? SavesText.ThisPc : kind == "headset" ? SavesText.Quest : kind == "venture" ? SavesText.Venture : SavesText.Found,
+                  11, FontStyle.Regular, Dim, new RectangleF(r.X, r.Y + 28, r.Width, 16));
         }
 
         if (busy || overTitle != null)
@@ -914,4 +1359,10 @@ internal sealed class SavesView : Control
     }
 
     protected override void OnPaint(PaintEventArgs e) { Draw(e.Graphics); }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) holdTick.Dispose();
+        base.Dispose(disposing);
+    }
 }

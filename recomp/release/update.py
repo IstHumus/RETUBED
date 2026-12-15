@@ -15,8 +15,8 @@ What happens:
        from the project page: only the files that differ from the release that is here are downloaded - they are read
        out of the release zip on the server piece by piece (HTTP Range requests; stage_delta) - and the rest is copied
        from the app folder here. Every file is checked against the new release's own list (RELEASE_FILES.tsv: size and
-       SHA-256), so the result is the unpacked zip, file for file. Two releases usually differ by well under 1 MB of
-       a 200 MB zip. Where that does not work (a server that sends no pieces), the whole zip is downloaded into
+       SHA-256), so the result is the unpacked zip, file for file. Two releases usually differ by about 2.5 MB of
+       a 206 MB zip. Where that does not work (a server that sends no pieces), the whole zip is downloaded into
        <data>\\update (resumed if a part is there), checked against its SHA-256 and unpacked.
        from a zip on this PC: the zip is unpacked.
   3. <data>\\update\\ready.json is written and this script ends with exit code 30. RETUBED.exe - which cannot be
@@ -317,16 +317,24 @@ def stage(zip_path, data, rel):
 class RangeFile:
     """A file on a web server as the seekable file object zipfile wants, read in pieces by HTTP Range requests.
     What was read is kept, a read that carries on where the last one ended asks for more at a time (a large member
-    is a few requests, not thousands), and the end of the file - where a zip keeps its directory - comes first: its
-    answer also tells the length. A server that answers a Range request with the whole file raises NoDelta."""
+    is a few requests, not thousands), and the end of the file - where a zip keeps its directory - comes first.
+    Every request names both ends of its piece: GitHub's file server answers a request for "the last n bytes"
+    (bytes=-n) with 501. The length is the release's own (size in RETUBED-update.json); without it, a first one-byte
+    request tells it. A server that answers a Range request with the whole file raises NoDelta."""
     FIRST, MOST = 64 << 10, 4 << 20
 
-    def __init__(self, url, tail=128 << 10, timeout=60):
+    def __init__(self, url, size=0, tail=128 << 10, timeout=60):
         self.url = self.url0 = url
         self.timeout = timeout
         self.pos, self.parts, self.requests, self.fetched = 0, [], 0, 0      # parts: [(start, bytes)], no overlaps needed
         self.ahead, self.last_end = self.FIRST, None
-        start, data, self.size = self._get(f'bytes=-{tail}')
+        if not size or size <= 0:
+            start, data, size = self._get('bytes=0-0')
+            self.parts.append((start, data))
+        first = max(0, size - tail)
+        start, data, self.size = self._get(f'bytes={first}-{size - 1}')
+        if self.size != size or start != first:
+            raise NoDelta(f'the zip on the server is {self.size} bytes, not {size}')
         self.parts.append((start, data))
 
     def _get(self, rng):
@@ -439,7 +447,11 @@ def stage_delta(offer, app, data, progress=None):
     top = os.path.dirname(os.path.abspath(app))
     staged = None
     try:
-        rf = RangeFile(url)
+        try:
+            size = int(offer.get('size') or 0)
+        except (TypeError, ValueError):
+            size = 0
+        rf = RangeFile(url, size)
         z = zipfile.ZipFile(rf)
         infos = {i.filename.replace('\\', '/'): i for i in z.infolist()}
         for name in infos:
@@ -677,7 +689,7 @@ def run(a):
             staged = True
         except NoDelta as e:
             show_progress('', end=True)
-            say(f'  Only the changed files could not be fetched here ({e}): downloading the whole release.')
+            say(f'  The changed files alone could not be fetched ({e}).', '  Downloading the whole release.')
     if not staged:
         if not zip_path:
             def progress(done, total):

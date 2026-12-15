@@ -85,7 +85,11 @@ namespace PortTest
         public float renderScale = 0f;        // URP renderScale; 0 = Quest
         public int msaa = 0;                  // URP MSAA samples; 0 = Quest
         public int anisotropic = 0;           // 0 = Quest (per texture), 1 = forced on
-        public int foveation = 0;             // RecompFoveation: 0 = off (Quest picture), 1 Low, 2 Medium, 3 High
+        // Texture Quality (RecompGraphics): 0 Full Res (nothing touched), 1 Half Res, 2 Quarter Res, 3 Eighth Res = that many
+        // of each world texture's largest mip levels left out (the RecompWorld group). The row shows it reversed (Full Res
+        // at the right); this value keeps its meaning
+        public int textureQuality = 0;
+        public int foveation = 0;            // RecompFoveation: 0 = off (Quest picture), 1 Low, 2 Medium, 3 High
         public bool foveationEyeTracking = true;   // follow the eyes when the headset tracks them (else fixed). The OpenXR eye
                                                    // gaze input is only in a session started with this on and foveation not
                                                    // Off (RecompEyeGaze); the default (foveation Off) never has it
@@ -161,6 +165,7 @@ namespace PortTest
             if (float.IsNaN(renderScale) || renderScale < 0.5f || renderScale > 2f) renderScale = 0f;
             if (msaa != 0 && msaa != 1 && msaa != 2 && msaa != 4 && msaa != 8) msaa = 0;
             if (anisotropic != 0 && anisotropic != 1) anisotropic = 0;
+            if (textureQuality < 0 || textureQuality > 3) textureQuality = 0;
             version = CurrentVersion;
         }
 
@@ -213,11 +218,12 @@ namespace PortTest
             renderScale = d.renderScale;
             msaa = d.msaa;
             anisotropic = d.anisotropic;
+            textureQuality = d.textureQuality;
             foveation = d.foveation;
             foveationEyeTracking = d.foveationEyeTracking;
         }
 
-        public bool GraphicsAreDefault => Mathf.Approximately(lodBiasScale, 1f) && renderScale == 0f && msaa == 0 && anisotropic == 0 && foveation == 0;
+        public bool GraphicsAreDefault => Mathf.Approximately(lodBiasScale, 1f) && renderScale == 0f && msaa == 0 && anisotropic == 0 && textureQuality == 0 && foveation == 0;
 
         public bool SameAs(RecompSettings o) => o != null && JsonUtility.ToJson(this) == JsonUtility.ToJson(o);
 
@@ -246,7 +252,7 @@ namespace PortTest
 
         public override string ToString() =>
             $"spectator {spectator}, smoothness {smoothness}, fov {fov}, eye {(Eye)eye}, lens {(Lens)lens}{(lens == 1 ? $" {barrelStrength}" : "")}, fx mb {(MotionBlurMode)motionBlurMode} x{motionBlurStrength:0.#} bloom {bloom} ca {chromaticAberration} grain {filmGrain} dof {depthOfField} shake {(cameraShake ? (cameraShakeStrength >= 1.5f ? "High" : "Low") : "Off")} screen {screenEffects}, frame cap {(spectatorFrameCap > 0 ? spectatorFrameCap.ToString() : "unlimited")}, vsync {vsync}, mirrorEye {(mirrorEye < 0 ? "default" : ((MirrorEye)mirrorEye).ToString())}, " +
-            $"graphics lod x{lodBiasScale}, renderScale {(renderScale > 0f ? renderScale.ToString("0.##") : "Quest")}, msaa {(msaa > 0 ? msaa.ToString() : "Quest")}, aniso {(anisotropic == 1 ? "forced" : "Quest")}, " +
+            $"graphics lod x{lodBiasScale}, renderScale {(renderScale > 0f ? renderScale.ToString("0.##") : "Quest")}, msaa {(msaa > 0 ? msaa.ToString() : "Quest")}, aniso {(anisotropic == 1 ? "forced" : "Quest")}, textures {RecompGraphics.TextureQualityName(textureQuality)}, " +
             $"window {(WindowMode)windowMode} {(width > 0 ? $"{width}x{height}" : "native")} @ {(refreshDenominator > 0 ? $"{(double)refreshNumerator / refreshDenominator:0.##} Hz" : "highest")}, windowed {windowedWidth}x{windowedHeight}";
     }
 }

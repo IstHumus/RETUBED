@@ -388,6 +388,54 @@ class GuiTest(TF.FirstRunTest):
         self.assertEqual(sorted(names), ['crash/Crash_2026-12-10_110002/crash.dmp', 'crash/Crash_2026-12-10_110002/error.log',
                                          'crash/Crash_big/error.log'])        # a large dump stays out; another day's report too
 
+    def test_texture_quality_options_are_built_only_when_they_can_be(self):
+        r = self.run_cmd('textures')
+        self.assertFalse(r['ok'])
+        self.assertEqual(r['lines'], [G.T('textures_no_game')])
+        game = os.path.join(self.data, 'game')
+        TH.put(os.path.join(game, RB.STAMP), b'{}')
+        TH.put(os.path.join(game, 'recomp_player.json'), b'{"content": "Content"}')
+        work = os.path.join(self.data, 'cache', 'work', 'content')
+        TH.put(os.path.join(work, 'footlong.base.hdog'), b'HDOG\0' + b'\0' * 64)
+        with mock.patch.object(H, 'game_running', lambda: 'RETUBED'):
+            r = self.run_cmd('textures')
+        self.assertEqual(r['lines'], [G.T('textures_running')])
+        MG = G.mipgroups()
+        with mock.patch.object(H, 'game_running', lambda: None), \
+                mock.patch.object(G.shutil, 'disk_usage', lambda p: mock.Mock(free=2**30)), \
+                mock.patch.object(MG, 'install_state', lambda w, g: {'built': False, 'wanted': False, 'need_bytes': 4 * 2**30}):
+            r = self.run_cmd('textures')
+        self.assertFalse(r['ok'])
+        self.assertEqual(r['lines'], [G.T('textures_space', free=1.0, need=4.0)])
+        done = []
+        with mock.patch.object(H, 'game_running', lambda: None), \
+                mock.patch.object(MG, 'build_for_install', lambda w, g, progress=None: done.append((w, g))):
+            r = self.run_cmd('textures')
+        self.assertTrue(r['ok'], self.events)
+        self.assertEqual(done, [(work, os.path.join(game, 'Content'))])
+        self.assertEqual(G.status(self.data)['textures']['built'], False)
+
+    def test_a_crash_report_goes_with_one_session_only(self):
+        # a player's bundle: the game was started again a minute after a session ended, and crashed. The crash folder
+        # (17:26:16) was within two minutes of the first session's last log line too, and was listed under both.
+        logs = os.path.join(self.data, 'logs')
+        crashes = os.path.join(self.tmp, 'Crashes')
+        first, second = '20261210_172300', '20261210_172600'
+        w1 = time.mktime(time.strptime(first, '%Y%m%d_%H%M%S'))
+        w2 = time.mktime(time.strptime(second, '%Y%m%d_%H%M%S'))
+        for st, end in ((first, w1 + 120), (second, w2 + 20)):          # the first ended 17:25:00, the second 17:26:20
+            p = os.path.join(logs, f'play_{st}.log')
+            TH.put(p, b'play')
+            os.utime(p, (end, end))
+        for name, at in (('Crash_second', w2 + 16), ('Crash_first', w1 + 100)):
+            TH.put(os.path.join(crashes, name, 'error.log'), b'stack')
+            os.utime(os.path.join(crashes, name), (at, at))
+        with mock.patch.object(H, 'locallow_dir', lambda: os.path.join(self.tmp, 'LocalLow')):
+            sessions = G.log_sessions(self.data, crashes=[crashes])
+        by = {s['when']: sorted(z for _, z in s['files'] if z.startswith('crash/')) for s in sessions}
+        self.assertEqual(by[w2], ['crash/Crash_second/error.log'])
+        self.assertEqual(by[w1], ['crash/Crash_first/error.log'])
+
     def test_play_says_when_the_vr_runtime_refused_and_records_how_it_was_started(self):
         import rl_play as RP
         data = os.path.join(self.tmp, 'd')

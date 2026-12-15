@@ -39,7 +39,8 @@ def rj(path):
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    """files of one folder; Range requests (a-b, a-, -n) answered with 206 unless the server is told not to"""
+    """files of one folder; Range requests (a-b, a-) answered with 206 unless the server is told not to. The last n
+    bytes (-n) get 501, as GitHub's file server answers them, unless stats['suffix'] says otherwise."""
     def __init__(self, *a, root=None, stats=None, **kw):
         self.root, self.stats = root, stats
         super().__init__(*a, **kw)
@@ -55,8 +56,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         data = rd(path)
         rng = self.headers.get('Range')
         self.stats['requests'] += 1
+        if rng:
+            self.stats.setdefault('asked', []).append(rng)
         if rng and self.stats.get('ranges', True):
             a, b = rng.split('=')[1].split('-')
+            if a == '' and not self.stats.get('suffix'):
+                self.send_error(501, 'Unsupported client range')
+                return
             if a == '':
                 start, end = max(0, len(data) - int(b)), len(data) - 1
             else:
@@ -188,10 +194,33 @@ class DeltaTest(unittest.TestCase):
         top2 = os.path.join(self.tmp, 'new2', 'RETUBED')
         rel = make_release(top2, '0.4.0', files)
         zp = zip_tree(top2, os.path.join(self.page, 'RETUBED-v0.4.0-Windows-x64.zip'))
-        offer = dict(self.offer, version='0.4.0', build_id=rel['build_id'], url=f'{self.url}/{os.path.basename(zp)}')
+        offer = dict(self.offer, version='0.4.0', build_id=rel['build_id'], url=f'{self.url}/{os.path.basename(zp)}',
+                     size=os.path.getsize(zp))
         got = U.stage_delta(offer, self.app, self.data)
         self.assertEqual(rd(os.path.join(self.staged(), 'app', 'player', 'RETUBED', 'big.bin')), big)
         self.assertLess(got['requests'], 16, 'reads that carry on ask for more at a time')
+
+    def test_every_request_names_both_ends_as_github_wants(self):
+        # GitHub's file server answers bytes=-n with 501: before 0.2.13 every update fell back to the whole zip
+        got = U.stage_delta(self.offer, self.app, self.data)
+        self.assertEqual(got['downloaded'], 5)
+        self.assertTrue(self.stats['asked'])
+        for rng in self.stats['asked']:
+            a, b = rng.split('=')[1].split('-')
+            self.assertTrue(a and b, rng)
+        self.assertLess(self.stats['bytes'], os.path.getsize(self.zip) // 4)
+
+    def test_without_the_size_one_byte_tells_the_length(self):
+        offer = dict(self.offer)
+        del offer['size']
+        got = U.stage_delta(offer, self.app, self.data)
+        self.assertEqual(got['downloaded'], 5)
+        self.assertEqual(self.stats['asked'][0], 'bytes=0-0')
+
+    def test_a_zip_of_another_size_than_the_release_names_means_the_whole_zip(self):
+        with self.assertRaises(U.NoDelta):
+            U.stage_delta(dict(self.offer, size=self.offer['size'] - 10), self.app, self.data)
+        self.assertFalse(os.path.exists(os.path.join(self.data, 'update', 'ready.json')))
 
     def test_a_server_without_ranges_means_the_whole_zip(self):
         self.stats['ranges'] = False
@@ -202,7 +231,7 @@ class DeltaTest(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             code = U.main(['--data', self.data, '--app', self.app, '--feed', self.feed(), '--yes', '--no-pause'])
         self.assertEqual(code, U.EXIT_STAGED)
-        self.assertIn('downloading the whole release', buf.getvalue())
+        self.assertIn('Downloading the whole release', buf.getvalue())
         self.assertTrue(os.path.isfile(os.path.join(self.data, 'update', self.offer['zip'])))
         self.assertEqual(tree(self.staged())['app/converter/recomp/convert.py'], hashlib.sha256(b'x = 2\n' * 500).hexdigest())
 

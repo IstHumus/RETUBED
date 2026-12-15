@@ -40,10 +40,29 @@ first-run setup (recomp/release/first_run.py) uses this module for the same step
       the same backup, the same check for newer saves and the same --restore as import-saves. --only-empty: only
       into slots that are empty here (nothing is replaced; what the setup does by itself). Venture's own files are
       only read.
-  python recomp/headset.py swap-saves --side pc|headset --a N --b M [--dest DIR] [--yes]
+  python recomp/headset.py export-venture [--all | --from-slot N [--to-slot M]] [--vault] [--dest DIR] [--yes]
+                                         [--replace-newer] [--dry-run]
+      The other way: PC slots into Venture's saves of the game. Venture must not be running the game
+      (venture-runtime.exe). What it replaces there is first copied to <dest>\\SaveBackups\\<date_time>\\venture-before.
+      Venture keeps no index of its saves: the game in it reads the same files the Quest has.
+  python recomp/headset.py export-venture --restore [NAME] [--yes] / --list-backups
+      Put back in Venture what the newest change there (or backup NAME) replaced.
+  python recomp/headset.py swap-saves --side pc|headset|venture --a N --b M [--dest DIR] [--yes]
       Two slots of the same side change places (a slot and an empty one: the save moves). Both are backed up first
       like any other change, and the same --restore puts them back (import-saves --restore for this PC,
-      export-saves --restore for the headset).
+      export-saves --restore for the headset, export-venture --restore for Venture).
+  python recomp/headset.py delete-slot --side pc|headset|venture --slot N [--yes]
+      Empty one slot. It is backed up first like a replaced save, and the same --restore puts it back.
+  python recomp/headset.py export-slot --side pc|headset|venture --slot N --zip FILE.zip [--vault]
+      One slot (and with --vault the Vault of that side) as a .zip: SaveData/Profile<N-1>/... and Vault/..., the
+      layout found-json reads back. Reads only.
+  python recomp/headset.py found-json --path PATH [--work-dir DIR]
+      The saves in a folder or a backup file (.zip, .tar, .tar.gz / .tgz) the player picked, as slot cards (JSON).
+      Slots are found by what they hold, at any place in it (see "saves: from a folder or a file" below).
+  python recomp/headset.py place-found --path PATH --from-slot N --to pc|headset|venture [--to-slot M] [--vault]
+                                      [--yes] [--replace-newer] [--dry-run] [--work-dir DIR]
+      One slot found there into a slot of this PC, the headset, or Venture, with the same checks and backups as the
+      other commands. The picked file or folder is only read.
 
 Newer saves: before either transfer the tool compares the dates. When the save that would be replaced is NEWER than
 the one copied over it, it says so with both dates and asks a separate question whose default is No; when it cannot
@@ -61,7 +80,7 @@ exists (the game was played through RecompLauncher); else Windows' usual per-use
 What it does on the headset: status, extract and import-saves only read. adb devices / connect, `shell` with getprop,
 pm path, dumpsys package, ls, stat, find (listing only), sha256sum, pidof, and `pull`: nothing is written to or
 deleted from the headset by them.
-export-saves is the one command that writes there, and only inside the game's own data folder
+export-saves (and swap-saves, delete-slot, and place-found for the headset, by the same steps) write there, and only inside the game's own data folder
 (/sdcard/Android/data/com.rustltd.h3vr2/files): `push` into a working folder (.retubed_tmp), then `mkdir -p`,
 `mv -f` to move the checked files into SaveData / Vault and the replaced ones out, `chmod 660` and `touch` to give
 a sent file the mode and the date a save has, and `rm -r` of that working folder only. No other command can be run by this tool (Adb.shell, Adb.shell_write).
@@ -86,6 +105,7 @@ Exit codes:
   11 nothing to do: no save to copy, or no backup to put back
 """
 import argparse
+import contextlib
 import gzip
 import hashlib
 import io
@@ -94,11 +114,16 @@ import math
 import os
 import re
 import shutil
+import stat
+import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
+import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE = 'com.rustltd.h3vr2'
@@ -1344,14 +1369,15 @@ def write_manifest(bdir, m):
         json.dump(m, f, indent=1)
 
 
-def back_up(dest, bdir, targets):
-    """copy each target area that exists on the PC into <bdir>/before/<area>; -> {area: existed}"""
+def back_up(dest, bdir, targets, sub='before'):
+    """copy each target area that exists in the saves folder `dest` (this PC's, or Venture's with sub='venture-before')
+    into <bdir>/<sub>/<area>; -> {area: existed}"""
     existed = {}
     for t in targets:
         src = os.path.join(dest, *t.split('/'))
         existed[t] = os.path.isdir(src)
         if existed[t]:
-            copy_area(src, os.path.join(bdir, 'before', *t.split('/')))
+            copy_area(src, os.path.join(bdir, sub, *t.split('/')))
     return existed
 
 
@@ -1525,14 +1551,42 @@ def cmd_import(a):
 STAT_FILES = ('PlayStats', 'Experience', 'Lessons', 'WorkOrders', 'FacilityRunInProgress')   # footlong.base/<name>.json.gz
 
 
-def read_save(path):
-    """the Data of one save file (gzip-compressed JSON, as the game writes it), or None"""
+SAVE_MAX_UNPACKED = 16 << 20   # one save file, unpacked: the game's are a few KB; a file that unpacks larger is no save
+
+
+def unpack_save(path, limit=None):
+    """the unpacked bytes of one gzip file, read in pieces so that a small file which unpacks to gigabytes stops at
+    `limit` (default SAVE_MAX_UNPACKED); None when it is damaged or larger than that"""
+    limit = SAVE_MAX_UNPACKED if limit is None else limit
+    out = bytearray()
     try:
         with gzip.open(path, 'rb') as f:
-            d = json.loads(f.read().decode('utf-8'))
-        return d.get('Data') if isinstance(d, dict) else None
-    except (OSError, ValueError, EOFError):
+            while True:
+                b = f.read(1 << 16)
+                if not b:
+                    return bytes(out)
+                out += b
+                if len(out) > limit:
+                    return None
+    except (OSError, EOFError, zlib.error):
         return None
+
+
+def load_save(path):
+    """the JSON of one save file (gzip-compressed JSON, as the game writes it), or None"""
+    raw = unpack_save(path)
+    if raw is None:
+        return None
+    try:
+        return json.loads(raw.decode('utf-8-sig'))
+    except (ValueError, RecursionError):
+        return None
+
+
+def read_save(path):
+    """the Data of one save file, or None"""
+    d = load_save(path)
+    return d.get('Data') if isinstance(d, dict) else None
 
 
 def slot_stats(folder):
@@ -1580,16 +1634,23 @@ def cmd_saves_json(a):
                   'slots': describe_slots(pc, lambda n: slot_stats(os.path.join(dest, *area_of_slot(n).split('/')))),
                   'vault_files': len(pc.get('Vault', {}).get('files', []))},
            'backups': {'pc': any(m.get('side', 'pc') == 'pc' for _, m in backups),
-                       'headset': any(m.get('side') == 'headset' for _, m in backups)},
+                       'headset': any(m.get('side') == 'headset' for _, m in backups),
+                       'venture': any(m.get('side') == 'venture' for _, m in backups)},
            'headset': {'connected': False}}
     try:
         vf = venture_folders(getattr(a, 'venture', None))
-        cards = describe_slots(pc_saves(vf[0]), lambda n: slot_stats(os.path.join(vf[0], *area_of_slot(n).split('/')))) if vf else []
-        doc['venture'] = {'found': bool(vf), 'folder': vf[0] if vf else None, 'looked': venture_roots(),
+        # target: where a save put into Venture goes (its saves, or the game's data folder there before the first save)
+        target = vf[0] if vf else venture_target(getattr(a, 'venture', None))
+        cards = describe_slots(pc_saves(target), lambda n: slot_stats(os.path.join(target, *area_of_slot(n).split('/')))) \
+            if target else []
+        doc['venture'] = {'found': bool(vf), 'folder': vf[0] if vf else None, 'target': target,
+                          'running': bool(venture_running()), 'looked': venture_roots(),
                           'slots': [s['slot'] for s in cards if not s['empty']],
-                          'cards': cards, 'build': venture_build()}        # the Saves page's Venture row
+                          'cards': cards, 'build': venture_build(),        # the Saves page's Venture row
+                          'vault_files': len(pc_saves(target).get('Vault', {}).get('files', [])) if target else 0}
     except OSError:
-        doc['venture'] = {'found': False, 'folder': None, 'looked': venture_roots(), 'slots': []}
+        doc['venture'] = {'found': False, 'folder': None, 'target': None, 'running': False, 'looked': venture_roots(),
+                          'slots': []}
     out, sys.stdout = sys.stdout, io.StringIO()   # connect() and friends talk; only the document may be printed
     try:
         global IS_TTY
@@ -1752,14 +1813,22 @@ def cmd_export(a):
     show_both(dev, dest)
     plan = plan_import(a, pc, src='this PC', dst='the headset',
                        empty='There are no saves on this PC yet. Play RETUBED once, then try again.')
-    warnings = newer_warnings(plan, pc, dev, 'this PC', 'the headset')
+    return send_to_headset(a, dest, dest, pc, plan, adb, devinfo, dev, 'this PC', 'PC slot {n}', 'export')
+
+
+def send_to_headset(a, dest, src_root, src_saves, plan, adb, devinfo, dev, src_name, src_label, kind, check_pc=True):
+    """The plan's areas from src_root (a game data folder: this PC's, or one found in a backup) to the headset, as
+    export-saves has always sent them: what they replace there is copied to <dest>\\SaveBackups first.
+    src_label: how a slot of the source is called in the plan ({n}: its number)."""
+    warnings = newer_warnings(plan, src_saves, dev, src_name, 'the headset')
     say('', 'Plan:')
     overwrite = False
     for src, dst, mode in plan:
         has = dst in dev
         overwrite |= has
         if slot_of(src):
-            line = f'  PC slot {slot_of(src)} (saved {when(pc[src]["mtime"])}) -> slot {slot_of(dst)} on the headset'
+            line = (f'  {src_label.format(n=slot_of(src))} (saved {when(src_saves[src]["mtime"])}) -> slot '
+                    f'{slot_of(dst)} on the headset')
         else:
             line = f'  {area_name(src)} -> the headset'
         say(line + (f' (now: saved {when(dev[dst]["mtime"])}; copied to this PC first)' if has else ' (empty now)'))
@@ -1770,7 +1839,8 @@ def cmd_export(a):
                    'the saves replaced on the headset are copied to a backup folder on this PC first'):
         say('Nothing was changed.')
         return EXIT_CANCELED
-    check_not_running(False)
+    if check_pc:
+        check_not_running(False)
     headset_must_be_ready(game_info(adb), False)
     bdir = new_backup_dir(dest)
     try:
@@ -1780,13 +1850,13 @@ def cmd_export(a):
         e.lines.append('Nothing was changed on the headset.')
         raise
     os.makedirs(bdir, exist_ok=True)
-    manifest = {'tool': 'RETUBED headset tool', 'kind': 'export', 'side': 'headset',
+    manifest = {'tool': 'RETUBED headset tool', 'kind': kind, 'side': 'headset',
                 'created': time.strftime('%Y-%m-%d %H:%M:%S'), 'dest': dest, 'headset': devinfo['model'],
                 'state': 'started', 'areas': [{'area': dst, 'from': src, 'mode': mode, 'existed_before': existed[dst]}
                                               for src, dst, mode in plan]}
     write_manifest(bdir, manifest)
     try:
-        push_areas(adb, [(os.path.join(dest, *src.split('/')), dst, mode) for src, dst, mode in plan])
+        push_areas(adb, [(os.path.join(src_root, *src.split('/')), dst, mode) for src, dst, mode in plan])
     except Fail as e:
         e.lines.append(f'Backup of the headset\'s saves: {bdir}')
         raise
@@ -1873,14 +1943,150 @@ def venture_roots():
 
 
 def venture_build():
-    """the build of the game Venture has installed (it keeps a game in games/<package>/<build>), or None"""
+    """the build of the game Venture has installed (it keeps a game in games/<package>/<build>, or
+    <build>-<more digits> in later versions of Venture), or None"""
     builds = []
     for root in venture_roots():
         try:
-            builds += [n for n in os.listdir(os.path.join(root, 'games', PACKAGE)) if n.isdigit()]
+            builds += [n.split('-')[0] for n in os.listdir(os.path.join(root, 'games', PACKAGE))
+                       if n.split('-')[0].isdigit()]
         except OSError:
             pass
     return max(builds, key=int) if builds else None
+
+
+VENTURE_RUNTIME = ('venture-runtime.exe',)   # Venture runs each game in this program; its window (venture.exe) does not
+                                              # touch the game's saves
+
+
+def venture_running():
+    """True while Venture runs a game on this PC: the game in it writes its saves while it runs"""
+    if os.name != 'nt':
+        return False
+    paths = _process_paths(VENTURE_RUNTIME)
+    if paths is not None:
+        return bool(paths)
+    for name in VENTURE_RUNTIME:
+        try:
+            r = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {name}', '/FO', 'CSV', '/NH'],
+                               capture_output=True, encoding='utf-8', errors='replace', timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if f'"{name.lower()}"' in r.stdout.lower():
+            return True
+    return False
+
+
+def venture_target(named=None):
+    """the game's data folder in Venture that saves put there go to: the one with the newest saves, else the one
+    Venture made when the game first started (one Venture user), else None"""
+    found = venture_folders(named)
+    if found:
+        return found[0]
+    cands = []
+    for root in ([named] if named else venture_roots()):
+        root = os.path.abspath(root)
+        for users in (os.path.join(root, 'data', 'users'), os.path.join(root, 'users')):
+            try:
+                names = sorted(os.listdir(users))
+            except OSError:
+                continue
+            for u in names:
+                c = os.path.join(users, u, *VENTURE_FILES)
+                if os.path.isdir(c) and c not in cands:
+                    cands.append(c)
+    return cands[0] if len(cands) == 1 else None
+
+
+def check_venture_not_running(dry):
+    if venture_running():
+        msg = 'Venture is running the game. Quit the game in Venture first, then try again.'
+        if dry:
+            say('Note: ' + msg)
+        else:
+            raise Fail(EXIT_RUNNING, msg)
+
+
+SIDE_NAMES = {'pc': 'this PC', 'headset': 'the headset', 'venture': 'Venture'}
+BEFORE = {'pc': 'before', 'headset': 'headset-before', 'venture': 'venture-before'}   # in a backup folder
+UNDO = {'pc': 'import-saves --restore', 'headset': 'export-saves --restore', 'venture': 'export-venture --restore'}
+
+
+def side_root(a, side, dest):
+    """the saves folder of this PC (dest) or of Venture"""
+    if side == 'pc':
+        return dest
+    root = venture_target(getattr(a, 'venture', None))
+    if not root:
+        raise Fail(EXIT_NOTHING, 'The game was not found in Venture on this PC.', 'Start the game in Venture once, '
+                                 'then try again.')
+    return root
+
+
+def check_side_free(side, dry):
+    """refuse while the game that writes these saves runs"""
+    if side == 'venture':
+        check_venture_not_running(dry)
+    else:
+        check_not_running(dry)
+
+
+def copy_plan(src_root, dst_root, plan, bdir, undo):
+    """copy the plan's areas from one game data folder to another; 'replace' swaps the whole area, 'merge' adds and
+    replaces files by name. Every file keeps its time, so later comparisons stay right."""
+    for s, d, mode in plan:
+        sdir, tdir = os.path.join(src_root, *s.split('/')), os.path.join(dst_root, *d.split('/'))
+        if mode == 'replace' and os.path.isdir(tdir):
+            shutil.rmtree(tdir)
+        for dp, _, fns in os.walk(sdir):
+            for fn in fns:
+                f = os.path.join(dp, fn)
+                g = os.path.join(tdir, os.path.relpath(f, sdir))
+                os.makedirs(os.path.dirname(g), exist_ok=True)
+                shutil.copy2(f, g)
+                if os.path.getsize(g) != os.path.getsize(f):
+                    raise Fail(EXIT_COPY, f'Copying {f} failed. The backup of what was there: {bdir} ({undo}).')
+
+
+def copy_into(a, dest, side, src_root, saves, plan, src_name, src_label, kind, extra=None):
+    """The plan's areas from src_root (a game data folder: this PC's, Venture's, or one found in a backup) into the
+    saves of this PC or of Venture (side), as import-venture has always copied them: the newer-save check, the
+    question, and what they replace backed up in <dest>\\SaveBackups first. -> (exit code, backup folder or None)"""
+    root = side_root(a, side, dest)
+    where = SIDE_NAMES[side]
+    check_side_free(side, a.dry_run)
+    warnings = newer_warnings(plan, saves, pc_saves(root), src_name, where)
+    say('', 'Plan:')
+    overwrite = False
+    for s, d, mode in plan:
+        has = bool((pc_area(root, d) or {}).get('files'))
+        overwrite |= has
+        what = f'{src_label.format(n=slot_of(s))} (saved {when(saves[s]["mtime"])}) -> slot {slot_of(d)} on {where}' \
+            if slot_of(s) else f'{area_name(s)} -> {where}'
+        say(f'  {what}' + (f' (now: {describe_pc(root, d)}; backed up first)' if has else ' (empty now)'))
+    if a.dry_run:
+        say('', 'Dry run: nothing was copied or changed.')
+        return EXIT_OK, None
+    if not confirm(a, warnings, overwrite, where, f'the saves replaced on {where} are kept in a backup folder first'
+                   if side == 'pc' else 'the saves replaced in Venture are kept in a backup folder on this PC first'):
+        say('Nothing was changed.')
+        return EXIT_CANCELED, None
+    check_side_free(side, False)
+    bdir = new_backup_dir(dest)
+    existed = back_up(root, bdir, [d for _, d, _ in plan], BEFORE[side])
+    os.makedirs(bdir, exist_ok=True)
+    manifest = {'tool': 'RETUBED headset tool', 'kind': kind, 'created': time.strftime('%Y-%m-%d %H:%M:%S'),
+                'dest': dest}
+    manifest.update(extra or {})
+    if side != 'pc':
+        manifest.update(side=side, folder=root)
+    manifest.update(state='started', areas=[{'area': d, 'from': s, 'mode': mode, 'existed_before': existed[d]}
+                                            for s, d, mode in plan])
+    write_manifest(bdir, manifest)
+    copy_plan(src_root, root, plan, bdir, UNDO[side])
+    manifest['state'] = 'done'
+    write_manifest(bdir, manifest)
+    return EXIT_OK, bdir
 
 
 def venture_folders(named=None):
@@ -1950,46 +2156,28 @@ def cmd_import_venture(a):
                                      'was copied. The Saves page (or import-venture --all) copies over them.')
     else:
         plan = plan_import(a, saves, src='Venture', dst='this PC', empty='There are no saves of the game in Venture yet.')
-    warnings = newer_warnings(plan, saves, here, 'Venture', 'this PC')
-    say('', 'Plan:')
-    overwrite = False
-    for s, d, mode in plan:
-        has = bool((pc_area(dest, d) or {}).get('files'))
-        overwrite |= has
-        what = f'Venture slot {slot_of(s)} (saved {when(saves[s]["mtime"])}) -> slot {slot_of(d)} on this PC' if slot_of(s) \
-            else f'{area_name(s)} -> this PC'
-        say(f'  {what}' + (f' (now: {describe_pc(dest, d)}; backed up first)' if has else ' (empty now)'))
-    if a.dry_run:
-        say('', 'Dry run: nothing was copied or changed.')
-        return EXIT_OK
-    if not confirm(a, warnings, overwrite, 'this PC', 'the saves replaced on this PC are kept in a backup folder first'):
-        say('Nothing was changed.')
-        return EXIT_CANCELED
-    check_not_running(False)
-    bdir = new_backup_dir(dest)
-    existed = back_up(dest, bdir, [d for _, d, _ in plan])
-    os.makedirs(bdir, exist_ok=True)
-    manifest = {'tool': 'RETUBED headset tool', 'kind': 'import-venture', 'created': time.strftime('%Y-%m-%d %H:%M:%S'),
-                'dest': dest, 'from': src, 'state': 'started',
-                'areas': [{'area': d, 'from': s, 'mode': mode, 'existed_before': existed[d]} for s, d, mode in plan]}
-    write_manifest(bdir, manifest)
-    for s, d, mode in plan:
-        sdir, tdir = os.path.join(src, *s.split('/')), os.path.join(dest, *d.split('/'))
-        if mode == 'replace' and os.path.isdir(tdir):
-            shutil.rmtree(tdir)
-        for dp, _, fns in os.walk(sdir):
-            for fn in fns:
-                f = os.path.join(dp, fn)
-                g = os.path.join(tdir, os.path.relpath(f, sdir))
-                os.makedirs(os.path.dirname(g), exist_ok=True)
-                shutil.copy2(f, g)          # with the time it has in Venture: later comparisons stay right
-                if os.path.getsize(g) != os.path.getsize(f):
-                    raise Fail(EXIT_COPY, f'Copying {f} failed. The backup of what was there: {bdir} (import-saves --restore).')
-    manifest['state'] = 'done'
-    write_manifest(bdir, manifest)
-    say('', 'Done: ' + ', '.join(area_name(d) for _, d, _ in plan) + ' brought over from Venture.',
-        f'What was on this PC before is kept in: {bdir}', 'To undo: import-saves --restore.')
-    return EXIT_OK
+    code, bdir = copy_into(a, dest, 'pc', src, saves, plan, 'Venture', 'Venture slot {n}', 'import-venture', {'from': src})
+    if bdir:
+        say('', 'Done: ' + ', '.join(area_name(d) for _, d, _ in plan) + ' brought over from Venture.',
+            f'What was on this PC before is kept in: {bdir}', 'To undo: import-saves --restore.')
+    return code
+
+
+def cmd_export_venture(a):
+    """this PC's saves -> Venture's saves of the game"""
+    if a.restore is not None or a.list_backups:
+        return cmd_restore(a, 'venture')
+    dest, why, _ = choose_dest(a)
+    check_not_running(a.dry_run)                  # the PC's saves are read: not while the game writes them
+    saves = pc_saves(dest)
+    say(f'Your PC saves are read from: {dest}', f'  ({why})')
+    plan = plan_import(a, saves, src='this PC', dst='Venture',
+                       empty='There are no saves on this PC yet. Play RETUBED once, then try again.')
+    code, bdir = copy_into(a, dest, 'venture', dest, saves, plan, 'this PC', 'PC slot {n}', 'export-venture')
+    if bdir:
+        say('', 'Done: ' + ', '.join(area_name(d) for _, d, _ in plan) + ' copied to Venture.',
+            f'What was in Venture before is kept on this PC in: {bdir}', 'To undo: export-venture --restore.')
+    return code
 
 
 def cmd_swap(a):
@@ -1998,7 +2186,7 @@ def cmd_swap(a):
         raise Fail(EXIT_USAGE, f'Give two different slots, numbered 1 to {SLOTS}.')
     areas = [area_of_slot(a.a), area_of_slot(a.b)]
     dest, why, _ = choose_dest(a)
-    where = 'this PC' if a.side == 'pc' else 'the headset'
+    where = SIDE_NAMES[a.side]
 
     def go_ahead():
         if a.yes:
@@ -2015,17 +2203,18 @@ def cmd_swap(a):
         write_manifest(bdir, m)
         return m
 
-    if a.side == 'pc':
-        check_not_running(False)
-        say(f'Saves folder: {dest}', f'  ({why})')
-        if not any((pc_area(dest, x) or {}).get('files') for x in areas):
-            raise Fail(EXIT_NOTHING, f'Slots {a.a} and {a.b} on this PC are both empty.')
+    if a.side in ('pc', 'venture'):
+        root = dest if a.side == 'pc' else side_root(a, a.side, dest)
+        check_side_free(a.side, False)
+        say(f'Saves folder: {root}', f'  ({why})' if a.side == 'pc' else '  (Venture\'s saves of the game)')
+        if not any((pc_area(root, x) or {}).get('files') for x in areas):
+            raise Fail(EXIT_NOTHING, f'Slots {a.a} and {a.b} on {where} are both empty.')
         if not go_ahead():
             say('Nothing was changed.')
             return EXIT_CANCELED
         bdir = new_backup_dir(dest)
-        m = record(bdir, back_up(dest, bdir, areas))
-        pa, pb = (os.path.join(dest, *x.split('/')) for x in areas)
+        m = record(bdir, back_up(root, bdir, areas, BEFORE[a.side]))
+        pa, pb = (os.path.join(root, *x.split('/')) for x in areas)
         hold = pa + '.swap'
         if os.path.isdir(hold):
             shutil.rmtree(hold)
@@ -2037,8 +2226,8 @@ def cmd_swap(a):
             os.rename(hold, pb)
         m['state'] = 'done'
         write_manifest(bdir, m)
-        say('', f'Done: slot {a.a} and slot {a.b} on this PC have changed places.',
-            f'How they were before is kept in: {bdir}', 'To undo: import-saves --restore.')
+        say('', f'Done: slot {a.a} and slot {a.b} on {where} have changed places.',
+            f'How they were before is kept in: {bdir}', f'To undo: {UNDO[a.side]}.')
         return EXIT_OK
     adb, devinfo = connect(a)
     headset_must_be_ready(game_info(adb), False)
@@ -2092,17 +2281,23 @@ def list_backups(dest):
     return out
 
 
-def cmd_restore(a):
+def cmd_restore(a, side='pc'):
+    """put back what the newest change of this PC's saves (or, side='venture', of Venture's) replaced"""
     dest, why, _ = choose_dest(a)
     say(f'Saves folder: {dest}', f'  ({why})')
-    backups = [b for b in list_backups(dest) if b[1].get('side', 'pc') == 'pc']   # not the copies of headset saves
+    backups = [b for b in list_backups(dest) if b[1].get('side', 'pc') == side]   # not the copies of other sides
     if a.list_backups:
         if not backups:
             say('No backups yet.')
         for n, m in backups:
             say(f'  {n}  {m.get("kind", "?")}: ' + ', '.join(area_name(x['area']) for x in m.get('areas', [])))
         return EXIT_OK
-    check_not_running(a.dry_run)
+    if side == 'venture':
+        check_venture_not_running(a.dry_run)
+        if not backups:
+            raise Fail(EXIT_NOTHING, 'There is no backup of Venture saves to put back.')
+    else:
+        check_not_running(a.dry_run)
     if not backups:
         raise Fail(EXIT_NOTHING, 'There is no backup to put back (no import has replaced saves in this folder).')
     if a.restore:
@@ -2127,20 +2322,563 @@ def cmd_restore(a):
                 say('Nothing was changed.')
                 return EXIT_CANCELED
         else:
-            raise Fail(EXIT_CANCELED, 'This replaces saves on this PC (after backing them up). Add --yes to go ahead.')
+            raise Fail(EXIT_CANCELED, f'This replaces saves on {SIDE_NAMES[side]} (after backing them up). Add --yes to '
+                                       'go ahead.')
+    root, sub = (dest, 'before') if side == 'pc' else (side_root(a, side, dest), BEFORE[side])
+    if side == 'venture':
+        check_venture_not_running(False)
     bdir = new_backup_dir(dest)
-    existed = back_up(dest, bdir, areas)
-    write_manifest(bdir, {'tool': 'RETUBED headset tool', 'kind': 'restore', 'restored': name,
-                          'created': time.strftime('%Y-%m-%d %H:%M:%S'), 'dest': dest, 'state': 'started',
-                          'areas': [{'area': x, 'mode': 'replace', 'existed_before': existed[x]} for x in areas]})
+    existed = back_up(root, bdir, areas, sub)
+    os.makedirs(bdir, exist_ok=True)                  # nothing to back up when the slot is empty now (after a delete)
+    write_manifest(bdir, dict({'tool': 'RETUBED headset tool', 'kind': 'restore', 'restored': name,
+                               'created': time.strftime('%Y-%m-%d %H:%M:%S'), 'dest': dest, 'state': 'started',
+                               'areas': [{'area': x, 'mode': 'replace', 'existed_before': existed[x]} for x in areas]},
+                              **({} if side == 'pc' else {'side': side, 'folder': root})))
     for x in m.get('areas', []):
-        t = os.path.join(dest, *x['area'].split('/'))
+        t = os.path.join(root, *x['area'].split('/'))
         if os.path.isdir(t):
             shutil.rmtree(t)
         if x.get('existed_before'):
-            copy_area(os.path.join(src_dir, 'before', *x['area'].split('/')), t)
+            copy_area(os.path.join(src_dir, sub, *x['area'].split('/')), t)
+    if side == 'venture':
+        say('', f'Done: Venture\'s saves are as they were before that change of {name}.',
+            f'What was there a moment ago is kept on this PC in: {bdir}')
+        return EXIT_OK
     say('', 'Done: the saves are as they were before ' + ('the import' if m.get('kind') == 'import' else 'that change')
         + f' of {name}.', f'What was there a moment ago is kept in: {bdir}')
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------------------------- saves: from a folder or a file
+# The player picks a folder or a file. Everything in it is untrusted: it is read, never run, and only save files are
+# taken out of it, into a private working folder (<data>\saves_import\<random>, removed when the command ends).
+# Slots are found by what they hold, wherever they sit:
+#   a slot           any folder with a footlong.<scope> folder of <name>.json.gz files in it (the game's own:
+#                    SaveData\Profile<N>\footlong.base\PlayStats.json.gz and the rest)
+#   a set of slots   SaveData\Profile0..2 together, with the Vault beside SaveData (Vault\Objects|Loadouts|Scenes)
+# so a picked Profile folder, a SaveData folder, the game's data folder (Quest: Android\data\com.rustltd.h3vr2\files,
+# Venture: ...\external-data\files), any folder above those, the game's own SaveData.zip, an export of this tool, and a
+# .tar / .tar.gz / .zip of any of these (a Quest backup with the data folder at any depth) all work.
+# SaveData\Global and Profile3 and above are left out: the game does not read them.
+# Every save file is checked (gzip that unpacks to a JSON object); a slot with a damaged file is not offered.
+FOUND_MAX_ENTRIES = 100_000      # entries of an archive, or files and folders of a picked folder, looked at
+FOUND_MAX_FILE = 16 << 20        # one save file, as stored (and SAVE_MAX_UNPACKED unpacked): the game's are a few KB
+FOUND_MAX_TOTAL = 128 << 20      # all the save files taken from one pick
+FOUND_MAX_DEPTH = 16             # folders below the picked one that are searched (and parts of a name in an archive)
+FOUND_MAX_HEADER = 1 << 20       # tar: one header read (long names, pax records)
+FOUND_MAX_ZIP_DIR = 16 << 20     # zip: its central directory, read whole by zipfile
+FOUND_MAX_NAME = 100             # one part of a save file's name
+FOUND_STALE = 3600               # seconds: a working folder this old was left by a run that did not finish
+VAULT_KINDS = ('Objects', 'Loadouts', 'Scenes')
+RESERVED_NAMES = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'} | {f'{p}{i}' for p in ('COM', 'LPT') for i in range(10)}
+FOUND_WHY = {    # Refused.why -> what the tool says (the Saves page has its own words for each in SavesText)
+    'none': 'No saves of the game were found there.',
+    'missing': 'That folder or file is not there anymore.',
+    'unreadable': 'That file could not be read. Pick a folder, a .zip file, or a .tar file.',
+    'too_many': 'That holds too many files to search. Pick the backup itself or a folder closer to the saves.',
+    'too_big': 'That holds files far larger than any save. Nothing was taken from it.',
+}
+
+
+class Refused(Exception):
+    """a picked folder or file that is not used: why is a key of FOUND_WHY"""
+
+    def __init__(self, why):
+        super().__init__(why)
+        self.why = why
+
+
+def safe_name(p):
+    """one part of a path that may be written into the working folder: not empty, not "." or "..", no drive, no
+    character Windows does not allow, no trailing dot or space, no device name (NUL, COM1...)"""
+    if not p or p in ('.', '..') or p != p.rstrip(' .') or any(c in p for c in '<>:"|?*\\/') \
+            or any(ord(c) < 32 for c in p):
+        return False
+    return p.split('.')[0].upper().rstrip(' ') not in RESERVED_NAMES
+
+
+def safe_parts(name):
+    """an archive entry's name -> its parts, or None when it must not be written anywhere: an absolute path, a drive
+    letter, "..", or a part safe_name refuses"""
+    n = name.replace('\\', '/')
+    if n.startswith('/') or re.match(r'[A-Za-z]:', n):
+        return None
+    parts = [p for p in n.split('/') if p not in ('', '.')]
+    if not parts or len(parts) > FOUND_MAX_DEPTH or not all(safe_name(p) for p in parts):
+        return None
+    return parts
+
+
+def save_place(parts):
+    """Where a file at these parts belongs: (place, area, inner) or None for anything that is no save.
+    place: ('data', parts of the folder that holds SaveData and Vault) or ('loose', parts of a slot folder elsewhere);
+    area: 'SaveData/Profile<N>', 'Vault', or 'slot' (a loose slot); inner: the path inside the area."""
+    if len(parts) < 3 or not parts[-1].lower().endswith('.json.gz') or any(len(p) > FOUND_MAX_NAME for p in parts[-3:]):
+        return None
+    if parts[-3] == 'Vault' and parts[-2] in VAULT_KINDS:
+        return ('data', tuple(parts[:-3])), 'Vault', parts[-2] + '/' + parts[-1]
+    if not parts[-2].startswith('footlong.'):
+        return None
+    inner = parts[-2] + '/' + parts[-1]
+    if len(parts) >= 4 and parts[-4] == 'SaveData':
+        if parts[-3] == 'Global':
+            return None
+        m = re.match(r'Profile(\d+)$', parts[-3])
+        if m:
+            return (('data', tuple(parts[:-4])), 'SaveData/' + parts[-3], inner) if int(m.group(1)) < SLOTS else None
+    m = re.match(r'Profile(\d+)$', parts[-3])
+    if parts[-3] == 'Global' or (m and int(m.group(1)) >= SLOTS):    # as at the top of the game's own SaveData.zip
+        return None
+    return ('loose', tuple(parts[:-2])), 'slot', inner
+
+
+def folder_entries(root):
+    """(parts, size, mtime, opener) of every file below a picked folder, its own name and its parent's first (so a
+    picked Profile or SaveData folder keeps the names that say what it is). Links and junctions are not followed."""
+    head = [p for p in os.path.abspath(root).replace('\\', '/').split('/') if safe_name(p)][-2:]
+    seen = 0
+    stack = [(root, head, 0)]
+    while stack:
+        d, parts, depth = stack.pop()
+        found = []
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    seen += 1
+                    if seen > FOUND_MAX_ENTRIES:
+                        raise Refused('too_many')
+                    found.append(e)
+        except OSError:
+            continue
+        for e in sorted(found, key=lambda x: x.name, reverse=True):
+            if not safe_name(e.name):
+                continue
+            try:
+                if e.is_symlink() or (hasattr(e, 'is_junction') and e.is_junction()):
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    if depth < FOUND_MAX_DEPTH:
+                        stack.append((e.path, parts + [e.name], depth + 1))
+                elif e.is_file(follow_symlinks=False):
+                    st = e.stat(follow_symlinks=False)
+                    yield parts + [e.name], st.st_size, st.st_mtime, (lambda p=e.path: open(p, 'rb'))
+            except OSError:
+                continue
+
+
+class CappedReads:
+    """a file for tarfile that refuses any single read larger than FOUND_MAX_HEADER: a header that claims gigabytes of
+    long name or pax data would otherwise be read into memory whole. Member data is read in small pieces."""
+
+    def __init__(self, f):
+        self.f = f
+
+    def read(self, n=-1):
+        if n is None or n < 0 or n > FOUND_MAX_HEADER:
+            raise Refused('too_big')
+        return self.f.read(n)
+
+    def seek(self, *args):
+        return self.f.seek(*args)
+
+    def tell(self):
+        return self.f.tell()
+
+
+def tar_entries(f):
+    """(parts, size, mtime, opener) of the regular files of a tar stream, one at a time (the list of members is not
+    kept). Links, devices, fifos, and sparse files are never made."""
+    tf = tarfile.open(fileobj=CappedReads(f), mode='r:')
+    seen = 0
+    while True:
+        ti = tf.next()
+        if ti is None:
+            return
+        tf.members.clear()
+        seen += 1
+        if seen > FOUND_MAX_ENTRIES:
+            raise Refused('too_many')
+        if not ti.isreg() or ti.issparse():
+            continue
+        parts = safe_parts(ti.name)
+        if parts:
+            yield parts, ti.size, ti.mtime, (lambda ti=ti: tf.extractfile(ti))
+
+
+def zip_check(f):
+    """the zip's own count of entries and size of its central directory, read before zipfile reads that directory"""
+    f.seek(0, 2)
+    size = f.tell()
+    n = min(size, (1 << 16) + 22)
+    f.seek(size - n)
+    tail = f.read(n)
+    i = tail.rfind(b'PK\x05\x06')
+    if i < 0 or len(tail) - i < 22:
+        raise Refused('unreadable')
+    count, cd_size = struct.unpack('<HI', tail[i + 10:i + 16])
+    if count == 0xFFFF or cd_size == 0xFFFFFFFF:            # Zip64: the real numbers are in its own record
+        loc = tail[i - 20:i] if i >= 20 else b''
+        if loc[:4] != b'PK\x06\x07':
+            raise Refused('unreadable')
+        f.seek(struct.unpack('<Q', loc[8:16])[0])
+        rec = f.read(56)
+        if rec[:4] != b'PK\x06\x06':
+            raise Refused('unreadable')
+        count, cd_size = struct.unpack('<QQ', rec[32:48])
+    if count > FOUND_MAX_ENTRIES:
+        raise Refused('too_many')
+    if cd_size > FOUND_MAX_ZIP_DIR:
+        raise Refused('too_big')
+    f.seek(0)
+
+
+def zip_entries(f):
+    """(parts, size, mtime, opener) of the regular files of a zip. Links, devices, and encrypted entries are skipped."""
+    zip_check(f)
+    zf = zipfile.ZipFile(f)
+    infos = zf.infolist()
+    if len(infos) > FOUND_MAX_ENTRIES:
+        raise Refused('too_many')
+    for zi in infos:
+        if zi.is_dir() or zi.flag_bits & 1:
+            continue
+        kind = stat.S_IFMT(zi.external_attr >> 16)
+        if zi.create_system == 3 and kind not in (0, stat.S_IFREG):
+            continue
+        parts = safe_parts(zi.filename)
+        if not parts:
+            continue
+        try:
+            mtime = time.mktime(zi.date_time + (0, 0, -1))
+        except (OverflowError, ValueError):
+            mtime = time.time()
+        yield parts, zi.file_size, mtime, (lambda zi=zi: zf.open(zi))
+
+
+def take_saves(entries, stage):
+    """Copy the save files among `entries` into stage, by place: <stage>\\d<i>\\SaveData\\Profile<N>\\..., ...\\Vault\\...
+    for a data folder, <stage>\\l<i>\\<scope>\\<name> for a loose slot. Sizes are counted as the bytes arrive (a size an
+    archive states is not trusted). -> {place: {'dir', 'areas': {area: set of inner}, 'bad': set of areas}}"""
+    places, total = {}, 0
+    for parts, size, mtime, opener in entries:
+        where = save_place(parts)
+        if not where:
+            continue
+        place, area, inner = where
+        if size > FOUND_MAX_FILE:
+            raise Refused('too_big')
+        rec = places.get(place)
+        if rec is None:
+            rec = places[place] = {'dir': ('d' if place[0] == 'data' else 'l') + str(len(places)), 'areas': {},
+                                   'bad': set()}
+        base = os.path.join(stage, rec['dir'])
+        target = os.path.join(base, *([] if area == 'slot' else area.split('/')), *inner.split('/'))
+        if os.path.commonpath([os.path.abspath(target), os.path.abspath(stage)]) != os.path.abspath(stage):
+            continue                                                 # cannot happen with safe parts; never written
+        if not (0 < mtime < 4102444800):                             # before 1970 or after 2099: not a save's time
+            mtime = time.time()
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            got = 0
+            with opener() as src, open(target, 'wb') as dst:
+                while True:
+                    b = src.read(1 << 16)
+                    if not b:
+                        break
+                    got += len(b)
+                    total += len(b)
+                    if got > FOUND_MAX_FILE or total > FOUND_MAX_TOTAL:
+                        raise Refused('too_big')
+                    dst.write(b)
+            os.utime(target, (mtime, mtime))
+            rec['areas'].setdefault(area, set()).add(inner)
+        except Refused:
+            raise
+        except (OSError, EOFError, zlib.error, tarfile.TarError, zipfile.BadZipFile, NotImplementedError,
+                RuntimeError, ValueError):
+            rec['bad'].add(area)
+            with contextlib.suppress(OSError):
+                os.remove(target)
+    return places
+
+
+def save_ok(path, slot=True):
+    """a save file as the game writes one: gzip that unpacks (within SAVE_MAX_UNPACKED) to JSON, an object for a slot"""
+    d = load_save(path)
+    return isinstance(d, dict) if slot else d is not None
+
+
+def newest(folder):
+    return max((os.path.getmtime(os.path.join(dp, f)) for dp, _, fns in os.walk(folder) for f in fns), default=0)
+
+
+def arrange_found(stage, places, use):
+    """Check what take_saves took and lay out the newest set of slots as a game data folder in `use`
+    (SaveData\\Profile0..2, Vault). -> {'more': slots found that are not shown, 'damaged': slots not offered}"""
+    groups, loose, damaged = [], [], 0
+    for place, rec in sorted(places.items(), key=lambda kv: kv[1]['dir']):
+        base = os.path.join(stage, rec['dir'])
+        good = []
+        damaged += len({x for x in rec['bad'] if x != 'Vault'} - set(rec['areas']))
+        for area, inners in sorted(rec['areas'].items()):
+            if area == 'Vault':
+                continue
+            folder = base if area == 'slot' else os.path.join(base, *area.split('/'))
+            if area in rec['bad'] or not all(save_ok(os.path.join(folder, *i.split('/'))) for i in inners):
+                damaged += 1
+                continue
+            good.append((area, folder, newest(folder)))
+        if place[0] == 'loose':
+            loose += [(place[1], folder, mt) for _, folder, mt in good]
+        elif good:
+            groups.append({'slots': [(slot_of(area), folder) for area, folder, _ in good], 'mtime': max(g[2] for g in good),
+                           'vault': (os.path.join(base, 'Vault'), rec['areas'].get('Vault', set()))})
+    if loose:
+        nums = [int(m.group(1)) + 1 if m else None for m in (re.match(r'Profile(\d)$', key[-1]) for key, _, _ in loose)]
+        if None not in nums and len(set(nums)) == len(nums) and all(1 <= n <= SLOTS for n in nums):
+            slots = sorted(zip(nums, (f for _, f, _ in loose)))
+        else:
+            ordered = sorted(loose, key=lambda x: (-x[2], x[0]))
+            slots = [(i + 1, f) for i, (_, f, _) in enumerate(ordered)]
+        groups.append({'slots': slots, 'mtime': max(x[2] for x in loose), 'vault': None})
+    if not groups:
+        raise Refused('none')
+    groups.sort(key=lambda g: -g['mtime'])
+    shown = groups[0]
+    more = sum(len(g['slots']) for g in groups[1:]) + sum(1 for n, _ in shown['slots'] if n > SLOTS)
+    os.makedirs(os.path.join(use, 'SaveData'))
+    for n, folder in shown['slots']:
+        if n <= SLOTS:
+            os.replace(folder, os.path.join(use, *area_of_slot(n).split('/')))
+    if shown['vault']:
+        vdir, inners = shown['vault']
+        for i in sorted(inners):
+            p = os.path.join(vdir, *i.split('/'))
+            if save_ok(p, slot=False):
+                t = os.path.join(use, 'Vault', *i.split('/'))
+                os.makedirs(os.path.dirname(t), exist_ok=True)
+                os.replace(p, t)
+    return {'more': more, 'damaged': damaged}
+
+
+def find_saves(path, work):
+    """The saves in a picked folder or file, laid out in <work>\\use as a game data folder.
+    -> {'folder', 'name', 'kind' ('folder' or 'file'), 'more', 'damaged'}; raises Refused"""
+    p = os.path.abspath(path)
+    stage = os.path.join(work, 'found')
+    use = os.path.join(work, 'use')
+    os.makedirs(stage)
+    try:
+        if os.path.isdir(p):
+            kind = 'folder'
+            places = take_saves(folder_entries(p), stage)
+        elif os.path.isfile(p):
+            kind = 'file'
+            with open(p, 'rb') as raw:
+                head = raw.read(4)
+                raw.seek(0)
+                if head[:2] == b'\x1f\x8b':
+                    with gzip.GzipFile(fileobj=raw, mode='rb') as gz:
+                        places = take_saves(tar_entries(gz), stage)
+                elif head in (b'PK\x03\x04', b'PK\x05\x06'):
+                    places = take_saves(zip_entries(raw), stage)
+                else:
+                    places = take_saves(tar_entries(raw), stage)
+        else:
+            raise Refused('missing')
+    except (OSError, EOFError, zlib.error, tarfile.TarError, zipfile.BadZipFile, NotImplementedError, RuntimeError,
+            ValueError, struct.error):
+        raise Refused('unreadable')
+    got = arrange_found(stage, places, use)
+    shutil.rmtree(stage, ignore_errors=True)
+    return dict(got, folder=use, kind=kind, name=os.path.basename(p.rstrip('\\/')) or p)
+
+
+def work_base(a):
+    """where the working folders of found-json / place-found / export-slot go: --work-dir (RETUBED.exe gives
+    <data>\\saves_import), else <data>\\saves_import, else the system's temporary folder (a source checkout)"""
+    if getattr(a, 'work_dir', None):
+        return os.path.abspath(a.work_dir)
+    d = data_dir()
+    return os.path.join(d, 'saves_import') if d else os.path.join(tempfile.gettempdir(), 'retubed_saves_import')
+
+
+@contextlib.contextmanager
+def found_work(a):
+    """a new private working folder, removed afterwards (and any left over by a run that did not finish)"""
+    base = work_base(a)
+    os.makedirs(base, exist_ok=True)
+    for n in os.listdir(base):
+        p = os.path.join(base, n)
+        with contextlib.suppress(OSError):
+            if os.path.isdir(p) and time.time() - os.path.getmtime(p) > FOUND_STALE:
+                shutil.rmtree(p, ignore_errors=True)
+    work = tempfile.mkdtemp(prefix='w', dir=base)
+    try:
+        yield work
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def cmd_found_json(a):
+    """The saves in a picked folder or file as slot cards, for the Saves page: {'found': True, 'name', 'kind',
+    'cards', 'vault_files', 'more', 'damaged'} or {'found': False, 'why', 'name'}. Reads only."""
+    with found_work(a) as work:
+        try:
+            got = find_saves(a.path, work)
+        except Refused as r:
+            doc = {'found': False, 'why': r.why, 'name': os.path.basename(os.path.abspath(a.path).rstrip('\\/'))}
+        else:
+            src = got['folder']
+            saves = pc_saves(src)
+            doc = {'found': True, 'name': got['name'], 'kind': got['kind'], 'more': got['more'],
+                   'damaged': got['damaged'], 'vault_files': len(saves.get('Vault', {}).get('files', [])),
+                   'cards': describe_slots(saves, lambda n: slot_stats(os.path.join(src, *area_of_slot(n).split('/'))))}
+    print(json.dumps(doc), flush=True)
+    return EXIT_OK
+
+
+def cmd_place_found(a):
+    """one slot found in a picked folder or file -> a slot of this PC, the headset, or Venture"""
+    dest, why, _ = choose_dest(a)
+    f = a.from_slot or 1
+    t = a.to_slot or f
+    if not (1 <= f <= SLOTS and 1 <= t <= SLOTS):
+        raise Fail(EXIT_USAGE, f'Slots are numbered 1 to {SLOTS}.')
+    with found_work(a) as work:
+        try:
+            got = find_saves(a.path, work)
+        except Refused as r:
+            raise Fail(EXIT_NOTHING, FOUND_WHY[r.why])
+        src, name = got['folder'], got['name']
+        saves = pc_saves(src)
+        if area_of_slot(f) not in saves:
+            raise Fail(EXIT_NOTHING, f'Slot {f} of {name} is empty.')
+        plan = [(area_of_slot(f), area_of_slot(t), 'replace')]
+        if a.vault and 'Vault' in saves:
+            plan.append(('Vault', 'Vault', 'merge'))
+        say(f'Saves found in: {os.path.abspath(a.path)}')
+        label = 'slot {n} from ' + name
+        if a.to == 'headset':
+            adb, devinfo = connect(a)
+            headset_must_be_ready(game_info(adb), a.dry_run)
+            return send_to_headset(a, dest, src, saves, plan, adb, devinfo, device_saves(adb), name, label,
+                                   'place-found', check_pc=False)
+        code, bdir = copy_into(a, dest, a.to, src, saves, plan, name, label, 'place-found',
+                               {'from': os.path.abspath(a.path)})
+        if bdir:
+            say('', f'Done: slot {f} from {name} is now in slot {t} on {SIDE_NAMES[a.to]}.',
+                f'What was there before is kept on this PC in: {bdir}', f'To undo: {UNDO[a.to]}.')
+        return code
+
+
+def cmd_delete(a):
+    """empty one slot of this PC, the headset, or Venture, after backing it up as a replaced save is backed up"""
+    if not 1 <= a.slot <= SLOTS:
+        raise Fail(EXIT_USAGE, f'Slots are numbered 1 to {SLOTS}.')
+    area = area_of_slot(a.slot)
+    where = SIDE_NAMES[a.side]
+    dest, why, _ = choose_dest(a)
+
+    def go_ahead():
+        if a.yes:
+            return True
+        if interactive():
+            return ask_yes(f'Delete slot {a.slot} on {where}? It is backed up on this PC first.', default=False)
+        raise Fail(EXIT_CANCELED, f'This deletes a save on {where} (after backing it up). Add --yes to go ahead.')
+
+    if a.side in ('pc', 'venture'):
+        root = side_root(a, a.side, dest)
+        check_side_free(a.side, False)
+        if not (pc_area(root, area) or {}).get('files'):
+            raise Fail(EXIT_NOTHING, f'Slot {a.slot} on {where} is empty already.')
+        if not go_ahead():
+            say('Nothing was changed.')
+            return EXIT_CANCELED
+        bdir = new_backup_dir(dest)
+        existed = back_up(root, bdir, [area], BEFORE[a.side])
+        m = {'tool': 'RETUBED headset tool', 'kind': 'delete', 'created': time.strftime('%Y-%m-%d %H:%M:%S'),
+             'dest': dest, 'state': 'started', 'areas': [{'area': area, 'mode': 'replace', 'existed_before': existed[area]}]}
+        if a.side != 'pc':
+            m.update(side=a.side, folder=root)
+        write_manifest(bdir, m)
+        shutil.rmtree(os.path.join(root, *area.split('/')))
+    else:
+        adb, devinfo = connect(a)
+        headset_must_be_ready(game_info(adb), False)
+        dev = device_saves(adb)
+        if area not in dev:
+            raise Fail(EXIT_NOTHING, f'Slot {a.slot} on the headset is empty already.')
+        if not go_ahead():
+            say('Nothing was changed.')
+            return EXIT_CANCELED
+        bdir = new_backup_dir(dest)
+        try:
+            existed = back_up_headset(adb, dev, bdir, [area])
+        except Fail as e:
+            shutil.rmtree(bdir, ignore_errors=True)
+            e.lines.append('Nothing was changed on the headset.')
+            raise
+        m = {'tool': 'RETUBED headset tool', 'kind': 'delete', 'side': 'headset',
+             'created': time.strftime('%Y-%m-%d %H:%M:%S'), 'dest': dest, 'headset': devinfo['model'], 'state': 'started',
+             'areas': [{'area': area, 'mode': 'replace', 'existed_before': existed[area]}]}
+        write_manifest(bdir, m)
+        try:
+            push_areas(adb, [(None, area, 'replace')])
+        except Fail as e:
+            e.lines.append(f'Backup of the headset\'s saves: {bdir}')
+            raise
+    m['state'] = 'done'
+    write_manifest(bdir, m)
+    say('', f'Done: slot {a.slot} on {where} is empty.', f'The save is kept on this PC in: {bdir}',
+        f'To undo: {UNDO[a.side]}.')
+    return EXIT_OK
+
+
+def write_slot_zip(out, root, areas):
+    """the areas of a game data folder as a .zip (written beside `out` first, then moved into place)"""
+    part = out + '.part'
+    try:
+        with zipfile.ZipFile(part, 'w', zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+            for area in areas:
+                base = os.path.join(root, *area.split('/'))
+                for dp, dns, fns in os.walk(base):
+                    dns.sort()
+                    for fn in sorted(fns):
+                        p = os.path.join(dp, fn)
+                        z.write(p, area + '/' + os.path.relpath(p, base).replace(os.sep, '/'))
+        os.replace(part, out)
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+        raise Fail(EXIT_COPY, f'The file could not be written: {e.strerror or e}.')
+
+
+def cmd_export_slot(a):
+    """one slot of this PC, the headset, or Venture (and with --vault that side's Vault) as a .zip. Reads only."""
+    if not 1 <= a.slot <= SLOTS:
+        raise Fail(EXIT_USAGE, f'Slots are numbered 1 to {SLOTS}.')
+    area = area_of_slot(a.slot)
+    where = SIDE_NAMES[a.side]
+    out = os.path.abspath(a.out_file)
+    dest, why, _ = choose_dest(a)
+    with found_work(a) as work:
+        if a.side in ('pc', 'venture'):
+            root = side_root(a, a.side, dest)
+            have = pc_saves(root)
+        else:
+            adb, devinfo = connect(a)
+            dev = device_saves(adb)
+            root = os.path.join(work, 'headset')
+            for x in [area] + (['Vault'] if a.vault else []):
+                if x in dev:
+                    pull_area(adb, x, dev[x], os.path.join(root, *x.split('/')))
+            have = pc_saves(root) if os.path.isdir(root) else {}
+        if area not in have:
+            raise Fail(EXIT_NOTHING, f'Slot {a.slot} on {where} is empty.')
+        areas = [area] + (['Vault'] if a.vault and 'Vault' in have else [])
+        write_slot_zip(out, root, areas)
+    say(f'Done: slot {a.slot} from {where} is saved in {out}.')
     return EXIT_OK
 
 
@@ -2217,6 +2955,8 @@ def parser():
                         help='import-saves: the folder the game reads its saves from')
     common.add_argument('--venture', default=S, help='import-venture: Venture\'s data folder (default: found automatically)')
     common.add_argument('--game-folder', default=S, help='import-saves: a RecompLauncher install of RETUBED')
+    common.add_argument('--work-dir', default=S, help='found-json, place-found, export-slot: where their private '
+                        'working folders go (default: {data}\\saves_import)')
     ap = argparse.ArgumentParser(prog='headset.py', description='RETUBED headset tool: copy your game files and your '
                                  'saves from your Quest to this PC, and send PC saves back.', parents=[common],
                                  epilog='Without a command: a small menu. Exit codes: see the top of this file.')
@@ -2247,8 +2987,38 @@ def parser():
     ven.add_argument('--no-vault', dest='vault', action='store_false')
     ven.add_argument('--dry-run', action='store_true')
     ven.add_argument('--replace-newer', action='store_true')
+    xv = sp.add_parser('export-venture', parents=[common], help='copy save slots from this PC into Venture')
+    xv.add_argument('--from-slot', type=int)
+    xv.add_argument('--to-slot', type=int)
+    xv.add_argument('--all', action='store_true', help='every slot on this PC into the same slot')
+    xv.add_argument('--vault', dest='vault', action='store_true', default=None, help='also the Vault (saved items)')
+    xv.add_argument('--no-vault', dest='vault', action='store_false')
+    xv.add_argument('--dry-run', action='store_true')
+    xv.add_argument('--replace-newer', action='store_true')
+    xv.add_argument('--restore', nargs='?', const='', default=None, metavar='NAME',
+                    help='put back in Venture what the newest change there (or backup NAME) replaced')
+    xv.add_argument('--list-backups', action='store_true')
+    fj = sp.add_parser('found-json', parents=[common], help='the saves in a folder or backup file, as JSON (reads only)')
+    fj.add_argument('--path', required=True)
+    pf = sp.add_parser('place-found', parents=[common], help='one slot found in a folder or backup file into a slot')
+    pf.add_argument('--path', required=True)
+    pf.add_argument('--from-slot', type=int)
+    pf.add_argument('--to', choices=('pc', 'headset', 'venture'), required=True)
+    pf.add_argument('--to-slot', type=int)
+    pf.add_argument('--vault', dest='vault', action='store_true', default=None, help='also the Vault found beside it')
+    pf.add_argument('--no-vault', dest='vault', action='store_false')
+    pf.add_argument('--dry-run', action='store_true')
+    pf.add_argument('--replace-newer', action='store_true')
+    de = sp.add_parser('delete-slot', parents=[common], help='empty one slot (backed up first)')
+    de.add_argument('--side', choices=('pc', 'headset', 'venture'), required=True)
+    de.add_argument('--slot', type=int, required=True)
+    ex = sp.add_parser('export-slot', parents=[common], help='one slot as a .zip file (reads only)')
+    ex.add_argument('--side', choices=('pc', 'headset', 'venture'), required=True)
+    ex.add_argument('--slot', type=int, required=True)
+    ex.add_argument('--zip', dest='out_file', required=True, help='the .zip file to write')
+    ex.add_argument('--vault', dest='vault', action='store_true', default=None, help='also that side\'s Vault')
     sw = sp.add_parser('swap-saves', parents=[common], help='two slots of the same side change places')
-    sw.add_argument('--side', choices=('pc', 'headset'), required=True)
+    sw.add_argument('--side', choices=('pc', 'headset', 'venture'), required=True)
     sw.add_argument('--a', type=int, required=True, help=f'one slot (1-{SLOTS})')
     sw.add_argument('--b', type=int, required=True, help='the other slot')
     exp = sp.add_parser('export-saves', parents=[common], help='send save slots from this PC to the headset')
@@ -2282,7 +3052,8 @@ def main(argv=None):
     for k, v in (('adb', None), ('serial', None), ('connect', None), ('yes', False), ('out', None), ('dest', None),
                  ('game_folder', None), ('vault', None), ('glob', None), ('all', False), ('from_slot', None), ('to_slot', None),
                  ('dry_run', False), ('restore', None), ('list_backups', False), ('replace_newer', False), ('venture', None),
-                 ('only_empty', False)):
+                 ('only_empty', False), ('work_dir', None), ('path', None), ('to', None), ('side', None), ('slot', None),
+                 ('out_file', None)):
         if not hasattr(a, k):
             setattr(a, k, v)
     is_menu = a.command is None
@@ -2301,6 +3072,16 @@ def main(argv=None):
             code = cmd_import_venture(a)
         elif a.command == 'swap-saves':
             code = cmd_swap(a)
+        elif a.command == 'export-venture':
+            code = cmd_export_venture(a)
+        elif a.command == 'found-json':
+            code = cmd_found_json(a)
+        elif a.command == 'place-found':
+            code = cmd_place_found(a)
+        elif a.command == 'delete-slot':
+            code = cmd_delete(a)
+        elif a.command == 'export-slot':
+            code = cmd_export_slot(a)
         else:
             code = menu(a)
     except Fail as e:

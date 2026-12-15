@@ -202,8 +202,11 @@ class HeadsetTest(unittest.TestCase):
         sup = dict(H.SUPPORTED, version_code=200584, build='v200584',
                    apk_sha256=hashlib.sha256(self.apk).hexdigest(), content_sha256=hashlib.sha256(self.hdog).hexdigest())
         self.running = None
+        self.venture_running = False
         self.answers = []
         patches = [mock.patch.object(H, 'SUPPORTED', sup), mock.patch.object(H, 'game_running', lambda: self.running),
+                   mock.patch.object(H, 'venture_running', lambda: self.venture_running),
+                   mock.patch.dict(os.environ, {'RETUBED_VENTURE_ROOT': os.path.join(self.tmp, 'no_venture')}),
                    mock.patch.object(H, 'IS_TTY', False), mock.patch.object(H, 'INPUT', self._input),
                    mock.patch.dict(os.environ, {'FAKE_ADB_STATE': os.path.join(self.tmp, 'state.json')}),
                    mock.patch.object(H, 'locallow_dir', lambda: os.path.join(self.tmp, 'LocalLow', 'RETUBED', 'RETUBED')),
@@ -899,7 +902,7 @@ class SlotCardTests(HeadsetTest):
         self.assertEqual(hs['slots'][0]['stats']['level'], 3)
         self.assertIsNone(hs['slots'][1]['stats'], 'a slot with files but no PlayStats')
         self.assertEqual(hs['vault_files'], 1)
-        self.assertEqual(doc['backups'], {'pc': False, 'headset': False})
+        self.assertEqual(doc['backups'], {'pc': False, 'headset': False, 'venture': False})
         self.assertEqual(files_under(self.dev), before)
         self.assert_read_only()
 

@@ -42,11 +42,13 @@
 //   RETUBED.exe --console       the set-up as questions in a console window (first_run.py), as in earlier releases
 //   tests: --data DIR (another data folder), --auto "a;b;..." (press these by itself: quest, pick=PATH, build,
 //          continue, update, play-as-is, nosaves, noupdates, options, check, back, ok, exit; saves, and on that
-//          page SavesView's own: drag=pc,1,hs,3 ...; modspage (the Mods page, from the main page or Options), and on
+//          page SavesView's own: drag=pc,1,hs,3, pickfile=PATH, dest=pc|hs|venture, select=pc,2, export=PATH,
+//          holddelete=SECONDS ... (SavesView.Auto); modspage (the Mods page, from the main page or Options), and on
 //          it: mods / nomods (the switch), install=PATH[|PATH...], toggle=ID, select=ID, uninstall=ID (then confirm or
 //          cancel), move=ID,up|down, option=ID,OPTION,on|off, prepare (the Quest mods prepared as before Play, then
 //          back to the page), back; drop=PATH[|PATH...] there installs too), --shots DIR (a PNG of every page), --saves-dest DIR and
-//          --saves-adb EXE (the Saves page works on that saves folder / with that adb); Play (Debug): --test-shift
+//          --saves-adb EXE (the Saves page works on that saves folder / with that adb); textures (Options: build the
+//          texture quality options); Play (Debug): --test-shift
 //          (Shift counts as held), steps shift / unshift (the same, with a picture), playcmd=FILE (what Play would run,
 //          written to FILE; nothing is started), debug-running and debug-finished=CODE (the two debug pages, no game)
 //
@@ -188,7 +190,7 @@ internal static class LauncherText
 
     // ---- updating RETUBED
     public const string UpdateTitle = "Updating RETUBED";                    // progress page headline
-    public const string UpdateText = "Only changed files are downloaded. The game is rebuilt afterwards. Your saves and settings stay.";  // its text
+    public const string UpdateText = "The game is rebuilt afterwards. Your saves and settings stay.";  // its text
     public const string NotPlacedTitle = "The update could not be put in place";  // message headline
     public const string NothingToUpdate = "Nothing to update";               // message headline
     public const string Newest = "This is the newest version.";              // its text when the release page says nothing
@@ -219,6 +221,11 @@ internal static class LauncherText
     public const string DlcInGame = "Pre-order DLC already added";           // message headline (no text)
     public const string NoDlcTitle = "Pre-order DLC not found";              // message headline
     public const string NoDlcText = "If you own it, install it on your Quest or in Venture, connect the Quest, and look again. Or browse for footlong.preorder_meta.hdog.";  // its text, after what was looked at
+    public const string TexturesBuild = "Build texture quality options";     // link (Options, under the Mods link): makes Recomp Graphics > Texture Quality usable in the game
+    public const string TexturesBuilt = "Texture quality options are built";  // the same link, greyed out, once they are
+    public const string TexturesTitle = "Building texture quality options";  // progress page headline
+    public const string TexturesText = "This takes a few minutes. You can stop and go on later. The game stays playable.";  // its text
+    public const string TexturesFailed = "The texture quality options were not built";  // message headline
 
     // ---- another build of the game (the checksum bypass)
     public const string Anyway = "I DON'T CARE, DO IT ANYWAY!";              // link under a wrong-build message
@@ -364,6 +371,7 @@ internal sealed class Launcher : Form
     readonly ModsView modsView;       // the Mods page (ModsView.cs)
     LinkLabel lnkModsPage;            // the main page: "Mods", beside Saves and Options
     LinkLabel lnkModsOpt;             // Options: "Manage mods...", to the Mods page
+    LinkLabel lnkTextures;            // Options: "Build texture quality options" (greyed out once built)
     Action modsAfter;                 // what to do once the Mods page has its list (install the files dropped on the main page)
     bool anyBuild;                    // the player typed the sentence: the build check is bypassed from now on
     Action afterAnyway;               // what to try again once it is
@@ -413,10 +421,12 @@ internal sealed class Launcher : Form
         ClientSize = new Size(S(W), S(H));
         main = new Panel { BackColor = Bg, Bounds = new Rectangle(0, 0, S(W), S(H + LogH)) };
         Controls.Add(main);
-        saves = new SavesView(python, Path.Combine(app, "converter", "recomp", "headset.py"), savesDest, savesAdb) { Visible = false };
+        saves = new SavesView(python, Path.Combine(app, "converter", "recomp", "headset.py"), savesDest, savesAdb,
+                              Path.Combine(data, "saves_import")) { Visible = false };
         saves.Back = LeaveSaves;
         saves.Changed = () => { if (page == "saves") { Shot("saves"); if (auto.Count > 0) AutoStep(); } };
         saves.MidDrag = () => Shot("saves_drag");
+        saves.MidHold = () => Shot("saves_hold");
         Controls.Add(saves);
         modsView = new ModsView(scale) { Visible = false, Bounds = new Rectangle(0, 0, S(W), S(H)) };
         modsView.Toggle = ModsToggle;
@@ -491,7 +501,7 @@ internal sealed class Launcher : Form
         shiftTick.Tick += (s, e) => ShiftLabel();         // Shift, however the window got the focus (or none)
         shiftTick.Start();
         KeyDown += (s, e) => { if (e.KeyCode == Keys.ShiftKey) ShiftLabel(); };
-        KeyUp += (s, e) => { if (e.KeyCode == Keys.ShiftKey) ShiftLabel(); };
+        KeyUp += (s, e) => { if (e.KeyCode == Keys.ShiftKey) ShiftLabel(); if (page == "saves") saves.KeyUp_(e.KeyCode); };
         // files dropped anywhere on a page: every control of it takes them
         var drops = new List<Control> { this, main, modsView };
         foreach (Control c in main.Controls) drops.Add(c);
@@ -600,7 +610,7 @@ internal sealed class Launcher : Form
         afterAddon = null;
         foreach (LinkLabel l in optLinks) l.Visible = false;
         lnkBrowse.Visible = lnkAnyway.Visible = false;
-        lnkModsOpt.Visible = false;
+        lnkModsOpt.Visible = lnkTextures.Visible = false;
         tick.Stop();
         acts.Clear();
         acts.AddRange(actions);
@@ -700,6 +710,7 @@ internal sealed class Launcher : Form
             if (t == "check" && page == "options") { auto.Dequeue(); CheckNow(); return; }
             if ((t == "mods" || t == "nomods") && page == "options" && task == null) { ModsPage(); return; }      // the switch is on the Mods page now
             if (t == "addons" && page == "options") { auto.Dequeue(); LookForAddons(); return; }
+            if (t == "textures" && page == "options") { auto.Dequeue(); BuildTextures(); return; }
             if (t.StartsWith("logs=") && (page == "options" || page == "debugdone")) { auto.Dequeue(); SaveLogsTo(t.Substring(5)); return; }
             if (t.StartsWith("addon=") && (lnkBrowse.Visible || afterAddon != null)) { auto.Dequeue(); PickAddon(t.Substring(6)); return; }
             if (t.StartsWith("drop=") && CanDrop()) { auto.Dequeue(); Dropped(t.Substring(5).Split('|')); return; }       // files dropped on the window
@@ -737,7 +748,10 @@ internal sealed class Launcher : Form
     }
 
     // look again at what is here, then show the page that fits (no buttons of the page before in the meantime)
-    void Reload()
+    void Reload() { Reload(null); }
+
+    // the same, then the given page instead of the one that fits (Options after building the texture quality options)
+    void Reload(Action then)
     {
         Page("loading", "", st == null ? LauncherText.Loading : "");
         Run("status" + (st == null ? " --start" : ""), false, null, (code, res) =>
@@ -751,7 +765,7 @@ internal sealed class Launcher : Form
             IDictionary rel = Sub(st, "release");
             string dated = Get(rel, "game_version", "");        // the store's name of the game build: 20261210B
             sub.Text = string.Format(dated.Length > 0 ? LauncherText.VersionDated : LauncherText.Version, Get(rel, "version", "?"), Get(rel, "game_build", "?"), dated);
-            Route();
+            if (then != null) then(); else Route();
         });
     }
 
@@ -1201,7 +1215,27 @@ internal sealed class Launcher : Form
         lnkModsOpt.Text = ModsText.OptionsLink;
         lnkModsOpt.Left = Math.Max(S(Left_ + 300), chkOpt.Left + chkOpt.PreferredSize.Width + S(28));
         lnkModsOpt.Visible = true;
+        // under it: the texture quality options (greyed out once they are built); only once the game is set up
+        IDictionary tex = Sub(st, "textures");
+        bool texBuilt = Get(tex, "built", false);
+        lnkTextures.Text = texBuilt ? LauncherText.TexturesBuilt : LauncherText.TexturesBuild;
+        lnkTextures.Enabled = !texBuilt;
+        lnkTextures.Left = lnkModsOpt.Left;
+        lnkTextures.Visible = Get(st, "built", false);
         Entered();
+    }
+
+    // Options > "Build texture quality options" (gui.py textures): the game's world textures get the mipmap limit group
+    // the in-game Texture Quality row moves. Back on Options afterwards, with the link greyed out once it is done.
+    void BuildTextures()
+    {
+        if (task != null || playing) return;
+        Work("textures", LauncherText.TexturesTitle, LauncherText.TexturesText);
+        Run("textures", true, OnEvent, (code, res) =>
+        {
+            if (stopping || Get(res, "ok", false)) { Reload(Options); return; }
+            Message(LauncherText.TexturesFailed, Join(Lines(res), LauncherText.Failed), new Act("back", LauncherText.Back, () => Reload(Options), true));
+        });
     }
 
     // ------------------------------------------------------------------------------------------------ mods
@@ -1212,6 +1246,8 @@ internal sealed class Launcher : Form
     {
         lnkModsOpt = Link(ModsText.OptionsLink, Left_ + 300, 150, () => { if (task == null) ModsPage(); });
         lnkModsOpt.LinkColor = Soft;
+        lnkTextures = Link(LauncherText.TexturesBuild, Left_ + 300, 176, () => { if (task == null && page == "options") BuildTextures(); });
+        lnkTextures.LinkColor = Soft;
     }
 
     public static bool IsDroppable(string f)

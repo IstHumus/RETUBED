@@ -256,7 +256,7 @@ class ParseTests(unittest.TestCase):
 class SessionTests(unittest.TestCase):
     def test_a_session_file_ends_and_an_unfinished_one_is_finished_later(self):
         with tempfile.TemporaryDirectory() as t, \
-                mock.patch.object(D, 'event_lines', lambda s, e, exe, title, newest=None: [f'{title}: 1', '  2026-12-12 Display 4101']), \
+                mock.patch.object(D, 'event_lines', lambda s, e, exe, title, newest=None, answer=None: [f'{title}: 1', '  2026-12-12 Display 4101']), \
                 mock.patch.object(D, 'crash_lines', lambda s, e, exe: ['crash reports of the session: 0']), \
                 mock.patch.object(D, 'powershell', lambda script, timeout=60: None), \
                 mock.patch.object(D, 'start_sampler', lambda path: None):

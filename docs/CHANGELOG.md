@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.13, 2026-12-15
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- Saves can now be imported from a folder or backup file on your PC.
+- Saves can now be exported to a file, or deleted.
+- Saves can now be copied into Venture.
+- New Texture Quality setting to lower graphics memory use. Build it from Options first.
+- Powerups can now be popped by squeezing hard on Index controllers.
+- Updates now download only the files that changed, usually 2 to 3 MB.
+- Debug mode now records graphics driver errors.
+
 ## 0.2.12, 2026-12-15
 
 For game build v200596 ("Update 2 - Patch 2").

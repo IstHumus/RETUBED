@@ -21,6 +21,14 @@
   Headset settings, Developer mode), then unplug the cable and plug it back in.
 - Try another USB port or cable. Some cables only charge.
 
+## A save backup will not import
+
+- On the Saves page, press **From a folder or file...** and pick the backup. It can be a .zip, .tar, or .tar.gz
+  file, or a folder. The saves can sit anywhere inside it.
+- "No saves of the game were found there": the backup holds no `SaveData\Profile` folders of this game. Pick
+  another one, or the folder of the backup itself.
+- Saves for Venture: quit the game in Venture first, then choose **Venture** above the upper row.
+
 ## Copying from the headset is slow
 
 The setup says how the headset is connected ("USB connection: ..."). The game files are about 2.9 GB: a few minutes
@@ -143,6 +151,20 @@ that folder, open **Options** in the RETUBED window and choose **Restart setup**
 - **Wireless streaming over Wi-Fi:** connect the PC to the router with an Ethernet cable, as the streaming apps
   recommend.
 - A short hitch about every two seconds is a known issue under investigation.
+
+## Graphics memory is full
+
+When the game needs more graphics memory than your card has, the picture slows down or freezes. The log
+(`Player.log`) then says "Graphics memory is full".
+
+- In the RETUBED window, open **Options** and press **Build texture quality options**. It takes a few minutes and
+  needs about 4 GB of free space, once. You can stop it and go on later. Updates keep the options built.
+- Then set *Recomp Graphics > Texture Quality* to Half Res. Each step down uses about a quarter of the texture memory
+  of the one before. Half Res frees about 600 MB in the Hub. Text, icons, scope reticles, and the in-game screens stay
+  sharp.
+- A lower *Render Scale* or *Anti-Aliasing* also needs less memory.
+- To try a setting for one start only, start the game with `RETUBED.exe -- -pcvr-texture-quality half`. You can also
+  use `quarter`, `eighth`, or `full`. The saved setting does not change. This needs the options built too.
 
 ## Controllers do not work with an eye tracker
 

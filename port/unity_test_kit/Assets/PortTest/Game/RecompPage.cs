@@ -43,6 +43,7 @@ namespace PortTest
         public const string RowRenderScale = "Render Scale";
         public const string RowAntiAliasing = "Anti-Aliasing";
         public const string RowAnisotropic = "Anisotropic Filtering";
+        public const string RowTextureQuality = "Texture Quality";
         public const string RowFoveation = "Foveated Rendering";
         public const string RowFoveationEyes = "Foveation Follows Eyes";
         public const string RowReset = "Reset to Quest Defaults";
@@ -53,7 +54,7 @@ namespace PortTest
         public const string RowPsvr2Rumble = "Headset Vibration";
         public const string RowPsvr2RumbleStrength = "Vibration Strength";
         public static readonly string[] Psvr2RowOrder = { RowPsvr2Triggers, RowPsvr2TriggerStrength, RowPsvr2Rumble, RowPsvr2RumbleStrength };
-        public static readonly string[] GraphicsRowOrder = { RowLodDistance, RowRenderScale, RowAntiAliasing, RowAnisotropic, RowFoveation, RowFoveationEyes, RowReset };
+        public static readonly string[] GraphicsRowOrder = { RowLodDistance, RowRenderScale, RowAntiAliasing, RowAnisotropic, RowTextureQuality, RowFoveation, RowFoveationEyes, RowReset };
         public const float DisabledAlpha = 0.35f;
 
         public const string RowSpectator = "Spectator Camera";
@@ -120,7 +121,7 @@ namespace PortTest
             // Recomp Graphics page
             public FreeVendOSSlider RenderScale;
             public FixedVendOSSlider LodDistance, AntiAliasing;   // few options: per-option labels, as the game's rows
-            public FixedVendOSSlider Anisotropic, Foveation;
+            public FixedVendOSSlider Anisotropic, TextureQuality, Foveation;
             public VendOSToggle FoveationEyes;
             public FreeVendOSSlider Psvr2TriggerStrength, Psvr2RumbleStrength;
             public Button Reset;
@@ -347,6 +348,19 @@ namespace PortTest
                 RecompSettings.Current.anisotropic = i;
                 return true;
             });
+            // Texture Quality (RecompGraphics): H3VR's names, Eighth Res at the left (bar empty) to Full Res at the right (bar
+            // full); the setting keeps 0 = Full Res. Greyed out until the content is built for it (UpdateStates). The row shows
+            // what applies, a -pcvr-texture-quality switch included; moving it hands control back to the row
+            g.TextureQuality = FixedRow(g, RowTextureQuality, RecompGraphics.TextureQualityLabels,
+                () => RecompGraphics.TextureSliderIndex(RecompGraphics.TexturesBuilt ? RecompGraphics.TextureQualityLevel(RecompSettings.Current) : 0), i =>
+            {
+                if (!RecompGraphics.TexturesBuilt || i < 0 || i >= RecompGraphics.TextureQualityLabels.Length) return false;
+                int level = RecompGraphics.TextureLevelAt(i);
+                if (level == RecompGraphics.TextureQualityLevel(RecompSettings.Current)) return false;
+                RecompGraphics.ReleaseTextureSwitch();
+                RecompSettings.Current.textureQuality = level;
+                return true;
+            });
             // foveated rendering (RecompFoveation): Off = the Quest picture. Follows the eyes on a headset that tracks them
             // and has the row below on; otherwise the sharp region stays on each lens's axis
             g.Foveation = FixedRow(g, RowFoveation, RecompFoveation.Labels, () => RecompSettings.Current.foveation, i =>
@@ -362,10 +376,12 @@ namespace PortTest
             g.Reset.onClick.AddListener(() =>
             {
                 RecompSettings.Current.ResetGraphics();
+                RecompGraphics.ReleaseTextureSwitch();
                 RecompSettings.NotifyChanged(saveNow: true);
             });
             g.Rows.Add(new KeyValuePair<string, Component>(RowReset, g.Reset));
             Pages.Add(g);
+            UpdateStates(g);
             Debug.Log($"[Recomp] page: '{GraphicsTitle}' added as Configure tab {c.PortTabs.Count} (last), {g.Rows.Count} rows; LOD {string.Join("/", g.LodLabels)}; " +
                       $"render scale {string.Join("/", g.RenderScaleLabels)}; AA {string.Join("/", g.MsaaLabels)}; build values {RecompGraphics.Base}");
         }
@@ -558,6 +574,7 @@ namespace PortTest
             SetRowEnabled(p.WindowMode, true);
             SetRowEnabled(p.Resolution, fullScreen);
             SetRowEnabled(p.Refresh, fullScreen);
+            SetRowEnabled(p.TextureQuality, RecompGraphics.TexturesBuilt);
         }
 
         static void SetRowEnabled(Component row, bool on)

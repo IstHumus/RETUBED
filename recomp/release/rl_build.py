@@ -815,6 +815,25 @@ class Build:
             raise Stop(EXIT['convert'], ['The game was built, but the FMOD sound key cannot be read from your files '
                                          '(the game would be silent). Pick your APK and content file again.'])
 
+    def keep_textures(self):
+        """The texture quality options stay built (recomp/player/mipgroups.py): once the player built them on this
+        install (their stamp is in the conversion's folder, current or not), every build tags what it made anew, for
+        example after an update, a new conversion, or the pre-order DLC, and links it into the game folder. A player
+        who never built them never pays. It never fails the build: when it cannot run, the game greys the setting out
+        and Options offers the button again."""
+        work = os.path.join(self.work, 'content')
+        game = os.path.join(self.game, 'Content')
+        try:
+            sys.path.insert(0, os.path.join(RECOMP, 'player'))
+            import mipgroups as MG
+            st = MG.install_state(work, game)
+            if not st['wanted'] or st['built']:
+                return
+            self.p.progress(self.p.frac, 'Updating the texture quality options')
+            MG.build_for_install(work, game, progress=lambda text, frac=None: self.p.note(text))
+        except Exception as e:  # noqa: BLE001 - the build itself is done; this part is offered again in Options
+            self.p.note(f'texture quality options not updated: {e}')
+
     # -- the stamp: what was built, from what
     def stamp_record(self, inputs):
         return {'release': self.release.get('version'), 'release_id': self.release.get('build_id'),
@@ -895,6 +914,7 @@ class Build:
         self.convert(self.tools_path, vendor)
         self.p.progress(StageMap().post_start, 'Finishing the game folder')
         self.finish(inputs)
+        self.keep_textures()
         write_json(stamp_path, self.stamp_record(inputs))
         self.p.progress(1.0, 'Ready to play')
 

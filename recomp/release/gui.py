@@ -45,6 +45,10 @@ With --saves, quest, venture and pick also bring over the saves the Venture emul
                           one option of a Quest mod (ticking one turns the mod on too, as on the Quest)
   mods kind PATH [...]    what dropped files are (a RETUBED release, a mod, ...): "files"
   mods prepare            compile and place the enabled Quest mods now (the window does it before Play when "pending")
+  textures                build the texture quality options (recomp/player/mipgroups.py build_for_install): the game's
+                          world textures get the mipmap limit group the in-game Texture Quality row moves. Only when
+                          the game is built and not running, and with room for the largest content file; stopped, it
+                          goes on next time. status says "textures": built, wanted, need_gb, free_gb
 Every mods command's result has "mods" (the block status gives) and, but for kind, "items" (the list).
 quest, pick and build also take --updates on|off (the window's first page asks it once, with the setup).
 
@@ -120,6 +124,13 @@ TEXT = {
     'newest': ('"No newer version" message; {version}: this one', 'Version {version} is the newest.'),
     'stopped': ('a message after Stop', 'Stopped.'),
     'unexpected': ('"Something went wrong" message; {error}: what Python said', 'Something unexpected went wrong. {error}'),
+    'textures_no_game': ('"The texture quality options were not built" message: the game is not set up', 'Set up the game first.'),
+    'textures_running': ('the same: the game is running', 'Close the game first.'),
+    'textures_space': ('the same; {free}, {need}: GB', 'Only {free} GB free on this drive. About {need} GB are needed.'),
+    'textures_error': ('the same; {error}: what went wrong', 'The game files could not be rewritten. {error}'),
+    'textures_reading': ('progress line while it reads the game files', 'Reading the game\'s textures'),
+    'textures_writing': ('progress line while it rewrites them', 'Rewriting the game files'),
+    'textures_linking': ('progress line at the end', 'Putting them in the game folder'),
     'unexpected_report': ('the same; {path}: the file with the details', 'Report it on the project page with {path}.'),
 }
 
@@ -252,7 +263,54 @@ def status(data, start=False):
         'build_minutes': FR.BUILD_MINUTES,
         'logs': os.path.join(data, 'logs'),
         'mods': MM.view(data),
+        'textures': textures_state(data) if built else {'built': False, 'wanted': False},
     }
+
+
+def mipgroups():
+    sys.path.insert(0, os.path.join(RECOMP, 'player'))
+    import mipgroups as MG
+    return MG
+
+
+def texture_dirs(data):
+    """(the conversion's content folder, the game folder's): the one tagged, the one the game reads"""
+    return os.path.join(data, 'cache', 'work', 'content'), MM.content_dir(os.path.join(data, 'game'))
+
+
+def textures_state(data):
+    try:
+        work, game = texture_dirs(data)
+        st = mipgroups().install_state(work, game)
+    except Exception:  # noqa: BLE001 - a status must come back whatever is in the folders
+        return {'built': False, 'wanted': False}
+    need = round(st['need_bytes'] / 2**30 + 0.05, 1)
+    return {'built': st['built'], 'wanted': st['wanted'], 'need_gb': need, 'free_gb': free_gb(data)}
+
+
+def cmd_textures(a):
+    if not build_state(a.data)[0]:
+        return result(False, lines=[T('textures_no_game')])
+    if H.game_running():
+        return result(False, lines=[T('textures_running')])
+    work, game = texture_dirs(a.data)
+    MG = mipgroups()
+    need = MG.install_state(work, game)['need_bytes']
+    free = shutil.disk_usage(work).free if os.path.isdir(work) else 0
+    if free < need:
+        return result(False, lines=[T('textures_space', free=round(free / 2**30, 1), need=round(need / 2**30 + 0.05, 1))])
+
+    def said(text, frac=None):
+        line(text)
+        if frac is not None:
+            progress(T('textures_reading') if frac < 0.15 else T('textures_writing'), int(frac * 100))
+    try:
+        progress(T('textures_reading'), 0)
+        MG.build_for_install(work, game, progress=said)
+        progress(T('textures_linking'), 100)
+    except OSError as e:
+        return result(False, lines=[T('textures_error', error=str(e))])
+    return result(True)
 
 
 def cmd_status(a):
@@ -519,6 +577,18 @@ def log_sessions(data, game_logs=None, crashes=None):
         except OSError:
             pass
         sessions.append({'when': when, 'files': files})
+    # a crash report goes with one session only: the latest one that had begun when it was written. The time after a
+    # session's last log line (crash_files' 120 s) also reaches into the next session when the game was started again
+    # within two minutes (a player's bundle had a 17:26:16 crash under the 17:25 session and the 17:26 one).
+    owner = {}
+    for s in sessions:
+        for _, z in s['files']:
+            if z.startswith('crash/'):
+                d = z.split('/')[1]
+                if d not in owner or s['when'] > owner[d]['when']:
+                    owner[d] = s
+    for s in sessions:
+        s['files'] = [(p, z) for p, z in s['files'] if not z.startswith('crash/') or owner.get(z.split('/')[1]) is s]
     own = []
     try:
         for n in os.listdir(game_logs):
@@ -592,6 +662,23 @@ def graphics_memory_about(files):
     return f'    Graphics memory: {card} {full} Engine low-memory messages: {facts["low"]}.'
 
 
+DRIVER_ERRORS = re.compile(r'^Graphics driver errors during this session: \d+ .*$', re.M)     # rl_debug.DRIVER_ERRORS
+
+
+def driver_errors_about(files):
+    """about.txt's line for a Play (Debug) session with graphics driver errors (rl_debug.py writes it into the session's
+    system file), or None"""
+    for p, z in files:
+        if re.match(r'^debug/debug_\d{8}_\d{6}_system\.txt$', z):
+            try:
+                with open(p, encoding='utf-8', errors='replace') as f:
+                    m = DRIVER_ERRORS.search(f.read(4_000_000))
+            except OSError:
+                return None
+            return '    ' + m.group(0).strip() if m else None
+    return None
+
+
 def cmd_logs(a):
     """"Zip my logs": the last LOGS_SESSIONS play sessions and the newest setup log as one zip at --out, to send with
     a report. The zip stays under LOGS_MAX_BYTES: when it would not, the oldest sessions are left out one by one (and
@@ -616,6 +703,7 @@ def cmd_logs(a):
     rel = release_here()
     limit = a.max_bytes or LOGS_MAX_BYTES
     gpu_mem = {id(s): graphics_memory_about(s['files']) for s in sessions}     # read once, not per zip attempt
+    drv_err = {id(s): driver_errors_about(s['files']) for s in sessions}
 
     def build(keep, tail=None):
         buf = io.BytesIO()
@@ -630,6 +718,8 @@ def cmd_logs(a):
                 about.append(f'session {i}: started {time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(s["when"]))}')
                 if gpu_mem.get(id(s)):
                     about.append(gpu_mem[id(s)])
+                if drv_err.get(id(s)):
+                    about.append(drv_err[id(s)])
                 for p, name in s['files']:
                     about.append(f'    {name}' + (' (shortened: see its "shortened for the zip" line)' if trimmed(p, name, tail) else ''))
             z.writestr('about.txt', '\n'.join(about) + '\n')
@@ -1070,6 +1160,7 @@ def parser():
     p.add_argument('--feed', help='tests: the address of the list of releases')
     add('check', cmd_check).add_argument('--feed')
     add('set', cmd_set)
+    add('textures', cmd_textures)
     p = add('mods', cmd_mods)
     p.add_argument('state', choices=('on', 'off', 'list', 'install', 'uninstall', 'enable', 'disable', 'move', 'option', 'kind',
                                      'prepare'))

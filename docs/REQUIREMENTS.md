@@ -57,8 +57,14 @@ playtime) and when each was saved. Close the game on the PC first.
 - **Copy a save to the other device:** drag it onto a slot there (or click the save, then the slot). It asks before
   it overwrites a save.
 - **Swap two saves on the same device:** drag one onto the other. Onto an empty slot, the save moves there.
-- Whatever is replaced or moved is backed up on the PC first, and **Undo last on PC** / **Undo last on Quest** puts
-  it back.
+- **Export or delete a save:** click it. **Export** saves that slot as a .zip file (with your Vault when **Vault
+  copied** is on). **Delete** empties the slot.
+- **Saves from a backup:** **From a folder or file...** reads a save folder, or a .zip, .tar, or .tar.gz backup (a
+  Quest backup, the game's own data folder, or a RETUBED export). Its saves show in the lower row, and the three
+  buttons above the upper row choose where they go: **This PC**, **Quest**, or **Venture**. Drag one onto a slot
+  there. The backup itself is only read.
+- Whatever is replaced, moved, or deleted is backed up on the PC first, and **Undo last on PC** / **Undo last on
+  Quest** / **Undo last on Venture** puts it back.
 - **The pre-order pack.** If your account has it, the game keeps it as one more file beside its content file
   (`footlong.preorder_meta.hdog`). RETUBED takes it along from the Quest and from Venture by itself; with
   **From this PC...**, put it in the same folder as `footlong.base.hdog`, or choose the file with the gray
@@ -68,8 +74,8 @@ playtime) and when each was saved. Close the game on the PC first.
 - **Saves from Venture.** If you played the game in the Venture emulator on this PC, the setup brings those saves
   over too, into the slots that are still empty (nothing is replaced). Later, the **From Venture** button on the
   Saves page changes the lower row from your Quest's slots to Venture's (with Venture's game build beside the
-  title); drag a Venture save onto a slot of this PC to copy it there, as from the Quest. **From Quest** changes
-  the row back. RETUBED looks for Venture's saves in `%LOCALAPPDATA%\Venture` and only reads there.
+  title). Saves copy both ways, as with the Quest. Quit the game in Venture before changing its saves. **From
+  Quest** changes the row back. RETUBED looks for Venture's saves in `%LOCALAPPDATA%\Venture`.
 - On the PC the saves live in `%USERPROFILE%\AppData\LocalLow\RETUBED\RETUBED`.
 - The game's own "Delete everything" button also deletes those backups.
 
@@ -85,8 +91,9 @@ unless you choose to replace it.
 
 **A newer RETUBED.** The window asks once, with the setup: "Check for updates automatically". With that box
 checked, an **Update to ...** button appears beside Play when there is a newer version, with what is new in it. Press
-it: RETUBED downloads the files that changed (usually under 1 MB), puts the new version in place of the old one, and
-builds the game again. Parts of the game that did not change are not built again, so this is often a minute or two.
+it. RETUBED downloads the files that changed, puts the new version in place of the old one, and builds the game
+again. The download is usually 2 to 3 MB. Versions before 0.2.13 download the whole zip instead. Parts of the game
+that did not change are not built again, so this is often a minute or two.
 Your saves and your settings are kept: they are not in the RETUBED folder. If you do not press it, nothing changes
 and you play as before.
 

@@ -12,7 +12,10 @@ start:
     Windows, CPU, RAM, the graphics adapters and their drivers, the OpenXR runtime and API layers, the Vulkan implicit
     layers, free disk space, and the display-driver and crash events of the last 7 days; after the game ends its exit
     code and run time, the display-driver resets, crashes, and hangs Windows logged meanwhile (Event Log, read only),
-    and the Windows Error Reporting and Unity crash reports of the session;
+    and the Windows Error Reporting and Unity crash reports of the session. Graphics driver events carry their whole
+    text, or the driver's raw strings when Windows has no text for them (nvlddmkm 13 and 153). A short count of the
+    session's graphics driver errors and its graphics live kernel reports follows (DRIVER_ERRORS, copied into the
+    logs zip's about.txt by gui.py);
   * samples the graphics card's memory and the PC's free memory every 2 s with Windows' typeperf into
     debug_<stamp>_gpu.csv (outside the game, so a frozen game does not stop it);
   * watches the game's debug log for a stall (its watchdog's STALL lines): when the game has stood still for
@@ -54,9 +57,22 @@ STALL_LINE = re.compile(r' STALL (?:main thread stopped since .*?\((\d+) ms ago\
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 POWERSHELL = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0',
                           'powershell.exe')
-# System log providers whose events are display-driver resets and graphics driver faults
+# System log providers whose events are display-driver resets and graphics driver faults. The sources of this PC that
+# match GRAPHICS_SOURCE are added from the registry (Intel's and AMD's driver names change with the driver).
 DISPLAY_PROVIDERS = ('Display', 'amdkmdag', 'amdwddmg', 'amdkmpfd', 'nvlddmkm', 'igfx', 'igfxn', 'igfxnd',
                      'Microsoft-Windows-DxgKrnl')
+GRAPHICS_SOURCE = re.compile(r'^(display|dxgkrnl|microsoft-windows-dxgkrnl|nvlddmkm|amdkm\w*|amdwddmg|atikm\w*|igfx\w*|'
+                             r'igdkmd\w*)$', re.I)
+EVENT_SOURCES_KEY = r'SYSTEM\CurrentControlSet\Services\EventLog\System'
+GRAPHICS_SOURCES_MOST = 24
+MESSAGE_MOST = 1500                # an event's text in the file
+GRAPHICS_MESSAGE_MOST = 4000       # a graphics driver event's text (the whole of it, as a rule)
+DRIVER_ERRORS = 'Graphics driver errors during this session:'     # gui.py copies this line into the logs zip's about.txt
+# live kernel reports (Windows Error Reporting's LiveKernelEvent) that the graphics stack leaves
+GRAPHICS_LIVE_CODES = {'117': 'the graphics driver stopped responding and was reset',
+                       '141': 'a graphics engine stopped responding and was reset',
+                       '193': 'a graphics kernel report', '1a8': 'a black screen report',
+                       '1b0': 'a graphics driver start failure', '1b8': 'a black screen report'}
 SYSTEM_PROVIDERS = DISPLAY_PROVIDERS + ('Microsoft-Windows-Kernel-Power', 'Microsoft-Windows-WER-SystemErrorReporting',
                                         'Microsoft-Windows-Resource-Exhaustion-Detector')
 APP_PROVIDERS = ('Application Error', 'Application Hang', 'Windows Error Reporting')
@@ -126,6 +142,21 @@ def reg_values(hive, path, names):
             return out
     except (OSError, ImportError):
         return {}
+
+
+def reg_subkeys(hive, path, most=4000):
+    try:
+        import winreg
+        with winreg.OpenKey(hive, path) as k:
+            out = []
+            for i in range(most):
+                try:
+                    out.append(winreg.EnumKey(k, i))
+                except OSError:
+                    break
+            return out
+    except (OSError, ImportError):
+        return []
 
 
 def reg_value_names(hive, path):
@@ -315,12 +346,35 @@ def disk_lines(data):
 
 
 # ------------------------------------------------------------------------------------------- Windows events
-def events_script(start, end):
+def is_graphics(provider):
+    p = str(provider or '')
+    return p.lower() in (d.lower() for d in DISPLAY_PROVIDERS) or GRAPHICS_SOURCE.match(p) is not None
+
+
+def graphics_sources():
+    """this PC's System log sources of graphics drivers that DISPLAY_PROVIDERS does not name (the registry's list of
+    event sources, read only)"""
+    try:
+        import winreg
+    except ImportError:
+        return []
+    known = {p.lower() for p in SYSTEM_PROVIDERS}
+    out = []
+    for n in reg_subkeys(winreg.HKEY_LOCAL_MACHINE, EVENT_SOURCES_KEY):
+        if GRAPHICS_SOURCE.match(n) and n.lower() not in known and re.match(r'^[\w.-]+$', n):
+            known.add(n.lower())
+            out.append(n)
+    return out[:GRAPHICS_SOURCES_MOST]
+
+
+def events_script(start, end, extra=None):
     """PowerShell: the events of the display drivers, Windows crashes, and programs' crashes and hangs between two
     times, as {"events": [...], "errors": [...]} (JSON). Read only; an empty or refused log is an error entry, not a
-    failure."""
+    failure. Each event carries its level as a number (Lv, the same in every language) and its inserted strings
+    (Strings: what Windows shows when a driver has no text for the event; data as {"Bytes": n})."""
     fmt = '%Y-%m-%dT%H:%M:%S'
-    qs = [('System', p) for p in SYSTEM_PROVIDERS] + [('Application', p) for p in APP_PROVIDERS]
+    extra = graphics_sources() if extra is None else extra
+    qs = [('System', p) for p in tuple(SYSTEM_PROVIDERS) + tuple(extra)] + [('Application', p) for p in APP_PROVIDERS]
     pairs = ','.join(f'@("{lg}","{p}")' for lg, p in qs)
     script = ('$s=[datetime]::ParseExact("START","yyyy-MM-ddTHH:mm:ss",$null); '
               '$e=[datetime]::ParseExact("END","yyyy-MM-ddTHH:mm:ss",$null); '
@@ -330,8 +384,11 @@ def events_script(start, end):
               '"NoMatchingEventsFound|NoMatchingProvidersFound|LogsAndProvidersDontOverlap") '
               '{ $err += ($q[1] + ": " + $_.Exception.Message) } } }; '
               '$list = @($out | Sort-Object TimeCreated | ForEach-Object { [pscustomobject]@{ '
-              'Time=$_.TimeCreated.ToString("yyyy-MM-dd HH:mm:ss"); Log=$_.LogName; Provider=$_.ProviderName; Id=$_.Id; '
-              'Level=$_.LevelDisplayName; Message=[string]$_.Message } }); '
+              'Time=$_.TimeCreated.ToString("yyyy-MM-dd HH:mm:ss",[Globalization.CultureInfo]::InvariantCulture); Log=$_.LogName; Provider=$_.ProviderName; Id=$_.Id; '
+              'Level=$_.LevelDisplayName; Lv=[int]$_.Level; Message=[string]$_.Message; '
+              'Strings=@($_.Properties | Select-Object -First 12 | ForEach-Object { $v=$_.Value; '
+              'if ($v -is [byte[]]) { [pscustomobject]@{Bytes=$v.Length} } else { $t=[string]$v; '
+              'if ($t.Length -gt 500) { $t.Substring(0,500) } else { $t } } }) } }); '
               'ConvertTo-Json -InputObject @{events=$list; errors=@($err)} -Depth 4 -Compress')
     return (script.replace('START', time.strftime(fmt, time.localtime(start)))
             .replace('END', time.strftime(fmt, time.localtime(end))).replace('PAIRS', pairs))
@@ -343,7 +400,7 @@ def keep_event(ev, exe):
     prov = str(ev.get('Provider') or '')
     msg = str(ev.get('Message') or '')
     low = msg.lower()
-    if prov.lower() in (p.lower() for p in DISPLAY_PROVIDERS):
+    if is_graphics(prov):
         return True
     if prov == 'Microsoft-Windows-Kernel-Power':
         return ev.get('Id') == 41
@@ -361,7 +418,93 @@ def event_message(ev, exe):
         first = msg.split('. ')[0] + '.'
         mine = re.findall(re.escape(exe) + r' \(\d+\) consumed \d+ bytes', msg, re.I)
         return first + (' ' + '; '.join(mine) if mine else f' ({exe} is not among the programs it names)')
-    return msg[:1500] + ('...' if len(msg) > 1500 else '')
+    if not msg:
+        msg = raw_strings(ev)
+    most = GRAPHICS_MESSAGE_MOST if is_graphics(ev.get('Provider')) else MESSAGE_MOST
+    return msg[:most] + ('...' if len(msg) > most else '')
+
+
+def raw_strings(ev):
+    """an event with no text from Windows (nvlddmkm's 13 and 153 have none on most drivers): the strings the driver put
+    in it"""
+    parts = []
+    for v in as_list(ev.get('Strings'))[:12]:
+        if isinstance(v, dict):
+            n = v.get('Bytes')
+            parts.append(f'{n} bytes of data' if isinstance(n, int) else 'data')
+        elif v is not None and str(v).strip():
+            parts.append('"' + re.sub(r'\s+', ' ', str(v)).strip()[:500] + '"')
+    if not parts:
+        return 'Windows has no text for this event.'
+    listed = parts[0] if len(parts) == 1 else ', '.join(parts[:-1]) + (',' if len(parts) > 2 else '') + ' and ' + parts[-1]
+    return f'Windows has no text for this event. Its strings are {listed}.'
+
+
+def event_time(ev):
+    try:
+        return time.mktime(time.strptime(str(ev.get('Time')), '%Y-%m-%d %H:%M:%S'))
+    except (ValueError, OverflowError):
+        return None
+
+
+def is_problem(ev):
+    """critical, error, or warning (the numeric level; the level's name is in the PC's language)"""
+    lv = ev.get('Lv')
+    if isinstance(lv, int) and lv > 0:
+        return lv <= 3
+    return str(ev.get('Level') or '').lower() not in ('information', 'verbose', '')
+
+
+def live_kernel_report(ev):
+    """a Windows Error Reporting LiveKernelEvent of the graphics stack -> (code, what it is, its file names), or None"""
+    if ev.get('Provider') != 'Windows Error Reporting':
+        return None
+    msg = str(ev.get('Message') or '')
+    if 'livekernelevent' not in msg.lower():
+        return None
+    m = re.search(r'\bP1:\s*([0-9a-fA-F]+)', msg)
+    code = m.group(1).lower().lstrip('0') if m else ''
+    bucket = re.search(r'Fault bucket\s+([^,\s]*)', msg)
+    bucket = bucket.group(1).lower() if bucket else ''
+    if code not in GRAPHICS_LIVE_CODES and not re.search(r'tdr|dxgkrnl|nvlddmkm|amdkm|atikm|igdkmd', bucket):
+        return None
+    files = []
+    for f in re.findall(r'LiveKernelReports\\(?:[^\\\s]+\\)*([^\\\s]+\.dmp)', msg, re.I):
+        if f not in files:
+            files.append(f)
+    return code or '?', GRAPHICS_LIVE_CODES.get(code, 'a graphics report'), files[:4]
+
+
+def graphics_lines(text, start, end):
+    """the session's graphics driver errors in short: the count and time (DRIVER_ERRORS, which gui.py copies into the
+    logs zip's about.txt), and the graphics live kernel reports. The events themselves are listed with the others."""
+    doc = load_json(text)
+    if not isinstance(doc, dict):
+        return []
+    errors, reports = [], []
+    for ev in as_list(doc.get('events')):
+        if not isinstance(ev, dict):
+            continue
+        t = event_time(ev)
+        if t is None or not (start - 5 <= t <= end + 5):
+            continue
+        if is_graphics(ev.get('Provider')) and is_problem(ev):
+            errors.append(t)
+        else:
+            r = live_kernel_report(ev)
+            if r:
+                reports.append((t, r))
+    if errors:
+        first, last = min(errors), max(errors)
+        when = (f'at {time.strftime("%H:%M:%S", time.localtime(first))}' if last - first <= 60 else
+                f'between {time.strftime("%H:%M:%S", time.localtime(first))} and {time.strftime("%H:%M:%S", time.localtime(last))}')
+        out = [f'{DRIVER_ERRORS} {len(errors)} {when}.']
+    else:
+        out = [f'{DRIVER_ERRORS} none.']
+    out.append(f'Graphics live kernel reports during this session: {len(reports)}')
+    for t, (code, what, files) in reports[:20]:
+        out.append(f'  {local_time(t)} code {code}, {what}' + (f', file {", ".join(files)}' if files else ''))
+    return out
 
 
 def parse_events(text, exe):
@@ -381,8 +524,17 @@ def parse_events(text, exe):
     return lines, [str(e) for e in as_list(doc.get('errors')) if e], dropped
 
 
-def event_lines(start, end, exe, title, newest=None):
-    out = powershell(events_script(start, end), timeout=90)
+def event_query(start, end):
+    """the event query's answer (JSON text), or None when PowerShell did not run (90 s at most)"""
+    return powershell(events_script(start, end), timeout=90)
+
+
+ASK = object()
+
+
+def event_lines(start, end, exe, title, newest=None, answer=ASK):
+    """answer: event_query()'s, when it was asked already (None: PowerShell did not run)"""
+    out = event_query(start, end) if answer is ASK else answer
     if out is None:
         return [f'{title}: the Windows event log could not be read (PowerShell did not run)']
     lines, errors, dropped = parse_events(out, exe)
@@ -815,7 +967,10 @@ class Session:
             end = min(self.started, began + 3 * 86400)
             lines = ['', f'--- after: collected at the next debug start ({local_time(self.started)}); this session did not end '
                          'normally (the start script did not see the game end: the PC may have restarted, or the program was ended) ---']
-            lines += event_lines(began - 60, end, self.exe, 'display-driver, crash, and hang events since this session began')
+            answer = event_query(began - 60, end)
+            lines += event_lines(began - 60, end, self.exe, 'display-driver, crash, and hang events since this session began',
+                                 answer=answer)
+            lines += graphics_lines(answer, began, end)
             lines += crash_lines(began, end, self.exe)
             lines.append(END_MARK)
             try:
@@ -839,8 +994,12 @@ class Session:
         hexcode = f'0x{code & 0xFFFFFFFF:08X}' if isinstance(code, int) else '?'
         lines = ['', f'--- after the game ended ({local_time(end)} local time) ---',
                  f'exit code {code} ({hexcode}); run time {int(end - self.started) // 60} min {int(end - self.started) % 60} s']
+        answer = self.section('events', lambda: event_query(self.started - 60, end + 5))
+        answer = answer if isinstance(answer, str) else None
         lines += self.section('events', lambda: event_lines(self.started - 60, end + 5, self.exe,
-                                                             'display-driver, crash, and hang events during the session'))
+                                                             'display-driver, crash, and hang events during the session',
+                                                             answer=answer))
+        lines += self.section('graphics driver errors', lambda: graphics_lines(answer, self.started, end))
         lines += self.section('crash reports', lambda: crash_lines(self.started, end, self.exe))
         try:
             with open(self.gpu, encoding='utf-8', errors='replace') as f:

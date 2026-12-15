@@ -117,6 +117,17 @@ namespace PortTest.Editor
                 EditorUtility.SetDirty(profile);
             }
 
+            // the texture mipmap limit group Texture Quality moves (PortTest.RecompGraphics.GroupName). Its offset stays 0
+            // in every level, so the build's picture is unchanged; only world textures the content build tags (recomp/player/
+            // mipgroups.py) are in it. A player's QualitySettings can only get groups here: CreateGroup is editor-only.
+            const string textureGroup = "RecompWorld";
+            if (!TextureMipmapLimitGroups.HasGroup(textureGroup))
+            {
+                TextureMipmapLimitGroups.CreateGroup(textureGroup);
+                Debug.Log($"[PortTest] render parity: texture mipmap limit group {textureGroup} created");
+            }
+            if (!TextureMipmapLimitGroups.HasGroup(textureGroup)) { Debug.LogError($"[PortTest] render parity: group {textureGroup} could not be created"); problems++; }
+
             // quality: the Quest's single level "Mobile" into every level the Standalone build can pick
             var qs = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/QualitySettings.asset")[0]);
             var levels = qs.FindProperty("m_QualitySettings");

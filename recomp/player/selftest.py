@@ -36,11 +36,31 @@ the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Ga
              PCM sample by sample against the probe's own model of the Touch Plus renderer; the default render per
              simulated controller (Touch and Touch Plus: frequency; Index and a PS VR2 Sense seen as Touch: amplitude)
                                                                                     "hapticclips: 19 passed, 0 failed"
+  indexsqueeze  Hub: a held powerup on simulated controllers (RecompIndexSqueeze): on an Index controller a hard
+             squeeze (force 0.8 or more for 0.15 s) pops it in either hand, also a grab kept that hard from the start;
+             a short spike, a capacitive hold, and a light squeeze (0.6) do not; the game's own condition (three
+             of grip, trigger, face buttons, stick press) still pops on Index and on Touch; a hard grip on Touch and on
+             a PS VR2 Sense seen as Touch does nothing extra; -pcvr-index-squeeze off stops it
+                                                                                    "indexsqueeze: 11 passed, 0 failed"
   xrlost    Hub: the VR-loss guard (RecompXrLossGuard) with a made-up clock, a made-up stopped main thread, and the
              exit replaced by a recorder: it acts only after the plug-in's "Shutting down OpenXR." line in a session
              with VR, not when the main thread moves on or the game quits; it ends the game once, with its reason line,
              marker, and exit code, after the stop time, and in debug mode not before the launcher's stall snapshot
                                                                                     "xrlost: 10 passed, 0 failed"
+  texquality  Hub, started with Texture Quality saved as Half Res (a recomp_settings.json written into its save folder,
+             -porttest-keep-recomp). Content not built for it (no recomp_mipgroups.json, recomp/player/mipgroups.py):
+             nothing applies, the Recomp Graphics row (Eighth Res to Full Res, left to right) is greyed out and moving
+             it changes nothing                                                  "texquality: 4 passed, 0 failed"
+             Built: the saved choice applies at start through the RecompWorld group's offset (the global limit stays);
+             each bar position sets it; a world texture in the group, read through a point-sampled blit at full size,
+             is smaller at Half Res and changes live both ways; an item icon, a scope reticle, the UI atlas, and an
+             in-world screen are identical at Half Res and Full Res; the choice is saved
+                                                                                    "texquality: 10 passed, 0 failed"
+  texmem     on request only (--only texmem): one start per Texture Quality value (-pcvr-texture-quality full, half,
+             quarter, eighth), each in the Hub and then the first Facility level of a campaign run: the process's
+             dedicated graphics memory (DXGI) in each, as a table; the content must be built for Texture Quality
+             (Options > Build texture quality options, or mipgroups.py), else the switch is ignored
+                                                                                    "texmem: 1 passed, 0 failed" x 4
   patrol     on request only (--only patrol): a Facility free-play level (default FLevel_Bunker1_InfectedReach;
              --player-arg=-porttest-patrol-level --player-arg=FLevel_Bunker4_Habs for Habs): the nav mesh is built
              with the game's agent settings, every patrol route is connected, unalerted hall patrols and squads of
@@ -114,6 +134,7 @@ PROBES = {   # name: (scene ref or None, extra flags, seconds, timeout, summary 
     'cursorhide': (HUB, ['-porttest-cursorhide'], 60, 200, r'\[PortTest\] cursorhide: (\d+) passed, (\d+) failed'),
     'uiinput': (HUB, ['-porttest-uiinput'], 90, 300, r'\[PortTest\] uiinput: (\d+) passed, (\d+) failed'),
     'hapticclips': (HUB, ['-porttest-hapticclips'], 120, 300, r'\[PortTest\] hapticclips: (\d+) passed, (\d+) failed'),
+    'indexsqueeze': (HUB, ['-porttest-indexsqueeze'], 120, 300, r'\[PortTest\] indexsqueeze: (\d+) passed, (\d+) failed'),
     'xrlost': (HUB, ['-porttest-xrlost'], 60, 200, r'\[PortTest\] xrlost: (\d+) passed, (\d+) failed'),
     'scopezoom': (HUB, ['-porttest-scopezoom'], 240, 480, r'\[PortTest\] scopezoom: (\d+) passed, (\d+) failed'),
     'challengetargets': ('extref://footlong.base/SceneDef_ChallengesRange', ['-porttest-challengetargets'], 120, 360,
@@ -127,8 +148,15 @@ PROBES = {   # name: (scene ref or None, extra flags, seconds, timeout, summary 
     # on request only (--only h3mods): a folder whose Content has compiled Quest mods (recomp/h3mod.py stage)
     'h3mods': (HUB, ['-porttest-h3mods'], 240, 480, r'\[PortTest\] h3mods: (\d+) passed, (\d+) failed'),
     'debuglog': (HUB, ['-recomp-debug', '-porttest-debug-stall', '-timestamps', '-log-memory-performance-stats'], 120, 300, r'\[PortTest\] debuglog: (\d+) passed, (\d+) failed'),
+    'texquality': (HUB, ['-porttest-texquality', '-porttest-keep-recomp'], 90, 240, r'\[PortTest\] texquality: (\d+) passed, (\d+) failed'),
+    # on request only (--only texmem): four starts, see run_texmem_probe
+    'texmem': (HUB, ['-porttest-texmem'], 240, 420, r'\[PortTest\] texmem: (\d+) passed, (\d+) failed'),
 }
-ON_REQUEST = {'mods', 'patrol', 'h3mods'}   # never in the default list nor in probes_for(): mods needs files staged for it;
+# a probe's recomp_settings.json, written into its save folder before it starts (the game reads it at boot)
+SEED_SETTINGS = {'texquality': {'version': 1, 'textureQuality': 1}}
+TEXMEM_LEVELS = ('full', 'half', 'quarter', 'eighth')
+ON_REQUEST = {'mods', 'patrol', 'h3mods', 'texmem'}   # never in the default list nor in probes_for(): mods needs files staged for it;
+                                  # texmem starts the game four times and runs a Facility level each time (about 10 minutes);
                                   # patrol takes 7 minutes and depends on the AI's own timing (run it for releases)
                                   # h3mods needs compiled Quest mods staged in the folder's Content (h3mod.py stage)
 # A run ends as soon as its result is in the log, not when its time is up (--full-time: as before). For a probe with
@@ -220,6 +248,15 @@ def run_probe(name, exe, content, report, env, full_time=False, own_saves=True, 
             # it starts from the saves the test product has (a played profile: some probes need one), as a copy
             shutil.copytree(os.path.join(seed, 'SaveData'), os.path.join(mine, 'SaveData'))
         cmd += ['-recomp-userdata', mine]
+    seeded = None
+    base = name.split('-')[0]
+    if base in SEED_SETTINGS:
+        folder = mine if own_saves else os.path.join(env.get('RECOMPLAUNCHER_DATA', ''), 'userdata')
+        if own_saves or env.get('RECOMPLAUNCHER_DATA'):
+            os.makedirs(folder, exist_ok=True)
+            seeded = os.path.join(folder, 'recomp_settings.json')
+            with open(seeded, 'w', encoding='utf-8') as f:
+                json.dump(SEED_SETTINGS[base], f)
     t0 = time.time()
     done_rx, hold = (rx, GRACE) if rx else DONE.get(name, (None, 0))
     START_LOCK.acquire()
@@ -259,6 +296,9 @@ def run_probe(name, exe, content, report, env, full_time=False, own_saves=True, 
             proc.kill(); proc.wait(); rc, ended = 0, True      # the result is in: the rest of its time adds nothing
             break
     if starting: START_LOCK.release()
+    if seeded and not own_saves:
+        try: os.remove(seeded)              # a shared save folder: the next probe starts without it
+        except OSError: pass
     txt = open(log, encoding='utf-8', errors='replace').read() if os.path.exists(log) else ''
     crash = 'Crash!!!' in txt
     exc = sum(1 for l in txt.splitlines() if EXC.match(l.strip()))
@@ -329,6 +369,46 @@ def run_mods_probe(exe, content, report, env, mods, plugin, **kw):
                                            + (f', {m[-1][0]} passed, {m[-1][1]} failed' if m else ', no summary')))
     r['bepinex_log'] = bep_log
     return r
+
+
+TEXMEM_RESULT = re.compile(r'\[PortTest\] texmem: RESULT (\d) (\S+) hub (-?\d+) facility (-?\d+) textures (-?\d+)')
+
+
+def run_texmem_probe(exe, content, report, env, **kw):
+    """Texture Quality's graphics memory: one start per value (-pcvr-texture-quality), each its own log
+    (boot_selftest_texmem-<value>.log); the Hub and a Facility level's dedicated memory per value, as a table, and what
+    each step frees against Full Res. Passes when every start took both readings."""
+    plain = PROBES['texmem']
+    rows, runs = [], []
+    try:
+        for level in TEXMEM_LEVELS:
+            name = f'texmem-{level}'
+            PROBES[name] = (plain[0], list(plain[1]) + ['-pcvr-texture-quality', level]) + tuple(plain[2:])
+            try:
+                r = run_probe(name, exe, content, report, env, **kw)
+            finally:
+                PROBES.pop(name, None)
+            runs.append(r)
+            txt = open(r['log'], encoding='utf-8', errors='replace').read() if os.path.exists(r['log']) else ''
+            m = TEXMEM_RESULT.findall(txt)
+            rows.append((level, int(m[-1][2]), int(m[-1][3])) if m else (level, -1, -1))
+            print(f'[texmem] {level}: {r["result"]}', flush=True)
+    finally:
+        PROBES['texmem'] = plain
+    full = rows[0] if rows and rows[0][1] > 0 else None
+    lines = ['Texture Quality   Hub MB   Facility MB   freed in Hub   freed in Facility']
+    for level, hub, fac in rows:
+        fh = str(full[1] - hub) if full and hub > 0 else '-'
+        ff = str(full[2] - fac) if full and full[2] > 0 and fac > 0 else '-'
+        lines.append(f'{level:16s} {hub:7d}   {fac:11d}   {fh:>12s}   {ff:>17s}')
+    table = '\n'.join(lines)
+    print(table, flush=True)
+    with open(os.path.join(report, 'texmem.txt'), 'w', encoding='utf-8') as f:
+        f.write(table + '\n')
+    ok = all(r['ok'] for r in runs) and len(runs) == len(TEXMEM_LEVELS)
+    return dict(probe='texmem', ok=ok, result=f'{sum(1 for r in runs if r["ok"])} of {len(TEXMEM_LEVELS)} starts measured',
+                rc=[r['rc'] for r in runs], crash=any(r['crash'] for r in runs), exceptions=sum(r['exceptions'] for r in runs),
+                seconds=sum(r['seconds'] for r in runs), log=[r['log'] for r in runs])
 
 
 def userdata_check(data, product, since):
@@ -422,6 +502,8 @@ def main():
         if n == 'mods':
             r = run_mods_probe(mods_exe, content, report, env, os.path.abspath(a.mods), os.path.abspath(a.mod_plugin),
                                full_time=a.full_time, own_saves=not a.launcher_data, seed=seed)
+        elif n == 'texmem':
+            r = run_texmem_probe(exe, content, report, env, full_time=a.full_time, own_saves=not a.launcher_data, seed=seed)
         else:
             r = run_probe(n, exe, content, report, env, full_time=a.full_time, own_saves=not a.launcher_data, seed=seed)
         print(f'[{n}] {"PASS" if r["ok"] else "FAIL"}: {r["result"]}; rc={r["rc"]} crash={r["crash"]} '

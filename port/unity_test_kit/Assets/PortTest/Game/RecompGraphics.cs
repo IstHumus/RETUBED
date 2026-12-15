@@ -24,6 +24,21 @@ namespace PortTest
     //   Anti-Aliasing       URP asset msaaSampleCount (Quest 2x): URP passes it to the XR display every frame.
     //   Anisotropic         QualitySettings.anisotropicFiltering: Quest = Enable (per texture), or ForceEnable (Unity's
     //   Filtering           default global limits; never changed here, so going back is exact).
+    //   Texture Quality     the offset of one texture mipmap limit group, GroupName ("RecompWorld"), never the global
+    //                       limit: Full Res = the group's value in the build (0, RenderParity creates the group), Half /
+    //                       Quarter / Eighth Res = that + 1 / 2 / 3 (H3VR's names). Only textures whose serialized group
+    //                       is GroupName get smaller: the world textures that recomp/player/mipgroups.py tags in the
+    //                       converted content when the player builds the option (the launcher's Options page). Everything
+    //                       else keeps its full size by construction (UI, sprites, item icons, the in-game screens,
+    //                       reticles, data textures, plugin textures). Run-time ignoreMipmapLimit was tried and cannot
+    //                       work: Unity refuses it on textures that are not readable, which is every content texture.
+    //                       "Built" = the stamp recomp_mipgroups.json in the content folder (-footlong-content) names the
+    //                       group and every file it lists still has its recorded size, and the player has the group.
+    //                       Not built: the row is greyed out and nothing is touched; the switch is ignored (one line).
+    //                       The row runs Eighth Res (left, bar empty) to Full Res (right, bar full); the setting keeps
+    //                       0 = Full Res.
+    //                       Switch: -pcvr-texture-quality full|half|quarter|eighth (or 0..3) sets it for the session
+    //                       without saving; moving the row hands control back to the row.
     public static class RecompGraphics
     {
         public static readonly float[] LodScales = { 1f, 1.5f, 2f, 3f, 4f, 8f };
@@ -72,7 +87,7 @@ namespace PortTest
         // the engine values before this class changed anything (read once, at boot: RenderParity's / the build's values)
         public static Snapshot Base { get; private set; }
         static bool haveBase;
-        static bool lodOver, scaleOver, msaaOver, anisoOver;
+        static bool lodOver, scaleOver, msaaOver, anisoOver, texOver;
 
         public static void CaptureBase()
         {
@@ -147,6 +162,163 @@ namespace PortTest
 
         public static readonly string[] AnisotropicLabels = { "Quest (Per Texture)", "Forced On" };
 
+        // ------------------------------------------------------------------ texture quality
+
+        public const string GroupName = "RecompWorld";
+        public const string BuiltStamp = "recomp_mipgroups.json";
+        // setting value (0 = Full Res) per slider position, left to right: Eighth Res with the bar empty, Full Res full
+        public static readonly string[] TextureQualityLabels = { "Eighth Res", "Quarter Res", "Half Res", "Full Res" };
+        static readonly string[] LevelNames = { "Full Res", "Half Res", "Quarter Res", "Eighth Res" };
+        public const string TextureSwitch = "-pcvr-texture-quality";
+
+        public static string TextureQualityName(int level) => level >= 0 && level < LevelNames.Length ? LevelNames[level] : LevelNames[0];
+        public static int TextureSliderIndex(int level) => 3 - Mathf.Clamp(level, 0, 3);
+        public static int TextureLevelAt(int index) => 3 - Mathf.Clamp(index, 0, 3);
+
+        /// <summary>The switch's level (0..3), or -1 when it is not given or not understood.</summary>
+        public static int ParseTextureSwitch(string[] args)
+        {
+            if (args == null) return -1;
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (!string.Equals(args[i], TextureSwitch, StringComparison.OrdinalIgnoreCase)) continue;
+                string v = (args[i + 1] ?? "").Trim().ToLowerInvariant();
+                switch (v)
+                {
+                    case "full": case "0": return 0;
+                    case "half": case "1": return 1;
+                    case "quarter": case "2": return 2;
+                    case "eighth": case "3": return 3;
+                }
+                return -1;
+            }
+            return -1;
+        }
+
+        [Serializable] class StampFile { public string name; public long size; }
+        [Serializable] class Stamp { public int version; public string group; public bool partial; public int tagged; public StampFile[] entries; }
+
+        static int built = -1;
+        public static string BuiltReason { get; private set; } = "";
+
+        /// <summary>The content is built for Texture Quality (read once, at the first use).</summary>
+        public static bool TexturesBuilt
+        {
+            get
+            {
+                if (built < 0)
+                {
+                    string why;
+                    bool ok;
+                    try { ok = ReadBuilt(out why); }
+                    catch (Exception ex) { ok = false; why = "the stamp could not be read: " + ex.Message; }
+                    built = ok ? 1 : 0;
+                    BuiltReason = why;
+                    Debug.Log($"[Recomp] graphics: Texture Quality {(ok ? "is available" : "is not available")} ({why})");
+                }
+                return built == 1;
+            }
+        }
+
+        static string ContentFolder()
+        {
+            var a = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(a, "-footlong-content");
+            return i >= 0 && i + 1 < a.Length ? a[i + 1] : null;
+        }
+
+        static bool ReadBuilt(out string why)
+        {
+            if (!TextureMipmapLimitGroups.HasGroup(GroupName)) { why = $"this build has no mipmap limit group {GroupName}"; return false; }
+            string dir = ContentFolder();
+            if (string.IsNullOrEmpty(dir)) { why = "no content folder on the command line"; return false; }
+            string path = System.IO.Path.Combine(dir, BuiltStamp);
+            if (!System.IO.File.Exists(path)) { why = "the content is not built for it (no " + BuiltStamp + ")"; return false; }
+            var st = JsonUtility.FromJson<Stamp>(System.IO.File.ReadAllText(path));
+            if (st == null || st.version != 1 || st.group != GroupName || st.entries == null || st.entries.Length == 0)
+            { why = BuiltStamp + " is not one this build reads"; return false; }
+            foreach (var e in st.entries)
+            {
+                var f = new System.IO.FileInfo(System.IO.Path.Combine(dir, e.name ?? ""));
+                if (!f.Exists || f.Length != e.size) { why = $"{e.name} changed since it was built"; return false; }
+            }
+            why = $"{st.tagged} textures in {st.entries.Length} files{(st.partial ? ", partial (a developer's test)" : "")}";
+            return true;
+        }
+
+        static int textureSwitch = -2;   // -2 = not read yet, -1 = none (or handed back to the row)
+
+        /// <summary>The session's switch level, or -1 (also when the content is not built for it).</summary>
+        public static int TextureSwitchLevel
+        {
+            get
+            {
+                if (textureSwitch == -2)
+                {
+                    try { textureSwitch = ParseTextureSwitch(Environment.GetCommandLineArgs()); }
+                    catch (Exception) { textureSwitch = -1; }
+                    if (textureSwitch >= 0 && !TexturesBuilt)
+                    {
+                        Debug.Log($"[Recomp] graphics: {TextureSwitch} is ignored. The texture quality options are not built.");
+                        textureSwitch = -1;
+                    }
+                    else if (textureSwitch >= 0)
+                        Debug.Log($"[Recomp] graphics: Texture Quality is {TextureQualityName(textureSwitch)} for this session ({TextureSwitch} on the command line). The saved choice is kept.");
+                }
+                return textureSwitch;
+            }
+        }
+
+        /// <summary>The row was moved (or reset): the row decides from now on.</summary>
+        public static void ReleaseTextureSwitch()
+        {
+            if (TextureSwitchLevel >= 0) Debug.Log($"[Recomp] graphics: {TextureSwitch} no longer applies. The row decides now.");
+            textureSwitch = -1;
+        }
+
+        /// <summary>The level in effect: 0 when the content is not built for it.</summary>
+        public static int TextureQualityLevel(RecompSettings s)
+        {
+            if (!TexturesBuilt) return 0;
+            int sw = TextureSwitchLevel;
+            return sw >= 0 ? sw : s != null ? s.textureQuality : 0;
+        }
+
+        static bool haveGroupBase;
+        static TextureMipmapLimitSettings groupBase;
+
+        /// <summary>The group's current offset, or int.MinValue when the player has no such group.</summary>
+        public static int GroupBias()
+        {
+            try { return TextureMipmapLimitGroups.HasGroup(GroupName) ? QualitySettings.GetTextureMipmapLimitSettings(GroupName).limitBias : int.MinValue; }
+            catch (Exception) { return int.MinValue; }
+        }
+
+        public static int GroupBaseBias => haveGroupBase ? groupBase.limitBias : 0;
+
+        static void ApplyTextureQuality(RecompSettings s)
+        {
+            int level = TextureQualityLevel(s);
+            if (level <= 0 && !texOver) return;     // Full Res, never changed: nothing is touched
+            if (!haveGroupBase)
+            {
+                groupBase = QualitySettings.GetTextureMipmapLimitSettings(GroupName);
+                haveGroupBase = true;
+            }
+            var want = level > 0
+                ? new TextureMipmapLimitSettings { limitBiasMode = TextureMipmapLimitBiasMode.OffsetGlobalLimit, limitBias = groupBase.limitBias + level }
+                : groupBase;
+            var now = QualitySettings.GetTextureMipmapLimitSettings(GroupName);
+            if (now.limitBias != want.limitBias || now.limitBiasMode != want.limitBiasMode)
+                QualitySettings.SetTextureMipmapLimitSettings(GroupName, want);
+            if (level != lastTextureLevel || !texOver)
+                Debug.Log($"[Recomp] graphics: Texture Quality {TextureQualityName(level)} (group {GroupName} offset {want.limitBias})");
+            lastTextureLevel = level;
+            texOver = level > 0;
+        }
+
+        static int lastTextureLevel;
+
         // ------------------------------------------------------------------ apply
 
         public static void Apply(RecompSettings s)
@@ -201,8 +373,17 @@ namespace PortTest
                 QualitySettings.anisotropicFiltering = Base.anisotropic;
                 anisoOver = false;
             }
+            // texture quality
+            try { ApplyTextureQuality(s); }
+            catch (Exception ex)
+            {
+                if (!textureFailedLogged) Debug.LogWarning("[Recomp] graphics: Texture Quality could not be applied: " + ex.Message);
+                textureFailedLogged = true;
+            }
         }
 
-        public static bool AnyOverride => lodOver || scaleOver || msaaOver || anisoOver;
+        static bool textureFailedLogged;
+
+        public static bool AnyOverride => lodOver || scaleOver || msaaOver || anisoOver || texOver;
     }
 }
