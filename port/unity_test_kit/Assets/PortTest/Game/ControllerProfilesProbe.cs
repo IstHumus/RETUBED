@@ -376,10 +376,208 @@ namespace PortTest
                 ControllerProfiles.ResetState();
             }
 
+            yield return SenseThumbChecks();
             PoseChecks(devicePresent);
             ParserCheck();
             EyeGazeChecks();
             Debug.Log($"[PortTest] controllers: SUMMARY {pass} PASS, {fail} FAIL, {gap} GAP{(failures.Count > 0 ? " - failed: " + string.Join("; ", failures) : "")} (expected gaps: KHR simple has select + menu only)");
+        }
+
+        // ------------------------------------------------------------------ PlayStation VR2 Sense thumb (RecompSenseThumb)
+        // SteamVR presents the Sense controllers as the Touch profile (a player's log: 'Oculus Touch Controller OpenXR'
+        // under the system "SteamVR/OpenXR : playstation_vr2"). On Quest the face buttons put the thumb down and the stick
+        // does not (checked with the original game). With a made-up Touch device on a made-up PS VR2 system, the free
+        // hand's thumb in the pose the game is given (Input.GetHandTracking: what HandAnimator copies to the glove) must
+        // rest at the game's ClosedHand thumb while a face button is touched, or pressed without its touch from the
+        // runtime, and open again when let go; the stick (touched, pressed, or tilted) must leave it open, on both hands,
+        // with finger tracking on and off, and with the runtime's finger joints, also when the joints' own thumb is down
+        // (the thumb on the stick). Unchanged: a Touch controller on any other headset and an Index controller on a PS VR2.
+        // Before RecompSenseThumb (or with -pcvr-sense-thumb off) the press-without-touch and joints checks fail.
+        const string SenseSystemName = "SteamVR/OpenXR : playstation_vr2";
+        const float ThumbTolerance = 6f;
+
+        static float ThumbFrom(Footlong.Input.XRHand hand, HandPose pose)
+        {
+            var given = I.GetHandTracking(hand);
+            float worst = 0f;
+            for (int i = 2; i < 26; i++)
+                if (HandPose.GetFingerFromBone(i) == 0) worst = Mathf.Max(worst, Quaternion.Angle(given.boneRotations[i], pose.boneRotations[i]));
+            return worst;
+        }
+
+        static IEnumerator Hold(float seconds)
+        {
+            float t0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - t0 < seconds) yield return null;
+        }
+
+        static DeviceSpec Spec(string key)
+        {
+            foreach (var d in Devices) if (d.key == key) return d;
+            return null;
+        }
+
+        // the game's open pose with ClosedHand's thumb (the joints of a hand whose thumb is down on the stick)
+        static HandPose ThumbDown(Footlong.Input.XRHand hand, HandPose open, HandPose fist)
+        {
+            var p = new HandPose(hand);
+            for (int i = 0; i < 26; i++)
+            {
+                bool thumb = HandPose.GetFingerFromBone(i) == 0;
+                p.bonePositions[i] = thumb ? fist.bonePositions[i] : open.bonePositions[i];
+                p.boneRotations[i] = thumb ? fist.boneRotations[i] : open.boneRotations[i];
+            }
+            return p;
+        }
+
+        IEnumerator SenseThumbChecks()
+        {
+            const string k = "psvr2";
+            var L = Footlong.Input.XRHand.Left;
+            var R = Footlong.Input.XRHand.Right;
+
+            // the rules, without the game
+            bool names = RecompSenseThumb.IsSenseSystemName(SenseSystemName) && RecompSenseThumb.IsSenseSystemName("PlayStation VR2")
+                         && !RecompSenseThumb.IsSenseSystemName("SteamVR/OpenXR : lighthouse") && !RecompSenseThumb.IsSenseSystemName("Oculus Quest 3")
+                         && !RecompSenseThumb.IsSenseSystemName("") && !RecompSenseThumb.IsSenseSystemName(null);
+            Log(k, "system name decides (playstation_vr2 yes; lighthouse, Quest, none no)", names ? "PASS" : "FAIL", $"'{SenseSystemName}' -> {RecompSenseThumb.IsSenseSystemName(SenseSystemName)}");
+            var parse = new (string[] a, RecompSenseThumb.Mode m)[]
+            {
+                (new string[0], RecompSenseThumb.Mode.Auto), (new[] { "x.exe", "-pcvr-sense-thumb", "off" }, RecompSenseThumb.Mode.Off),
+                (new[] { "-PCVR-SENSE-THUMB", "ON" }, RecompSenseThumb.Mode.On), (new[] { "-pcvr-sense-thumb", "maybe" }, RecompSenseThumb.Mode.Auto),
+                (new[] { "-pcvr-sense-thumb" }, RecompSenseThumb.Mode.Auto),
+            };
+            var badParse = new List<string>();
+            foreach (var (a, m) in parse) if (RecompSenseThumb.ParseSwitch(a) != m) badParse.Add($"[{string.Join(" ", a)}] -> {RecompSenseThumb.ParseSwitch(a)}");
+            Log(k, "-pcvr-sense-thumb on|off|auto", badParse.Count == 0 ? "PASS" : "FAIL", badParse.Count == 0 ? $"{parse.Length} command lines read as expected" : string.Join("; ", badParse));
+
+            var touchSpec = Spec("oculus");
+            var indexSpec = Spec("index");
+            if (touchSpec == null || indexSpec == null) { Log(k, "thumb", "FAIL", "no Touch or Index device spec"); yield break; }
+            spec = touchSpec;
+            var wrong = new List<string>();
+            if (RecompSenseThumb.ThumbOn(Make(touchSpec), out int present, out _)) wrong.Add("rests at rest");
+            foreach (var u in new[] { "PrimaryTouch", "SecondaryTouch", "ThumbrestTouch", "PrimaryButton", "SecondaryButton" })
+            {
+                var f = Make(touchSpec);
+                f.bools[u] = true;
+                if (!RecompSenseThumb.ThumbOn(f, out _, out _)) wrong.Add(u + " does not rest it");
+            }
+            foreach (var u in new[] { "Primary2DAxisTouch", "Primary2DAxisClick" })
+            {
+                var f = Make(touchSpec);
+                f.bools[u] = true;
+                if (RecompSenseThumb.ThumbOn(f, out _, out int seenOn)) wrong.Add(u + " rests it");
+                if ((seenOn & (1 << Array.IndexOf(RecompSenseThumb.Inputs, u))) == 0) wrong.Add(u + " not seen for the log");
+            }
+            var tilted = Make(touchSpec); tilted.vectors["Primary2DAxis"] = new Vector2(0f, 0.9f);
+            if (RecompSenseThumb.ThumbOn(tilted, out _, out int tiltOn)) wrong.Add("stick tilted rests it");
+            if ((tiltOn & (1 << (RecompSenseThumb.Inputs.Length - 1))) == 0) wrong.Add("stick tilt not seen for the log");
+            var trigger = Make(touchSpec); trigger.bools["TriggerTouch"] = true; trigger.floats["Trigger"] = 1f; trigger.floats["Grip"] = 1f;
+            if (RecompSenseThumb.ThumbOn(trigger, out _, out _)) wrong.Add("trigger and grip rest it");
+            if (RecompSenseThumb.ThumbOn(new ControllerProfiles.FakeSource(), out _, out _)) wrong.Add("a device without the inputs rests it");
+            Log(k, "thumb rule on a Touch-profile device (face button touch or press and thumb rest: yes; stick touch, press, tilt, trigger, grip: no)", wrong.Count == 0 ? "PASS" : "FAIL",
+                wrong.Count == 0 ? $"inputs read: {RecompSenseThumb.Describe(present)}" : "wrong: " + string.Join(", ", wrong));
+
+            // in the running game
+            if (Singleton<Footlong.Input>.I == null || Footlong.Platform.Current == null) { Log(k, "hand", "FAIL", "no Footlong.Input or Platform.Current"); yield break; }
+            HandPose fistR = RecompFingers.FistPose(false), fistL = RecompFingers.FistPose(true);
+            HandPose openR = HandPose.Default(R), openL = HandPose.Default(L);
+            if (fistR == null || fistL == null) { Log(k, "hand", "FAIL", "the game's ClosedHand pose is not readable"); yield break; }
+            HandPose thumbDownR = ThumbDown(R, openR, fistR), thumbDownL = ThumbDown(L, openL, fistL);
+            if (RecompSenseThumb.SwitchMode != RecompSenseThumb.Mode.Auto)
+                Debug.Log($"[PortTest] controllers: psvr2: this run has {RecompSenseThumb.Switch} {RecompSenseThumb.SwitchMode.ToString().ToLowerInvariant()} (checks below expect auto)");
+
+            var settings = RecompSettings.Current;
+            int before = settings.fingerTracking;
+            left = Make(touchSpec); right = Make(touchSpec);
+            ControllerProfiles.ResetState();
+            ControllerProfiles.TestSource = h => h == L ? left : right;
+            RecompSenseThumb.ResetLog();
+            try
+            {
+                RecompSenseThumb.SetTestSystem(SenseSystemName);
+                settings.fingerTracking = 1;   // automatic (the default); no joints on the desktop
+                RecompSettings.NotifyChanged(saveNow: false);
+
+                // curled: true = the thumb at ClosedHand's, false = at the open pose's
+                IEnumerator Case(string name, Footlong.Input.XRHand hand, Action<ControllerProfiles.FakeSource> press, bool curled, string why)
+                {
+                    Rest();
+                    press?.Invoke(hand == L ? left : right);
+                    yield return Hold(0.7f);   // the hand's smoothing (rates 30 to 50 per second) has long settled
+                    float toFist = ThumbFrom(hand, hand == L ? fistL : fistR), toOpen = ThumbFrom(hand, hand == L ? openL : openR);
+                    bool ok = curled ? toFist < ThumbTolerance : toOpen < ThumbTolerance;
+                    Log(k, $"{name} {hand}", ok ? "PASS" : "FAIL",
+                        $"thumb {toFist:F1} deg from ClosedHand's, {toOpen:F1} deg from the open pose's (want {(curled ? "down" : "open")}: {why}); profile {ControllerProfiles.Key(hand == L ? ControllerProfiles.LeftProfile : ControllerProfiles.RightProfile)}, sense {RecompSenseThumb.Applies(hand)}, joints {RecompFingers.Active(hand == L)}");
+                }
+
+                Action<ControllerProfiles.FakeSource> stickTouch = f => f.bools["Primary2DAxisTouch"] = true;
+                Action<ControllerProfiles.FakeSource> stickPress = f => { f.bools["Primary2DAxisTouch"] = true; f.bools["Primary2DAxisClick"] = true; };
+                Action<ControllerProfiles.FakeSource> stickTilt = f => { f.bools["Primary2DAxisTouch"] = true; f.vectors["Primary2DAxis"] = new Vector2(0.5f, 0f); };
+                Action<ControllerProfiles.FakeSource> faceTouch = f => f.bools["PrimaryTouch"] = true;
+                Action<ControllerProfiles.FakeSource> facePressNoTouch = f => f.bools["SecondaryButton"] = true;
+
+                // the stick and the face buttons on each hand: finger tracking on (no joints), then off
+                foreach (int tracking in new[] { 1, 0 })
+                {
+                    settings.fingerTracking = tracking;
+                    RecompSettings.NotifyChanged(saveNow: false);
+                    string t = tracking == 0 ? "finger tracking off" : "finger tracking on, no joints";
+                    foreach (var h in new[] { R, L })
+                    {
+                        yield return Case($"PS VR2, {t}, nothing touched: thumb open", h, null, false, "as on Quest");
+                        yield return Case($"PS VR2, {t}, stick touched: thumb open", h, stickTouch, false, "the stick does not put the thumb down on Quest");
+                        yield return Case($"PS VR2, {t}, stick pressed: thumb open", h, stickPress, false, "as on Quest");
+                        yield return Case($"PS VR2, {t}, stick tilted: thumb open", h, stickTilt, false, "as on Quest");
+                        yield return Case($"PS VR2, {t}, face button touched: thumb down", h, faceTouch, true, "as on Quest");
+                        yield return Case($"PS VR2, {t}, face button pressed, no touch from the runtime: thumb down", h, facePressNoTouch, true, "the same act as on Quest: the thumb on the button");
+                        yield return Case($"PS VR2, {t}, let go: thumb open again", h, null, false, "as on Quest");
+                    }
+                }
+                settings.fingerTracking = 1;
+                RecompSettings.NotifyChanged(saveNow: false);
+
+                // the runtime's finger joints with the thumb down (on the stick): the thumb still follows the face buttons only
+                RecompFingers.TestJoints = (isLeft, pos) => { RecompFingers.PosePositions(isLeft ? thumbDownL : thumbDownR, pos); return true; };
+                foreach (var h in new[] { R, L })
+                {
+                    yield return Case("PS VR2 with finger joints (their thumb down), stick touched: thumb open", h, stickTouch, false, "the joints' thumb would show the stick, which Quest never does");
+                    bool joints = RecompFingers.Active(h == L);
+                    Log(k, $"PS VR2 with finger joints: the joints are in use {h}", joints ? "PASS" : "FAIL", RecompFingers.Describe());
+                    yield return Case("PS VR2 with finger joints (their thumb down), stick tilted: thumb open", h, stickTilt, false, "as on Quest");
+                    yield return Case("PS VR2 with finger joints (their thumb down), face button touched: thumb down", h, faceTouch, true, "as on Quest");
+                    yield return Case("PS VR2 with finger joints (their thumb down), let go: thumb open", h, null, false, "as on Quest");
+                }
+                RecompFingers.TestJoints = null;
+
+                int seen = RecompSenseThumb.Seen(false);
+                bool logged = (seen & (1 << Array.IndexOf(RecompSenseThumb.Inputs, "Primary2DAxisTouch"))) != 0
+                              && (seen & (1 << Array.IndexOf(RecompSenseThumb.Inputs, "PrimaryTouch"))) != 0
+                              && (seen & (1 << Array.IndexOf(RecompSenseThumb.Inputs, "SecondaryButton"))) != 0;
+                Log(k, "the log names the inputs that arrived (stick touch too, for information)", logged ? "PASS" : "FAIL", $"right hand seen: {RecompSenseThumb.Describe(seen)}");
+
+                // unchanged: a Touch controller on another headset
+                RecompSenseThumb.SetTestSystem("SteamVR/OpenXR : lighthouse");
+                yield return Case("Touch on another headset, stick touched: thumb open (unchanged)", R, stickTouch, false, "the game reads no stick touch");
+                yield return Case("Touch on another headset, face button touched: thumb down (unchanged)", R, faceTouch, true, "as on Quest");
+
+                // unchanged: an Index controller on a PS VR2
+                RecompSenseThumb.SetTestSystem(SenseSystemName);
+                spec = indexSpec; left = Make(indexSpec); right = Make(indexSpec);
+                ControllerProfiles.ResetState();
+                yield return Case("Index on a PS VR2, stick touched: thumb open (unchanged)", R, stickTouch, false, "only Touch-profile hands are Sense hands");
+            }
+            finally
+            {
+                RecompFingers.TestJoints = null;
+                ControllerProfiles.TestSource = null;
+                ControllerProfiles.ResetState();
+                RecompSenseThumb.SetTestSystem(null);
+                RecompSenseThumb.ResetLog();
+                settings.fingerTracking = before;
+                RecompSettings.NotifyChanged(saveNow: false);
+            }
         }
 
         // ------------------------------------------------------------------ pose

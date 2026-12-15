@@ -89,7 +89,10 @@ class ModsTest(TF.FirstRunTest):
     # ---- turning mods on and off
     def test_on_downloads_checks_and_unpacks_outside_the_game_folder(self):
         self.assertEqual(self.run_cmd('status')['mods'], {'on': False, 'folder': os.path.join(self.mods, 'BepInEx'),
-                                                          'version': M.PIN['version']})
+                                                          'version': M.PIN['version'], 'root': self.mods,
+                                                          'count': 0, 'enabled': 0, 'bepinex': 0, 'quest': 0,
+                                                          'problems': 0, 'quest_available': G.MM.importer() is not None,
+                                                          'pending': False})
         self.assertFalse(os.path.exists(self.mods), 'looking makes nothing')
         r = self.on()
         self.assertTrue(r['ok'], self.events)
@@ -134,8 +137,7 @@ class ModsTest(TF.FirstRunTest):
         stand_in(other, more=b' changed')
         r = self.run_cmd('mods', 'on', '--source', other)
         self.assertFalse(r['ok'])
-        self.assertIn('SHA-256', r['lines'][0])
-        self.assertIn('Mods stay off', r['lines'][0])
+        self.assertEqual(r['lines'], [G.MM.T('bepinex_wrong_file', version=M.PIN['version'])])
         self.assertFalse(r['mods']['on'])
         self.assertFalse(os.path.exists(M.preloader(self.data)))
         self.assertEqual(os.listdir(os.path.dirname(self.cached())), [], 'the refused file is deleted')
@@ -148,8 +150,7 @@ class ModsTest(TF.FirstRunTest):
     def test_no_internet_leaves_mods_off(self):
         r = self.run_cmd('mods', 'on', '--source', 'http://127.0.0.1:9/BepInEx.zip')
         self.assertFalse(r['ok'])
-        self.assertIn('could not be downloaded', r['lines'][0])
-        self.assertIn('internet connection', r['lines'][0])
+        self.assertEqual(r['lines'], [G.MM.T('bepinex_no_download')])
         self.assertFalse(self.run_cmd('status')['mods']['on'])
         self.assertFalse(os.path.exists(os.path.join(self.mods, 'BepInEx')))
 
@@ -178,7 +179,7 @@ class ModsTest(TF.FirstRunTest):
         TH.put(self.cached() + '.part', b'\0' * (len(blob) // 2))
         r = self.on()
         self.assertFalse(r['ok'])
-        self.assertIn('SHA-256', r['lines'][0])
+        self.assertEqual(r['lines'], [G.MM.T('bepinex_wrong_file', version=M.PIN['version'])])
         self.assertFalse(os.path.exists(self.cached() + '.part'))
         self.assertTrue(self.on()['ok'])
         # an incomplete source: said, and the part stays for the next try
@@ -188,7 +189,7 @@ class ModsTest(TF.FirstRunTest):
         TH.put(short, blob[:100])
         r = self.run_cmd('mods', 'on', '--source', short)
         self.assertFalse(r['ok'])
-        self.assertIn('incomplete', r['lines'][0])
+        self.assertEqual(r['lines'], [G.MM.T('bepinex_incomplete')])
         self.assertEqual(os.path.getsize(self.cached() + '.part'), 100)
         self.assertTrue(self.on()['ok'], 'continues from the 100 bytes')
         self.assertEqual(TH.rd(self.cached()), blob)

@@ -26,6 +26,16 @@ the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Ga
              row and the south button presses the VSync button; with the limit (the probe stands in for "a headset is
              in use") none of them does, XR input stays on; without a headset nothing is limited
                                                                                     "uiinput: 10 passed, 0 failed"
+  hapticclips  Hub: the game's haptic clips played as their amplitude envelope without Meta's haptics runtime
+             (RecompHapticClips, port/REPAIRS.md #571), recorded instead of sent: up to four firearms of different
+             cartridges fired by the trigger (the clip their shot profile names, its envelope, the same for every
+             cartridge as on Quest), a hand letting go mid-clip, a burst, both hands, StopHaptics and pausing, no work
+             when idle, the old fixed pulse with the hooks unset, and the impulses against the envelope's mean and
+             area at 72 / 90 / 120 / 144 fps, also across the hammer clip's hand-over to the shot clip; the
+             comparison variants (-pcvr-haptic-render frequency / pcm, -pcvr-haptic-update hold) at the same rates,
+             PCM sample by sample against the probe's own model of the Touch Plus renderer; the default render per
+             simulated controller (Touch and Touch Plus: frequency; Index and a PS VR2 Sense seen as Touch: amplitude)
+                                                                                    "hapticclips: 19 passed, 0 failed"
   xrlost    Hub: the VR-loss guard (RecompXrLossGuard) with a made-up clock, a made-up stopped main thread, and the
              exit replaced by a recorder: it acts only after the plug-in's "Shutting down OpenXR." line in a session
              with VR, not when the main thread moves on or the game quits; it ends the game once, with its reason line,
@@ -44,15 +54,29 @@ the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Ga
              Challenge.StartGroup; each target carries its definition's score / hit / multi-hit type and score target,
              no-shoot targets drawn as no-shoot, and a made-up target set (port/REPAIRS.md #564)
                                                                                     "challengetargets: N passed, 0 failed"
+  attachdestroy  Hub: an item's handler chains on a compound go on and come off one handler at a time
+             (port/REPAIRS.md #570): on pure delegates, every reachable state runs the same handlers in the same order
+             as the original's whole-chain add and remove, without its InvalidOperationException; with the game's own
+             affix and unaffix (an M1911A1 and its magazine), destroying the firearm, joined or after the magazine is
+             released, logs no exception and the compound's Throwable takes all its handlers off
+                                                                                    "attachdestroy: N passed, 0 failed"
   mods       on request only (--only mods): BepInEx as RETUBED starts it with mods on (winhttp.dll beside the game
              program of a test copy of its own, <folder>_selftest_mods; BepInEx outside it, <report>/mods/BepInEx, with
              core from --mods and the test plugin --mod-plugin, recomp/player/modtest/ModTest.cs built by
              build_modtest.py; only the two --doorstop-* arguments): the plugin loads, patches two game methods, and
              sees both run, in the Hub                                                  "mods: 5 passed, 0 failed"
              (in the game's log and in BepInEx's LogOutput.log, which must also show the plugin loaded)
+  h3mods     on request only (--only h3mods): Quest mods compiled by recomp/h3mod.py and staged into a test copy's
+             content folder (h3mod.py stage): Hub; the game's content system has each mod's bundles and asset GUIDs,
+             its new definitions under their content IDs, its icons load, its items spawn with meshes, supported
+             shaders, and PC texture formats, its re-encoded textures load as compiled (BC7), and the fields the
+             recipes set hold the compiled values (h3mods.json beside the modules lists them)
+                                                                                    "h3mods: N passed, 0 failed"
   debuglog   Play (Debug)'s log (-recomp-debug): Hub, a deliberate 2 s main-thread stall (-porttest-debug-stall); the
-             log has its header, heartbeats, the stall (start, while, end), the slow frame, Unity's messages
-                                                                                    "debuglog: 7 passed, 0 failed"
+             log has its header, heartbeats, the stall (start, while, end), the slow frame, Unity's messages; the
+             heartbeat's graphics memory (used > 0, within the budget) and XR frames (the game's frames counted), and
+             the one-time "Graphics memory is full" line (made to appear) once in the debug and engine logs
+                                                                                    "debuglog: 10 passed, 0 failed"
              (its file: <report>/debug_selftest_debuglog.log; with the debug start's engine switches, -timestamps
              and -log-memory-performance-stats, so its engine log lines begin with a time: its exceptions count 0)
 Each probe passes when its summary line says 0 failed (lodrender: p == t), the player exits without "Crash!!!", and
@@ -83,24 +107,30 @@ PROBES = {   # name: (scene ref or None, extra flags, seconds, timeout, summary 
     'fingercurl': (HUB, ['-porttest-fingercurl'], 60, 200, r'\[PortTest\] fingercurl: (\d+) passed, (\d+) failed'),
     'psvr2': (HUB, ['-porttest-psvr2'], 110, 300, r'\[PortTest\] psvr2: (\d+) passed, (\d+) failed'),
     'foveation': (HUB, ['-porttest-foveation'], 45, 200, r'\[PortTest\] foveation: (\d+) passed, (\d+) failed'),
-    'controllers': (HUB, ['-porttest-controllers'], 90, 300, r'controllers: SUMMARY (\d+) PASS, (\d+) FAIL'),
+    # (with the PlayStation VR2 Sense thumb checks: about 30 s of hand poses more than before)
+    'controllers': (HUB, ['-porttest-controllers'], 130, 300, r'controllers: SUMMARY (\d+) PASS, (\d+) FAIL'),
     'focuspause': (HUB, ['-porttest-focuspause'], 60, 200, r'\[PortTest\] focuspause: (\d+) passed, (\d+) failed'),
     'trackingguard': (HUB, ['-porttest-trackingguard'], 60, 200, r'\[PortTest\] trackingguard: (\d+) passed, (\d+) failed'),
     'cursorhide': (HUB, ['-porttest-cursorhide'], 60, 200, r'\[PortTest\] cursorhide: (\d+) passed, (\d+) failed'),
     'uiinput': (HUB, ['-porttest-uiinput'], 90, 300, r'\[PortTest\] uiinput: (\d+) passed, (\d+) failed'),
+    'hapticclips': (HUB, ['-porttest-hapticclips'], 120, 300, r'\[PortTest\] hapticclips: (\d+) passed, (\d+) failed'),
     'xrlost': (HUB, ['-porttest-xrlost'], 60, 200, r'\[PortTest\] xrlost: (\d+) passed, (\d+) failed'),
     'scopezoom': (HUB, ['-porttest-scopezoom'], 240, 480, r'\[PortTest\] scopezoom: (\d+) passed, (\d+) failed'),
     'challengetargets': ('extref://footlong.base/SceneDef_ChallengesRange', ['-porttest-challengetargets'], 120, 360,
                          r'\[PortTest\] challengetargets: (\d+) passed, (\d+) failed'),
+    'attachdestroy': (HUB, ['-porttest-attachdestroy'], 120, 300, r'\[PortTest\] attachdestroy: (\d+) passed, (\d+) failed'),
     'facility': (HUB, ['-porttest-facility'], 150, 300, r'\[PortTest\] hubmode: (\d+) passed, (\d+) failed'),
     'patrol': (HUB, ['-porttest-facility', '-porttest-facility-mode', 'free', '-porttest-patrol'], 900, 1200,
                r'\[PortTest\] patrol: (\d+) passed, (\d+) failed'),
     # on request only (--only mods, with --mods and --mod-plugin): BepInEx through UnityDoorstop, see run_mods_probe
     'mods': (HUB, [], 180, 360, r'\] mods: (\d+) passed, (\d+) failed'),
+    # on request only (--only h3mods): a folder whose Content has compiled Quest mods (recomp/h3mod.py stage)
+    'h3mods': (HUB, ['-porttest-h3mods'], 240, 480, r'\[PortTest\] h3mods: (\d+) passed, (\d+) failed'),
     'debuglog': (HUB, ['-recomp-debug', '-porttest-debug-stall', '-timestamps', '-log-memory-performance-stats'], 120, 300, r'\[PortTest\] debuglog: (\d+) passed, (\d+) failed'),
 }
-ON_REQUEST = {'mods', 'patrol'}   # never in the default list nor in probes_for(): mods needs files staged for it;
+ON_REQUEST = {'mods', 'patrol', 'h3mods'}   # never in the default list nor in probes_for(): mods needs files staged for it;
                                   # patrol takes 7 minutes and depends on the AI's own timing (run it for releases)
+                                  # h3mods needs compiled Quest mods staged in the folder's Content (h3mod.py stage)
 # A run ends as soon as its result is in the log, not when its time is up (--full-time: as before). For a probe with
 # a summary line that is the line; for the two without one it is this line, then a while longer to see it holds.
 DONE = {
@@ -176,9 +206,9 @@ def run_probe(name, exe, content, report, env, full_time=False, own_saves=True, 
     cmd = [exe, '-force-vulkan', '-porttest-boot', '-footlong-content', content, '-porttest-content', report,
            '-porttest-auto', str(seconds), '-logFile', log, '-screen-fullscreen', '0', '-screen-width', '960',
            '-screen-height', '540', '-porttest-gap-continue'] + (['-porttest-scene-ref', scene] if scene else []) + extra
-    # add-on modules in the content folder (the pre-order pack), as launcher.py names them to the game
-    addons = sorted(m.group(1) for m in (re.match(r'^(footlong\.[a-z_]+)\.hdog$', f.lower()) for f in os.listdir(content))
-                    if m and m.group(1) != 'footlong.base')
+    # add-on modules in the content folder (the pre-order pack, converted Quest modules): launcher.py's own rule
+    from launcher import content_modules
+    addons = content_modules(content)
     if addons and '-footlong-modules' not in cmd: cmd += ['-footlong-modules', ','.join(addons)]
     if '-recomp-debug' in extra:                     # Play (Debug)'s log: where the launcher's debug start puts it
         cmd += ['-recomp-debug-log', os.path.join(report, f'debug_selftest_{name}.log')]

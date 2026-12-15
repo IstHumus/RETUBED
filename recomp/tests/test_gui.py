@@ -117,7 +117,7 @@ class GuiTest(TF.FirstRunTest):
         self.assertTrue(H.game_files_ready(os.path.join(self.data, 'game_files')))
         self.assertEqual(TH.rd(os.path.join(self.locallow, 'SaveData', 'Profile0', 'footlong.base', 'Economy.json.gz')),
                          b'quest-slot1')
-        self.assertIn('Your saves were brought over from the Quest.', self.texts('note'))
+        self.assertIn(G.T('note_quest_saves'), self.texts('note'))
         self.assertTrue(any('Quest 3' in t for t in self.texts()))
         self.assertIs(U.settings(self.data)['check'], False)
         self.assertEqual(self.run_cmd('status')['files']['how'], 'copied')
@@ -139,7 +139,7 @@ class GuiTest(TF.FirstRunTest):
         self.assertFalse(r['ok'])
         self.assertEqual((r['why'], r['code']), ('game', H.EXIT_BUILD))
         self.assertIn('NEWER', ' '.join(r['lines']))
-        self.assertTrue(r['lines'][0].startswith('The game on your Quest: installed'))
+        self.assertTrue(r['lines'][0].startswith(G.T('quest_game') + 'installed'))
         self.assertEqual([c for c in self.adb_calls() if 'pull' in c], [])
         self.assertFalse(os.path.exists(self.locallow))
 
@@ -163,9 +163,9 @@ class GuiTest(TF.FirstRunTest):
         os.makedirs(empty)
         r = self.run_cmd('pick', '--path', empty)
         self.assertFalse(r['ok'])
-        self.assertIn('Not found there', r['lines'][0])
+        self.assertIn(r['lines'][0], (G.T('pick_no_apk', name=H.APK_NAME), G.T('pick_no_content', name=H.CONTENT_NAME)))
         r = self.run_cmd('pick', '--path', os.path.join(self.tmp, 'nothing here'))
-        self.assertIn('There is nothing at', r['lines'][0])
+        self.assertTrue(r['lines'][0].startswith(G.TEXT['pick_nothing'][1].split('{path}')[0]), r['lines'])
 
     def test_venture_saves_come_over_with_the_setup_into_empty_slots_only(self):
         vroot = os.path.join(self.tmp, 'Venture')
@@ -181,7 +181,7 @@ class GuiTest(TF.FirstRunTest):
                              b'quest-slot1')
             self.assertEqual(TH.rd(os.path.join(self.locallow, 'SaveData', 'Profile2', 'footlong.base', 'Economy.json.gz')),
                              b'venture-slot3')
-            self.assertIn('Your saves from Venture were brought over.', self.texts('note'))
+            self.assertIn(G.T('note_venture_saves'), self.texts('note'))
             # files on the PC, no Quest: the same, when the box is checked
             shutil.rmtree(self.locallow)
             mine = os.path.join(self.tmp, 'mine')
@@ -224,7 +224,8 @@ class GuiTest(TF.FirstRunTest):
             r = self.run_cmd('addons', '--adb', self.adb)
             self.assertTrue(r['ok'], self.events)
             self.assertEqual((r['have'], r['new'], r['rebuild']), ([], [], False))
-            self.assertTrue(any(ln.startswith('Venture:') for ln in r['lines']), r['lines'])
+            self.assertTrue(set(r['lines']) & {G.T('dlc_in_venture'), G.T('dlc_not_in_venture'), G.T('dlc_no_venture_game')},
+                            r['lines'])
             # Venture has it now (beside its own content file): copied beside ours, and a build would add it
             vroot = os.path.join(self.tmp, 'Venture')
             self.own_files(os.path.join(vroot, 'games', H.PACKAGE, '200596'))
@@ -256,7 +257,7 @@ class GuiTest(TF.FirstRunTest):
         with mock.patch.dict(H.ADDONS, {name: dict(H.ADDONS[name], sha256=hashlib.sha256(pack).hexdigest())}):
             r = self.run_cmd('addons', '--file', os.path.join(mine, 'other.hdog'))
             self.assertFalse(r['ok'])
-            self.assertIn('is not the pre-order pack', r['lines'][0])
+            self.assertIn(G.TEXT['dlc_wrong_file'][1].split('{file}')[1].split('{names}')[0], r['lines'][0])
             r = self.run_cmd('addons', '--file', os.path.join(mine, name))
             self.assertTrue(r['ok'], self.events)
             self.assertEqual((r['have'], r['new'], r['rebuild']), (['the pre-order pack'], ['the pre-order pack'], False))
@@ -267,7 +268,7 @@ class GuiTest(TF.FirstRunTest):
         with mock.patch.dict(H.ADDONS, {name: dict(H.ADDONS[name], sha256=hashlib.sha256(pack).hexdigest())}):
             r = self.run_cmd('addons', '--file', os.path.join(mine, name))
             self.assertFalse(r['ok'])
-            self.assertIn('another version', r['lines'][0])
+            self.assertEqual(r['lines'][0], G.T('dlc_other_version', build=H.SUPPORTED.get('build')))
             self.assertEqual(TH.rd(os.path.join(self.data, 'addons', name)), pack)
 
     def test_apk_version_reads_the_manifest_or_gives_up_quietly(self):
@@ -499,7 +500,7 @@ class GuiTest(TF.FirstRunTest):
         vroot = os.path.join(self.tmp, 'Venture')
         r = self.run_cmd('venture')
         self.assertFalse(r['ok'])
-        self.assertIn('Not found in Venture on this PC', r['lines'][0])
+        self.assertEqual(r['lines'][0], G.T('venture_missing'))
         self.assertIn('no Venture here', r['lines'][1])
         game = os.path.join(vroot, 'data', 'games', H.PACKAGE)
         TH.put(os.path.join(game, 'base.apk'), self.apk)
@@ -520,7 +521,7 @@ class GuiTest(TF.FirstRunTest):
             # again: the slot holds a save here now, so it is left alone, and the window says so
             self.events.clear()
             self.assertTrue(self.run_cmd('venture', '--saves')['ok'])
-            self.assertTrue(any('were not brought over' in t for t in self.texts('note')), self.events)
+            self.assertIn(G.T('note_venture_taken'), self.texts('note'), self.events)
 
     # ---- the build
     def test_build_reports_progress_and_the_outcome(self):
@@ -608,8 +609,8 @@ class GuiTest(TF.FirstRunTest):
         with mock.patch.object(G, 'status', side_effect=RuntimeError('boom')):
             r = self.run_cmd('status')
         self.assertFalse(r['ok'])
-        self.assertIn('RuntimeError: boom', r['lines'][0])
-        self.assertIn('Details:', r['lines'][1])
+        self.assertEqual(r['lines'][0], G.T('unexpected', error='RuntimeError, boom'))
+        self.assertTrue(r['lines'][1].startswith(G.TEXT['unexpected_report'][1].split('{path}')[0]), r['lines'])
 
 
 if __name__ == '__main__':

@@ -70,18 +70,30 @@ support for it.
 - "The pre-order DLC was not found on your Quest": install it in the game first (the panel to the left of the mirror
   in the Hub), then try again. You can also continue without it, or choose its file, `footlong.preorder_meta.hdog`,
   on this PC.
-- You got the pack after the game was set up: **Options**, **Look for the pre-order pack**, or drop its file on the
+- You got the pack after the game was set up: **Options**, **Look for the pre-order DLC**, or drop its file on the
   RETUBED window.
 
 ## The game does not start with mods on
 
-- Turn mods off: **Options** in the RETUBED window, uncheck **Mods (BepInEx)**, and press Play again. Your plugins
-  stay in the mods folder.
-- If the game starts without mods, one of your plugins is the cause. Remove plugins from
-  `recompdata\mods\BepInEx\plugins` one at a time to find it, or ask its author.
-- BepInEx writes its log of the last start to `recompdata\mods\BepInEx\LogOutput.log` (**Options**, **Open the mods
-  folder**). **Zip my logs...** includes it.
-- Mods are not supported: problems caused by mods are not RETUBED's to fix.
+- Turn mods off. Press **Mods** in the RETUBED window, uncheck **Mods on**, and press Play again. Your mods stay
+  installed.
+- If the game starts without mods, one of your mods is the cause. Turn mods on again, then turn your mods off one at a
+  time to find it. You can also ask its author.
+- Read what the Mods page says next to each mod. A plugin may need another plugin that is missing or off. A mod may be
+  made for H3VR or for another game version. A plugin may be installed twice.
+- A Quest mod says "overridden by" another. Both change the same thing, and the lower one in the list wins. When both
+  add something new with the same name, the upper one keeps it. Use **Up** and **Down** to change the order.
+- A warning on a Quest mod comes from the mod itself and happens on the Quest too. It does not stop the mod.
+- "Some Quest mods will not load". The mods it names do not work with this game build. Turn them off or ask their
+  authors for an update. **Play anyway** starts the game without them.
+- BepInEx writes its log of the last start to `recompdata\mods\BepInEx\LogOutput.log`. **Open mods folder** on the
+  Mods page opens that folder. **Zip my logs...** includes the log and lists your mods.
+- Mods are unsupported. Problems caused by mods are not RETUBED's to fix.
+
+## "This is a mod, not a RETUBED update"
+
+A zip dropped on the main page updates RETUBED only when it is a RETUBED release. A mod's zip, `.dll`, or `.h3mod`
+file goes to the Mods page instead. Press **Install on the Mods page**.
 
 ## "The VR session was lost"
 
@@ -108,6 +120,9 @@ can be traced to its cause.
 2. Play until the problem happens, then close the game.
 3. On the page that follows, press **Zip my logs...** (it is also in **Options**), and attach the zip to your report.
 
+If the picture freezes but the sound goes on, wait 15 seconds before you close the game. The debug log then shows
+whether the game still drew frames and how full the graphics card's memory was.
+
 The debug logs are in `recompdata\logs\debug`, about 5 to 20 MB per hour of play. Besides what the game did, they
 contain your PC's hardware names (graphics card, processor, and memory), the Windows version, the graphics driver
 version, the VR runtime and the graphics overlays that load into games (such as recording or chat overlays), free disk
@@ -117,7 +132,7 @@ recorded recently. Nothing else from your PC is in them: no other programs' even
 ## No sound
 
 The sound needs your copy of the game files, which the setup keeps in `recompdata`. If you moved or deleted parts of
-that folder, open **Options** in the RETUBED window and choose **Set up the game again**.
+that folder, open **Options** in the RETUBED window and choose **Restart setup**.
 
 ## Stutter
 

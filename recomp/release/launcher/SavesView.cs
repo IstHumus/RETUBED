@@ -32,6 +32,114 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
+// Every text of the Saves page. One place, so it can be reworded without touching the code. {0}, {1}: filled in where
+// it is shown (the comment says with what). Lines the save tool (recomp/headset.py) prints are shown as it prints them.
+internal static class SavesText
+{
+    public const string Title = "Saves";                                     // the page's title
+    public const string RowPc = "THIS PC";                                   // the upper row's title
+    public const string RowQuest = "QUEST";                                  // the lower row's title
+    public const string RowVenture = "VENTURE";                              // the same while it shows Venture
+    public const string ThisPc = "this PC";                                  // in sentences: the PC
+    public const string TheHeadset = "the headset";                          // in sentences: the Quest
+    public const string Venture = "Venture";                                 // in sentences: Venture
+    public const string Quest = "Quest";                                     // the small tag of a dragged Quest card
+    public const string Looking = "Looking for saves...";                    // the panel while it first reads the slots
+    public const string Refreshing = "Refreshing...";                        // the same, later
+    public const string Incomplete = "This RETUBED folder is incomplete. {0} is missing. Unpack the RETUBED zip again.";  // {0}: the file
+    public const string NoTool = "The save tool could not start. {0}";       // {0}: Windows' reason
+    public const string NotRead = "The slots could not be read.";            // a row that could not be read
+    public const string Failed = "Something went wrong";                     // panel headline
+    public const string Close = "Close";                                     // button
+    public const string NotConnected = "not connected";                      // the Quest row's info, top right
+    public const string NotInstalled = "The game is not installed on this headset.";  // the Quest row's problem
+    public const string QuestInfo = "{0}, game build {1}";                   // the Quest row's info; {0}: the model, {1}: the build
+    public const string Unsupported = ", unsupported";                       // added to it when the build is not the one RETUBED converts
+    public const string NoVentureSaves = "Venture has no saves of the game.";  // the Venture row's problem
+    public const string VentureInfo = "Venture on this PC";                  // the Venture row's info
+    public const string VentureBuild = "Venture on this PC, game build {0}"; // the same with its build; {0}: the build
+    public const string Done = "Done";                                       // panel headline
+    public const string Ok = "OK";                                           // button
+    public const string Cancel = "Cancel";                                   // button
+    public const string Move = "Move";                                       // button
+    public const string Swap = "Swap";                                       // button
+    public const string Copy = "Copy";                                       // button
+    public const string Overwrite = "Overwrite";                             // button
+    public const string SlotOn = "Slot {0} on {1}";                          // {0}: the slot, {1}: ThisPc, TheHeadset, or Venture
+    public const string Arrow = "   >   ";                                   // between the two in a copy or a move
+    public const string SwapArrow = "   <>   ";                              // between the two in a swap
+    public const string Newer = "The save you would replace is NEWER";       // panel headline
+    public const string NewerThere = "{0} has a save from {1}.";             // its lines; {0}: ThisPc..., {1}: when it was saved
+    public const string NewerYours = "You are copying a save from {0}.";     // {0}: when it was saved
+    public const string NewerLoses = "This replaces newer progress with older progress.";
+    public const string NewerBackup = "The newer save is backed up first.";
+    public const string KeepNewer = "Keep the newer save";                   // button
+    public const string ReplaceOlder = "Replace it with the older one";      // button
+    public const string CopyTitle = "Copy this save?";                       // panel headline, the slot is empty
+    public const string OverwriteTitle = "Overwrite this save?";             // panel headline, the slot holds a save
+    public const string Saved = "Saved {0}";                                 // {0}: when
+    public const string TargetEmpty = "The target slot is empty.";
+    public const string Replaces = "It replaces the save from {0}. That save is backed up first.";  // {0}: when it was saved
+    public const string VaultToo = "The Vault is copied too.";
+    public const string Copying = "Copying slot {0} to {1}...";              // {0}: the slot, {1}: ThisPc...
+    public const string CopiedTo = "Slot {0} from {1} is now in slot {2} on {3}.";  // {0} slot, {1} from, {2} slot, {3} to
+    public const string OldBackedUp = "The old save is backed up on this PC.";
+    public const string ChooseOnHeadset = "Put the headset on, start the game, and choose Slot {0}.";  // {0}: the slot
+    public const string ChooseOnPc = "Start the game and choose Slot {0}.";  // {0}: the slot
+    public const string NewerSomething = "Something you would replace is NEWER";  // panel headline (the save tool's lines follow)
+    public const string KeepNewerShort = "Keep the newer";                   // button
+    public const string ReplaceOlderShort = "Replace with the older";        // button
+    public const string NothingCopied = "Nothing was copied";                 // panel headline (the save tool's lines follow)
+    public const string NothingChanged = "Nothing was changed";              // panel headline
+    public const string MoveTitle = "Move this save?";                       // panel headline
+    public const string MovesTo = "The save moves to the empty slot {0}.";   // {0}: the slot
+    public const string SwapTitle = "Swap these two saves?";                 // panel headline
+    public const string SlotSaved = "Slot {0}, saved {1}";                   // {0}: the slot, {1}: when
+    public const string SwapText = "They trade places. Both are backed up first.";
+    public const string Moving = "Moving slot {0} to slot {1} on {2}...";    // {0}, {1}: slots, {2}: ThisPc...
+    public const string Swapping = "Swapping slot {0} and slot {1} on {2}...";
+    public const string Moved = "The save from slot {0} is now in slot {1} on {2}.";
+    public const string Swapped = "Slot {0} and slot {1} on {2} have traded places.";
+    public const string OldStateBackedUp = "The old state is backed up on this PC.";
+    public const string NoVentureTitle = "No Venture saves found";           // panel headline
+    public const string VentureIs = "Venture is the Quest emulator for PC.";
+    public const string NoSavesIn = "No saves found in {0}.";                // {0}: the folder
+    public const string PlayVentureOnce = "Play the game in Venture once, then press Refresh.";
+    public const string UndoTitle = "Put back the saves from before?";       // panel headline
+    public const string UndoText = "This undoes the last change on {0}.";    // {0}: ThisPc...
+    public const string UndoBackup = "The current saves are backed up first.";
+    public const string PutBack = "Put back";                                // button
+    public const string PuttingBack = "Putting the saves back on {0}...";    // {0}: ThisPc...
+    public const string DropMove = "move here";                              // on a card while a card is dragged over it
+    public const string DropSwap = "swap";
+    public const string DropCopy = "copy here";
+    public const string DropOverwrite = "overwrite";
+    public const string NewGame = "New game";                                // an empty slot's card
+    public const string Stats = "XP: {0}\nLevel: {1}\nCertifications: {2}\nWork Orders: {3}\nPlaytime: {4}";  // a card, as the game shows it
+    public const string RunInProgress = "Facility Run in Progress";          // a card, as the game shows it
+    public const string CardSaved = "saved {0}";                             // a card's foot; {0}: when
+    public const string Slot = "Slot {0}";                                   // a card's name; {0}: 1, 2, 3
+    public const string HintVentureDrag = "Drop it on a slot of this PC to copy it there.";       // the line between the rows, dragging a Venture save
+    public const string HintVentureSwap = "Drop it on another slot of this PC to swap them.";     // the same, dragging a PC save in Venture mode
+    public const string HintVentureSelected = "Saves only copy from Venture to this PC.";         // a PC save selected in Venture mode
+    public const string HintVenture = "Drag a Venture save onto a slot of this PC to copy it.";   // Venture mode, nothing selected
+    public const string HintDragging = "Drop it on the other device to copy it, or on the same device to swap.";  // dragging
+    public const string Hint = "Drag a save to the other device to copy it, or within a device to swap.";       // nothing selected
+    public const string HintSelected = "Click a slot on {0} to copy slot {1} there.";             // a save selected; {0}: the other device, {1}: the slot
+    public const string ConnectQuest = "{0} Connect the Quest by USB, allow USB debugging, and press Refresh.";  // amber, the Quest row not read; {0}: its problem
+    public const string RunningPc = "The game is running on this PC. Quit it before changing saves.";  // amber
+    public const string RunningQuest = "The game is open on the headset. Quit it before changing its saves.";  // amber
+    public const string Back = "Back";                                       // button
+    public const string Refresh = "Refresh";                                 // button
+    public const string VaultOn = "Vault copied";                            // button: the Vault goes along with a copy
+    public const string VaultOff = "Vault not copied";                       // the same button, off
+    public const string FromQuest = "From Quest";                            // button: the lower row shows the Quest again
+    public const string FromVenture = "From Venture";                        // button: the lower row shows Venture
+    public const string UndoPc = "Undo last on PC";                          // button
+    public const string UndoQuest = "Undo last on Quest";                    // button
+    public const string Footer = "Replaced or moved saves are backed up on this PC first.";  // under the buttons
+}
+
 internal sealed class Slot
 {
     public int Number;
@@ -81,7 +189,7 @@ internal sealed class SavesView : Control
     bool ventureMode;
     bool backupPc, backupHs, vault, busy, loaded, venture;
     string ventureSlots = "", ventureLooked = "";
-    string busyText = "Looking for your saves and your headset...";
+    string busyText = SavesText.Looking;
     int selSide = -1, selSlot = -1;
     int pressSide = -1, pressSlot = -1;     // the card the mouse button went down on
     PointF pressAt, mouse = new PointF(-1, -1);
@@ -158,8 +266,7 @@ internal sealed class SavesView : Control
     {
         if (!File.Exists(python) || !File.Exists(script))
         {
-            done(13, "This RETUBED folder is incomplete (" + (File.Exists(python) ? script : python) + " is missing). "
-                     + "Unpack the RETUBED zip again.");
+            done(13, string.Format(SavesText.Incomplete, File.Exists(python) ? script : python));
             return;
         }
         busy = true;
@@ -197,7 +304,7 @@ internal sealed class SavesView : Control
             catch (Exception e)
             {
                 code = 13;
-                text = "The save tool could not be started: " + e.Message;
+                text = string.Format(SavesText.NoTool, e.Message);
             }
             try { BeginInvoke((Action)(() => { busy = false; done(code, text); Invalidate(); Tell(); })); }
             catch (InvalidOperationException) { }   // the window was closed meanwhile
@@ -239,7 +346,7 @@ internal sealed class SavesView : Control
     void Refresh_()
     {
         selSide = selSlot = -1;
-        Run(loaded ? "Reading the slots again..." : "Looking for your saves and your headset...", "saves-json", (code, text) =>
+        Run(loaded ? SavesText.Refreshing : SavesText.Looking, "saves-json", (code, text) =>
         {
             loaded = true;
             IDictionary doc = null;
@@ -247,9 +354,9 @@ internal sealed class SavesView : Control
             if (code != 0 || doc == null)
             {
                 sides[PC].Ready = questSide.Ready = ventureSide.Ready = false;
-                sides[PC].Problem = questSide.Problem = ventureSide.Problem = "The slots could not be read.";
+                sides[PC].Problem = questSide.Problem = ventureSide.Problem = SavesText.NotRead;
                 Failed = true;
-                Over("Something went wrong", Tail(text, 8), true, new Btn { Text = "Close", Act = CloseOver, Primary = true });
+                Over(SavesText.Failed, Tail(text, 8), true, new Btn { Text = SavesText.Close, Act = CloseOver, Primary = true });
                 return;
             }
             var pc = doc["pc"] as IDictionary;
@@ -263,19 +370,19 @@ internal sealed class SavesView : Control
             if (!Get(hs, "connected", false))
             {
                 questSide.Problem = Get(hs, "message", "No headset found.");
-                questSide.Info = "not connected";
+                questSide.Info = SavesText.NotConnected;
                 ReadSlots(questSide, null);
             }
             else if (!Get(hs, "installed", false))
             {
-                questSide.Problem = "The game is not installed on this headset.";
+                questSide.Problem = SavesText.NotInstalled;
                 questSide.Info = Get(hs, "model", "headset");
                 ReadSlots(questSide, null);
             }
             else
             {
-                questSide.Info = Get(hs, "model", "headset") + ", game build " + Get(hs, "build", "?")
-                                 + (Get(hs, "supported", false) ? "" : " (not the build RETUBED supports)");
+                questSide.Info = string.Format(SavesText.QuestInfo, Get(hs, "model", "headset"), Get(hs, "build", "?"))
+                                 + (Get(hs, "supported", false) ? "" : SavesText.Unsupported);
                 ReadSlots(questSide, hs);
             }
             var b = doc.Contains("backups") ? doc["backups"] as IDictionary : null;
@@ -292,9 +399,9 @@ internal sealed class SavesView : Control
             if (vs != null) foreach (object o in vs) names.Add("slot " + o);
             ventureSlots = string.Join(", ", names.ToArray());
             ventureSide.Ready = venture;
-            ventureSide.Problem = "Venture has no saves of the game.";
+            ventureSide.Problem = SavesText.NoVentureSaves;
             string vb = Get(v, "build", "");
-            ventureSide.Info = "the emulator on this PC" + (vb.Length > 0 ? ", game build " + vb : "");
+            ventureSide.Info = vb.Length > 0 ? string.Format(SavesText.VentureBuild, vb) : SavesText.VentureInfo;
             var cards = new Hashtable();
             if (v != null && v.Contains("cards")) cards["slots"] = v["cards"];
             ReadSlots(ventureSide, cards);
@@ -317,7 +424,7 @@ internal sealed class SavesView : Control
     }
 
     // ------------------------------------------------------------------------------------------------ what is asked
-    string SideName(int side) { return side == PC ? "this PC" : ventureMode ? "Venture" : "the headset"; }
+    string SideName(int side) { return side == PC ? SavesText.ThisPc : ventureMode ? SavesText.Venture : SavesText.TheHeadset; }
 
     void Over(string title, string[] lines, bool warn, params Btn[] bs)
     {
@@ -333,13 +440,13 @@ internal sealed class SavesView : Control
     void Done(string[] lines)
     {
         Failed = false;
-        Over("Done", lines, false, new Btn { Text = "OK", Act = () => { overTitle = null; Refresh_(); }, Primary = true });
+        Over(SavesText.Done, lines, false, new Btn { Text = SavesText.Ok, Act = () => { overTitle = null; Refresh_(); }, Primary = true });
     }
 
     void NotDone(string title, string text)
     {
         Failed = true;
-        Over(title, Tail(text, 6), true, new Btn { Text = "OK", Act = () => { overTitle = null; Refresh_(); }, Primary = true });
+        Over(title, Tail(text, 6), true, new Btn { Text = SavesText.Ok, Act = () => { overTitle = null; Refresh_(); }, Primary = true });
     }
 
     // a save onto a slot of the other device: copy
@@ -347,28 +454,28 @@ internal sealed class SavesView : Control
     {
         Slot from = sides[fromSide].Slots[fromSlot], to = sides[toSide].Slots[toSlot];
         bool newer = !to.Empty && to.SavedTime > from.SavedTime + 2;
-        string what = "Slot " + from.Number + " on " + SideName(fromSide) + "   >   Slot " + to.Number + " on " + SideName(toSide);
+        string what = string.Format(SavesText.SlotOn, from.Number, SideName(fromSide)) + SavesText.Arrow + string.Format(SavesText.SlotOn, to.Number, SideName(toSide));
         Action go = () => Copy(fromSide, from.Number, toSide, to.Number, newer);
         if (newer)
-            Over("The save you would replace is NEWER", new[]
+            Over(SavesText.Newer, new[]
             {
                 what, "",
-                "On " + SideName(toSide) + " now:  saved " + to.Saved,
-                "The one you are copying:  saved " + from.Saved, "",
-                "Going ahead replaces the newer progress with the older one.",
-                "(The newer one is kept in a backup on this PC first.)",
+                string.Format(SavesText.NewerThere, SideName(toSide), to.Saved),
+                string.Format(SavesText.NewerYours, from.Saved), "",
+                SavesText.NewerLoses,
+                SavesText.NewerBackup,
             }, true,
-            new Btn { Text = "Keep the newer save", Act = CloseOver, Primary = true },
-            new Btn { Text = "Replace it with the older one", Act = go, Danger = true });
+            new Btn { Text = SavesText.KeepNewer, Act = CloseOver, Primary = true },
+            new Btn { Text = SavesText.ReplaceOlder, Act = go, Danger = true });
         else
-            Over(to.Empty ? "Copy this save?" : "Overwrite this save?", new[]
+            Over(to.Empty ? SavesText.CopyTitle : SavesText.OverwriteTitle, new[]
             {
                 what, "",
-                "Saved " + from.Saved,
-                to.Empty ? "That slot is empty now." : "It replaces the save from " + to.Saved + ", which is backed up first.",
-                vault ? "The Vault (saved items, loadouts, and scenes) is copied too." : "",
+                string.Format(SavesText.Saved, from.Saved),
+                to.Empty ? SavesText.TargetEmpty : string.Format(SavesText.Replaces, to.Saved),
+                vault ? SavesText.VaultToo : "",
             }, false,
-            new Btn { Text = to.Empty ? "Copy" : "Overwrite", Act = go, Primary = true }, new Btn { Text = "Cancel", Act = CloseOver });
+            new Btn { Text = to.Empty ? SavesText.Copy : SavesText.Overwrite, Act = go, Primary = true }, new Btn { Text = SavesText.Cancel, Act = CloseOver });
     }
 
     void Copy(int fromSide, int from, int toSide, int to, bool replaceNewer)
@@ -376,26 +483,25 @@ internal sealed class SavesView : Control
         overTitle = null;
         string args = (ventureMode ? "import-venture" : toSide == PC ? "import-saves" : "export-saves") + " --from-slot " + from + " --to-slot " + to
                       + " --yes " + (ventureMode ? "" : "--no-global ") + (vault ? "--vault" : "--no-vault") + (replaceNewer ? " --replace-newer" : "");
-        Run("Copying slot " + from + " to " + SideName(toSide) + "...", args, (code, text) =>
+        Run(string.Format(SavesText.Copying, from, SideName(toSide)), args, (code, text) =>
         {
             if (code == 0)
                 Done(new[]
                 {
-                    "Slot " + from + " from " + SideName(fromSide) + " is now in slot " + to + " on " + SideName(toSide) + ".",
-                    "What was there before is kept in a backup on this PC.",
-                    toSide == HS ? "Put the headset on, start the game, and choose Slot " + to + "."
-                                 : "Start the game and choose Slot " + to + ".",
+                    string.Format(SavesText.CopiedTo, from, SideName(fromSide), to, SideName(toSide)),
+                    SavesText.OldBackedUp,
+                    string.Format(toSide == HS ? SavesText.ChooseOnHeadset : SavesText.ChooseOnPc, to),
                 });
             else if (code == 10 && text.Contains("NEWER") && !replaceNewer)
             {
                 // the tool found something newer that the cards do not show (Vault items of the same name)
                 var lines = new List<string>();
                 foreach (string ln in Tail(text, 40)) if (ln.Contains("NEWER") || ln.StartsWith("on ") || ln.StartsWith("from ") || ln.StartsWith("Going")) lines.Add(ln);
-                Over("Something you would replace is NEWER", lines.ToArray(), true,
-                     new Btn { Text = "Keep the newer", Act = () => { overTitle = null; Refresh_(); }, Primary = true },
-                     new Btn { Text = "Replace with the older", Act = () => Copy(fromSide, from, toSide, to, true), Danger = true });
+                Over(SavesText.NewerSomething, lines.ToArray(), true,
+                     new Btn { Text = SavesText.KeepNewerShort, Act = () => { overTitle = null; Refresh_(); }, Primary = true },
+                     new Btn { Text = SavesText.ReplaceOlderShort, Act = () => Copy(fromSide, from, toSide, to, true), Danger = true });
             }
-            else NotDone("Nothing was copied", text);
+            else NotDone(SavesText.NothingCopied, text);
         });
     }
 
@@ -405,38 +511,37 @@ internal sealed class SavesView : Control
         Slot from = sides[side].Slots[a], to = sides[side].Slots[b];
         Action go = () => Swap(side, from.Number, to.Number, to.Empty);
         if (to.Empty)
-            Over("Move this save?", new[]
+            Over(SavesText.MoveTitle, new[]
             {
-                "Slot " + from.Number + "   >   Slot " + to.Number + "   on " + SideName(side), "",
-                "Saved " + from.Saved,
-                "Slot " + to.Number + " is empty: the save moves there, and slot " + from.Number + " becomes empty.",
+                string.Format(SavesText.SlotOn, from.Number, SideName(side)) + SavesText.Arrow + string.Format(SavesText.SlotOn, to.Number, SideName(side)), "",
+                string.Format(SavesText.Saved, from.Saved),
+                string.Format(SavesText.MovesTo, to.Number),
             }, false,
-            new Btn { Text = "Move", Act = go, Primary = true }, new Btn { Text = "Cancel", Act = CloseOver });
+            new Btn { Text = SavesText.Move, Act = go, Primary = true }, new Btn { Text = SavesText.Cancel, Act = CloseOver });
         else
-            Over("Swap these two saves?", new[]
+            Over(SavesText.SwapTitle, new[]
             {
-                "Slot " + from.Number + "   <>   Slot " + to.Number + "   on " + SideName(side), "",
-                "Slot " + from.Number + ":  saved " + from.Saved,
-                "Slot " + to.Number + ":  saved " + to.Saved,
-                "They change places. Nothing is overwritten, and both are backed up first.",
+                string.Format(SavesText.SlotOn, from.Number, SideName(side)) + SavesText.SwapArrow + string.Format(SavesText.SlotOn, to.Number, SideName(side)), "",
+                string.Format(SavesText.SlotSaved, from.Number, from.Saved),
+                string.Format(SavesText.SlotSaved, to.Number, to.Saved),
+                SavesText.SwapText,
             }, false,
-            new Btn { Text = "Swap", Act = go, Primary = true }, new Btn { Text = "Cancel", Act = CloseOver });
+            new Btn { Text = SavesText.Swap, Act = go, Primary = true }, new Btn { Text = SavesText.Cancel, Act = CloseOver });
     }
 
     void Swap(int side, int a, int b, bool move)
     {
         overTitle = null;
-        Run((move ? "Moving slot " + a + " to slot " + b : "Swapping slot " + a + " and slot " + b) + " on " + SideName(side) + "...",
+        Run(string.Format(move ? SavesText.Moving : SavesText.Swapping, a, b, SideName(side)),
             "swap-saves --side " + (side == PC ? "pc" : "headset") + " --a " + a + " --b " + b + " --yes", (code, text) =>
         {
             if (code == 0)
                 Done(new[]
                 {
-                    move ? "The save from slot " + a + " is now in slot " + b + " on " + SideName(side) + "."
-                         : "Slot " + a + " and slot " + b + " on " + SideName(side) + " have changed places.",
-                    "How they were before is kept in a backup on this PC.",
+                    string.Format(move ? SavesText.Moved : SavesText.Swapped, a, b, SideName(side)),
+                    SavesText.OldStateBackedUp,
                 });
-            else NotDone("Nothing was changed", text);
+            else NotDone(SavesText.NothingChanged, text);
         });
     }
 
@@ -445,13 +550,12 @@ internal sealed class SavesView : Control
     {
         if (!ventureMode && !venture)
         {
-            Over("No Venture saves found", new[]
+            Over(SavesText.NoVentureTitle, new[]
             {
-                "Venture is the Quest emulator for PC. If you play the game in it on this PC, its saves can be brought over here.",
-                "",
-                "RETUBED looked in " + ventureLooked + " and found no saves of the game.",
-                "Play the game in Venture once, then press Refresh.",
-            }, false, new Btn { Text = "OK", Act = CloseOver, Primary = true });
+                SavesText.VentureIs, "",
+                string.Format(SavesText.NoSavesIn, ventureLooked),
+                SavesText.PlayVentureOnce,
+            }, false, new Btn { Text = SavesText.Ok, Act = CloseOver, Primary = true });
             return;
         }
         ventureMode = !ventureMode;
@@ -464,20 +568,20 @@ internal sealed class SavesView : Control
     void Undo(int side)
     {
         string where = SideName(side);
-        Over("Put back the saves from before?", new[]
+        Over(SavesText.UndoTitle, new[]
         {
-            "This puts back on " + where + " what the last change there replaced or moved.",
-            "What is there now is kept in a backup first.",
+            string.Format(SavesText.UndoText, where),
+            SavesText.UndoBackup,
         }, false,
-        new Btn { Text = "Put back", Primary = true, Act = () =>
+        new Btn { Text = SavesText.PutBack, Primary = true, Act = () =>
         {
             overTitle = null;
-            Run("Putting the saves back on " + where + "...", (side == PC ? "import-saves" : "export-saves") + " --restore --yes", (code, text) =>
+            Run(string.Format(SavesText.PuttingBack, where), (side == PC ? "import-saves" : "export-saves") + " --restore --yes", (code, text) =>
             {
-                if (code == 0) Done(Tail(text, 2)); else NotDone("Nothing was changed", text);
+                if (code == 0) Done(Tail(text, 2)); else NotDone(SavesText.NothingChanged, text);
             });
         } },
-        new Btn { Text = "Cancel", Act = CloseOver });
+        new Btn { Text = SavesText.Cancel, Act = CloseOver });
     }
 
     // ------------------------------------------------------------------------------------------------ the mouse
@@ -657,8 +761,8 @@ internal sealed class SavesView : Control
     {
         if (!dragging || !sides[side].Ready || (side == pressSide && i == pressSlot)) return null;
         bool empty = sides[side].Slots[i].Empty;
-        if (side == pressSide) return empty ? "move here" : "swap";
-        return empty ? "copy here" : "overwrite";
+        if (side == pressSide) return empty ? SavesText.DropMove : SavesText.DropSwap;
+        return empty ? SavesText.DropCopy : SavesText.DropOverwrite;
     }
 
     void DrawCard(Graphics g, int side, int i)
@@ -680,20 +784,19 @@ internal sealed class SavesView : Control
         Color ink = !ready ? Faint : lifted ? Faint : Ink;
         var top = new RectangleF(r.X + 10, r.Y + 34, r.Width - 20, 110);
         if (!ready) Text_(g, "-", 15, FontStyle.Bold, ink, top);
-        else if (s.Empty) Text_(g, "New game", 13, FontStyle.Bold, Dim, new RectangleF(r.X, r.Y + 74, r.Width, 24));
+        else if (s.Empty) Text_(g, SavesText.NewGame, 13, FontStyle.Bold, Dim, new RectangleF(r.X, r.Y + 74, r.Width, 24));
         else
         {
             string stats = s.HasStats
-                ? "XP: " + s.Xp.ToString("N0") + "\nLevel: " + s.Level + "\nCertifications: " + s.Certifications
-                  + "\nWork Orders: " + s.WorkOrders + "\nPlaytime: " + s.Playtime
-                : "New game";
+                ? string.Format(SavesText.Stats, s.Xp.ToString("N0"), s.Level, s.Certifications, s.WorkOrders, s.Playtime)
+                : SavesText.NewGame;
             Text_(g, stats, 13, FontStyle.Bold, ink, top);
-            if (s.RunInProgress) Text_(g, "Facility Run in Progress", 11.5f, FontStyle.Bold, ink, new RectangleF(r.X, r.Y + 146, r.Width, 18));
-            Text_(g, "saved " + s.Saved, 11, FontStyle.Regular, lifted ? Faint : Dim, new RectangleF(r.X, r.Y + 166, r.Width, 18));
+            if (s.RunInProgress) Text_(g, SavesText.RunInProgress, 11.5f, FontStyle.Bold, ink, new RectangleF(r.X, r.Y + 146, r.Width, 18));
+            Text_(g, string.Format(SavesText.CardSaved, s.Saved), 11, FontStyle.Regular, lifted ? Faint : Dim, new RectangleF(r.X, r.Y + 166, r.Width, 18));
         }
         if (drop != null) Text_(g, drop, 12, FontStyle.Bold, Bright, new RectangleF(r.X, r.Y + 12, r.Width, 18));
-        else if (target && ready && over) Text_(g, s.Empty ? "copy here" : "overwrite", 12, FontStyle.Bold, Bright, new RectangleF(r.X, r.Y + 12, r.Width, 18));
-        Text_(g, "Slot " + (i + 1), 27, FontStyle.Bold, ink, new RectangleF(r.X, r.Bottom - 62, r.Width, 40));
+        else if (target && ready && over) Text_(g, s.Empty ? SavesText.DropCopy : SavesText.DropOverwrite, 12, FontStyle.Bold, Bright, new RectangleF(r.X, r.Y + 12, r.Width, 18));
+        Text_(g, string.Format(SavesText.Slot, i + 1), 27, FontStyle.Bold, ink, new RectangleF(r.X, r.Bottom - 62, r.Width, 40));
     }
 
     void DrawButton(Graphics g, Btn b)
@@ -722,37 +825,37 @@ internal sealed class SavesView : Control
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(Zoom, Zoom);
         g.Clear(Bg);
-        Text_(g, "Saves", 26, FontStyle.Bold, Ink, new RectangleF(RowX - 2, 16, 300, 36), StringAlignment.Near);
-        RowTitle(g, PC, PcY - 32, "THIS PC");
-        RowTitle(g, HS, HsY - 32, ventureMode ? "VENTURE" : "QUEST");
+        Text_(g, SavesText.Title, 26, FontStyle.Bold, Ink, new RectangleF(RowX - 2, 16, 300, 36), StringAlignment.Near);
+        RowTitle(g, PC, PcY - 32, SavesText.RowPc);
+        RowTitle(g, HS, HsY - 32, ventureMode ? SavesText.RowVenture : SavesText.RowQuest);
         for (int side = 0; side < 2; side++) for (int i = 0; i < 3; i++) DrawCard(g, side, i);
 
         // between the rows: what to do next, or what stands in the way
         string hint, warn = null;
         if (!loaded) hint = "";
-        else if (ventureMode && dragging) hint = pressSide == HS ? "Let go over a slot of this PC: the save is copied there." : "Let go over another slot of this PC: the two change places. Venture's own saves are not changed.";
-        else if (ventureMode && selSide == PC) hint = "Venture's own saves are not changed: saves are copied from Venture to this PC only.";
-        else if (ventureMode && selSide < 0) hint = "Drag a Venture save onto a slot of this PC to copy it there. Venture's own saves are not changed.";
-        else if (dragging) hint = "Let go over a slot. On the other device the save is copied there; on the same device the two change places.";
-        else if (selSide < 0) hint = "Drag a save onto a slot: on the other device to copy it there, on the same device to swap the two.";
-        else hint = "Slot " + (selSlot + 1) + " on " + SideName(selSide) + " is selected: click a slot on " + SideName(1 - selSide) + " to copy it there.";
-        if (loaded && !ventureMode && !sides[HS].Ready) warn = sides[HS].Problem + "  Connect the Quest with its USB cable, allow USB debugging in the headset, then Refresh.";
-        else if (sides[PC].GameRunning) warn = "The game is running on this PC. Quit it before changing saves.";
-        else if (sides[HS].GameRunning) warn = "The game is open on the headset. Quit it there before changing its saves.";
+        else if (ventureMode && dragging) hint = pressSide == HS ? SavesText.HintVentureDrag : SavesText.HintVentureSwap;
+        else if (ventureMode && selSide == PC) hint = SavesText.HintVentureSelected;
+        else if (ventureMode && selSide < 0) hint = SavesText.HintVenture;
+        else if (dragging) hint = SavesText.HintDragging;
+        else if (selSide < 0) hint = SavesText.Hint;
+        else hint = string.Format(SavesText.HintSelected, SideName(1 - selSide), selSlot + 1);
+        if (loaded && !ventureMode && !sides[HS].Ready) warn = string.Format(SavesText.ConnectQuest, sides[HS].Problem);
+        else if (sides[PC].GameRunning) warn = SavesText.RunningPc;
+        else if (sides[HS].GameRunning) warn = SavesText.RunningQuest;
         var mid = new RectangleF(RowX - 80, PcY + CardH + 4, RowW + 160, HsY - 32 - (PcY + CardH + 4));
         if (warn != null && !dragging) Text_(g, warn, 12.5f, FontStyle.Bold, Amber, mid);
         else Text_(g, hint, 12.5f, FontStyle.Regular, Dim, mid);
 
         buttons.Clear();
         float by = HsY + CardH + 26;
-        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 96, 18, 96, 34), Text = "Back", Act = () => { if (Back != null) Back(); } });
-        buttons.Add(new Btn { R = new RectangleF(RowX, by, 104, 34), Text = "Refresh", Act = Refresh_ });
-        buttons.Add(new Btn { R = new RectangleF(RowX + 114, by, 156, 34), Text = vault ? "Vault: included" : "Vault: not copied", On = vault, Act = () => vault = !vault });
-        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 96 - 10 - 132, 18, 132, 34), Text = ventureMode ? "From Quest" : "From Venture", On = ventureMode, Act = ToggleVenture });
-        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 366, by, 166, 34), Text = "Undo last on PC", Enabled = backupPc, Act = () => Undo(PC) });
-        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 190, by, 190, 34), Text = "Undo last on Quest", Enabled = backupHs && questSide.Ready && !ventureMode, Act = () => Undo(HS) });
+        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 96, 18, 96, 34), Text = SavesText.Back, Act = () => { if (Back != null) Back(); } });
+        buttons.Add(new Btn { R = new RectangleF(RowX, by, 104, 34), Text = SavesText.Refresh, Act = Refresh_ });
+        buttons.Add(new Btn { R = new RectangleF(RowX + 114, by, 156, 34), Text = vault ? SavesText.VaultOn : SavesText.VaultOff, On = vault, Act = () => vault = !vault });
+        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 96 - 10 - 132, 18, 132, 34), Text = ventureMode ? SavesText.FromQuest : SavesText.FromVenture, On = ventureMode, Act = ToggleVenture });
+        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 366, by, 166, 34), Text = SavesText.UndoPc, Enabled = backupPc, Act = () => Undo(PC) });
+        buttons.Add(new Btn { R = new RectangleF(RowX + RowW - 190, by, 190, 34), Text = SavesText.UndoQuest, Enabled = backupHs && questSide.Ready && !ventureMode, Act = () => Undo(HS) });
         foreach (Btn b in buttons) DrawButton(g, b);
-        Text_(g, "Whatever is replaced or moved is backed up on this PC first.", 11, FontStyle.Regular, Dim, new RectangleF(0, by + 42, W, 18));
+        Text_(g, SavesText.Footer, 11, FontStyle.Regular, Dim, new RectangleF(0, by + 42, W, 18));
 
         if (dragging && pressSide >= 0)
         {
@@ -763,8 +866,8 @@ internal sealed class SavesView : Control
                 using (var fill = new SolidBrush(Color.FromArgb(235, 72, 72, 72))) g.FillPath(fill, path);
                 using (var pen = new Pen(Bright, 1.6f)) g.DrawPath(pen, path);
             }
-            Text_(g, "Slot " + (pressSlot + 1), 17, FontStyle.Bold, Ink, new RectangleF(r.X, r.Y + 4, r.Width, 24));
-            Text_(g, pressSide == PC ? "this PC" : ventureMode ? "Venture" : "Quest", 11, FontStyle.Regular, Dim, new RectangleF(r.X, r.Y + 28, r.Width, 16));
+            Text_(g, string.Format(SavesText.Slot, pressSlot + 1), 17, FontStyle.Bold, Ink, new RectangleF(r.X, r.Y + 4, r.Width, 24));
+            Text_(g, pressSide == PC ? SavesText.ThisPc : ventureMode ? SavesText.Venture : SavesText.Quest, 11, FontStyle.Regular, Dim, new RectangleF(r.X, r.Y + 28, r.Width, 16));
         }
 
         if (busy || overTitle != null)

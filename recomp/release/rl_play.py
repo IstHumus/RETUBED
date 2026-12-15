@@ -14,8 +14,10 @@ What it does before handing over to the game folder's own launcher (launch.py, w
   * recomp_player.json points at this folder's own files (the launcher moves game folders): the APK copy in
     <game>\\source, the converted content's footlong.base.1.hdog, the kit tools of this release;
   * recomp/player/hdog.py is installed as the `hdog` module the FMOD key reader imports;
-  * mods (mods.py, off by default): when the player turned them on, winhttp.dll is put beside the game program and
-    two --doorstop-* arguments go after `--`; when they are off, nothing is added (RETUBED's winhttp.dll is removed).
+  * mods (modman.py and mods.py, off by default): when the player turned them on, the enabled Quest mods are compiled
+    (when they changed) and placed in the game's Content, winhttp.dll is put beside the game program, and two
+    --doorstop-* arguments go after `--`; when they are off, nothing is added (RETUBED's winhttp.dll and the Quest
+    mods' modules are removed).
 Then launch.py runs in this process: it derives the FMOD bank key in memory and passes it to the player in the
 player's environment only (never on a command line, never printed or written), and returns the game's exit code.
 --debug (Play (Debug): the window's Play with Shift held): the game writes its detailed log and this script records
@@ -28,6 +30,7 @@ OpenXR shutdown did not come back, see vr_lost), 1 the game folder is incomplete
 """
 import json
 import os
+import re
 import runpy
 import sys
 import time
@@ -64,10 +67,25 @@ def top_folder(converter=CONVERTER):
     return app
 
 
+BASE_PART = re.compile(r'^footlong\.base(\.\d+)?\.hdog$', re.I)
+
+
+def base_part(hdog, path):
+    """is this content file a part of the game's own footlong.base module: named so, and (when its catalog can be read)
+    of that namespace. Mod modules, the pre-order pack, and converted Quest modules never are."""
+    if not BASE_PART.match(os.path.basename(path)):
+        return False
+    try:
+        return hdog.catalog(path)[0].get('ModuleNamespace') == 'footlong.base'
+    except Exception:  # noqa: BLE001  (a part whose catalog is not at its start, or is larger: its name says it)
+        return True
+
+
 def bank_container(game):
     """The converted content part that holds the FMOD banks unchanged (the key reader needs four bytes of one). Which
     of the parts that is depends on where the converter's 4 GiB split falls: it was footlong.base.1.hdog for v200584
-    and footlong.base.2.hdog for v200596, so it is looked up, not named."""
+    and footlong.base.2.hdog for v200596, so it is looked up, not named. Only the game's own base parts are looked at:
+    a mod's module (Quest mods are placed in the same folder) can never be taken for it."""
     folder = os.path.join(os.path.abspath(game), 'Content')
     sys.path.insert(0, os.path.join(CONVERTER, 'recomp', 'player'))
     try:
@@ -76,6 +94,8 @@ def bank_container(game):
             if not fn.endswith('.hdog'):
                 continue
             path = os.path.join(folder, fn)
+            if not base_part(hdog, path):
+                continue
             try:
                 if any(e['fourcc'] == 'FMBK' and e['size'] >= 4096 for e in hdog.manifest(path)):
                     return path
@@ -150,17 +170,25 @@ def key_check(game):
 
 
 def mods_start(data, game, argv):
-    """Optional mods (mods.py; off by default, the window's Options turns them on). On: winhttp.dll (UnityDoorstop)
-    is put beside the game program and BepInEx is named to it with two arguments after `--` (launch.py passes what
-    follows `--` to the game as is). Off: a winhttp.dll RETUBED put there is taken away and argv is returned as it
-    came, so the game's command line is the same as without mods. Never the reason the game does not start."""
+    """Optional mods (off by default; the window's Mods page turns them on). modman.start: the enabled Quest mods are
+    compiled when their set changed and placed in the game's Content (or taken out), then mods.start: winhttp.dll
+    (UnityDoorstop) is put beside the game program and BepInEx is named to it with two arguments after `--` (launch.py
+    passes what follows `--` to the game as is). Off: a winhttp.dll RETUBED put there and the Quest modules are taken
+    away and argv is returned as it came, so the game's command line is the same as without mods. Never the reason the
+    game does not start (without modman.py, mods.py alone does the BepInEx part as before)."""
     if any(x in argv for x in ('--check', '--help', '-h', '/?')):
         return argv
+    say = lambda msg: log(msg, also_stderr=False)  # noqa: E731
     try:
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
-        import mods
-        extra = mods.start(data, game, lambda msg: log(msg, also_stderr=False))
+        try:
+            import modman
+            extra = modman.start(data, game, say)
+        except ImportError as e:
+            say(f'mods: the mod manager is not here ({e}); BepInEx only')
+            import mods
+            extra = mods.start(data, game, say)
     except Exception as e:  # noqa: BLE001
         log(f'mods: not used ({e.__class__.__name__}: {e})', also_stderr=False)
         return argv
@@ -174,7 +202,8 @@ def mods_hint(data, code):
     try:
         import mods
         if code and mods.is_on(data):
-            log('Mods are on. If the game does not start or stops, turn mods off in Options and try again.')
+            import modman
+            log(modman.T('play_hint'))
     except Exception:  # noqa: BLE001
         pass
 

@@ -33,7 +33,19 @@ With --saves, quest, venture and pick also bring over the saves the Venture emul
   set --updates on|off    the update setting
   mods on|off [--source S]
                           the Mods switch (mods.py): on downloads BepInEx once and unpacks it into <data>\\mods; off
-                          leaves it there unused. --source (tests): another address or a local file for the zip
+                          leaves it there unused (and takes the Quest mods' modules out of the game). --source (tests):
+                          another address or a local file for the zip
+  mods list               every mod, BepInEx plugins and Quest mods (modman.py): "items", one per mod
+  mods install PATH [...] install mod files (.dll, .zip, .h3mod, .hdog); an installed mod of the same id is replaced
+  mods uninstall|enable|disable ID
+                          one mod, by its id from the list ("bepinex:<guid>", "quest:<id>")
+  mods move ID up|down    a Quest mod one place up or down in the load order (lower in the list wins when two
+                          Quest mods change the same thing)
+  mods option ID OPTION on|off
+                          one option of a Quest mod (ticking one turns the mod on too, as on the Quest)
+  mods kind PATH [...]    what dropped files are (a RETUBED release, a mod, ...): "files"
+  mods prepare            compile and place the enabled Quest mods now (the window does it before Play when "pending")
+Every mods command's result has "mods" (the block status gives) and, but for kind, "items" (the list).
 quest, pick and build also take --updates on|off (the window's first page asks it once, with the setup).
 
 What is printed (ASCII JSON, one object per line):
@@ -60,11 +72,62 @@ sys.path.insert(0, RECOMP)
 import first_run as FR  # noqa: E402
 import headset as H  # noqa: E402
 import mods as M  # noqa: E402
+import modman as MM  # noqa: E402
 import rl_build as RB  # noqa: E402
 import rl_play as RP  # noqa: E402
 import update as U  # noqa: E402
 
 OUT = None      # tests: a list that collects the objects instead of stdout
+
+# ------------------------------------------------------------------------------------------------- what the player reads
+# gui.py's own sentences that reach the window (its messages and notes), in one table so they can be reworded without
+# touching the code: TEXT[key] = (where it appears and what its {placeholders} are; the text). The mod manager's are in
+# modman.py, TEXT; the window's own in recomp/release/launcher/*.cs. Lines of headset.py, update.py, and rl_build.py are
+# shown as those print them.
+TEXT = {
+    'note_no_quest_saves': ('setup page, after the copy from the Quest (a note on the next page)', 'Your Quest has no saves yet.'),
+    'note_quest_saves': ('the same', 'Your Quest saves were brought over.'),
+    'note_saves_not_brought': ('the same, when they could not be', 'Your saves were not brought over. Use Saves to bring them later.'),
+    'note_venture_taken': ('the same, Venture saves whose slots hold saves on this PC', 'Your Venture saves were not brought over. Those slots already have saves on this PC. Use Saves to replace them.'),
+    'note_venture_saves': ('the same', 'Your Venture saves were brought over.'),
+    'quest_game': ('"The game on your Quest is another version" message: the start of headset.py\'s line about the game ("Game: ...")', 'The game on your Quest: '),
+    'not_copied': ('"The game files were not copied" message', 'The game files could not be copied from the Quest.'),
+    'venture_missing': ('"The game was not found in Venture" message', 'The game files were not found in Venture on this PC.'),
+    'venture_looked': ('the same; {folders}: the folders looked in', 'Looked in {folders}.'),
+    'venture_hint': ('the same', 'Install the game in Venture and start it once. If Venture keeps its games in another folder, press From this PC... and choose it.'),
+    'pick_not_game': ('"The game files were not found" message: a file that is neither; {path}: it, {apk}, {content}: the two file names', '{path} is not {apk} or {content}.'),
+    'pick_nothing': ('the same; {path}: what was chosen', 'There is nothing at {path}.'),
+    'pick_no_apk': ('the same; {name}: the game\'s file name', '{name} was not found there.'),
+    'pick_no_content': ('the same; {name}: the content file\'s name', '{name} was not found there. It is about 2.8 GB.'),
+    'pick_hint': ('the same', 'Choose the folder that has both files. From my Quest gets them for you.'),
+    'logs_too_large': ('"The logs were not zipped" message; {mb}: the limit', 'Even the newest session is over {mb} MB zipped. Open the log folder in Options and send its newest files.'),
+    'logs_not_written': ('the same; {error}: Windows\' reason', 'The zip could not be written. {error}'),
+    'dlc_wrong_file': ('"That did not work" message: a file that is not the pre-order DLC; {file}: it, {names}: the right file name', '{file} is not the pre-order DLC file. That file is named {names}.'),
+    'dlc_other_version': ('the same: the pre-order DLC of another game version; {build}: the build RETUBED converts', 'That pre-order DLC file is for another game version. RETUBED needs build {build}. Update the game it came from, then choose it again.'),
+    'dlc_not_copied': ('the same; {error}: Windows\' reason', 'The file could not be copied. {error}'),
+    'dlc_no_files': ('the same: the game files are gone', 'The game files are no longer on this PC.'),
+    'dlc_no_files_hint': ('the same', 'Use Restart setup in Options. The pre-order DLC comes along then.'),
+    'dlc_in_venture': ('"Pre-order DLC not found" message, what was looked at', 'Found in Venture.'),
+    'dlc_not_in_venture': ('the same', 'Not in Venture.'),
+    'dlc_no_venture_game': ('the same', 'The game is not in Venture on this PC.'),
+    'dlc_venture_unreadable': ('the same', 'Venture could not be read.'),
+    'dlc_on_quest': ('the same', 'Found on your Quest.'),
+    'dlc_not_on_quest': ('the same', 'Not on your Quest.'),
+    'dlc_quest_unconnected': ('the same, when headset.py gives no reason', 'Your Quest is not connected.'),
+    'dlc_quest_not_copied': ('the same', 'Could not copy it from your Quest.'),
+    'build_no_files': ('"There is a problem with your game files" message', 'The game files to build from are missing.'),
+    'build_code': ('"The build stopped" message, when the build said nothing; {code}: its exit code', 'The build stopped with code {code}.'),
+    'newest': ('"No newer version" message; {version}: this one', 'Version {version} is the newest.'),
+    'stopped': ('a message after Stop', 'Stopped.'),
+    'unexpected': ('"Something went wrong" message; {error}: what Python said', 'Something unexpected went wrong. {error}'),
+    'unexpected_report': ('the same; {path}: the file with the details', 'Report it on the project page with {path}.'),
+}
+
+
+def T(key, **values):
+    """the player's text for key, with its {placeholders} filled in"""
+    return TEXT[key][1].format(**values)
+
 
 
 def emit(e, **kw):
@@ -188,7 +251,7 @@ def status(data, start=False):
         'addons_on': not H.addons_off(),
         'build_minutes': FR.BUILD_MINUTES,
         'logs': os.path.join(data, 'logs'),
-        'mods': M.view(data),
+        'mods': MM.view(data),
     }
 
 
@@ -239,15 +302,15 @@ def bring_saves(setup, a, serial):
         code = H.cmd_import(FR.headset_args(adb=a.adb, serial=serial, all=True, yes=True, vault=True, glob=False))
     except H.Fail as e:
         if e.code == H.EXIT_NOTHING:
-            emit('note', text='Your Quest has no saves of the game yet.')
+            emit('note', text=T('note_no_quest_saves'))
             return
         line(*e.lines)
         code = e.code
     if code == H.EXIT_OK:
         setup.save_state(saves='imported')
-        emit('note', text='Your saves were brought over from the Quest.')
+        emit('note', text=T('note_quest_saves'))
     else:
-        emit('note', text='Your saves were not brought over. "Saves" in this window does it when you like.')
+        emit('note', text=T('note_saves_not_brought'))
 
 
 def bring_venture(a):
@@ -260,14 +323,13 @@ def bring_venture(a):
         if e.code != H.EXIT_NOTHING:
             line(*e.lines)
         else:
-            emit('note', text='Your Venture saves were not brought over: those slots already hold saves on this PC. '
-                              '"Saves" in this window can replace them.')
+            emit('note', text=T('note_venture_taken'))
         return
     except OSError as e:
         line(f'Venture saves not read: {e}')
         return
     if code == H.EXIT_OK:
-        emit('note', text='Your saves from Venture were brought over.')
+        emit('note', text=T('note_venture_saves'))
 
 
 def cmd_quest(a):
@@ -282,10 +344,10 @@ def cmd_quest(a):
             line(*lines)
             return result(False, H.EXIT_NOT_INSTALLED if not info['installed'] else H.EXIT_BUILD, why='game',
                           wrong_build=bool(info['installed']),
-                          lines=[re.sub(r'^Game: ', 'The game on your Quest: ', ln) for ln in lines])
+                          lines=[re.sub(r'^Game: ', T('quest_game'), ln) for ln in lines])
         code = H.cmd_extract(FR.headset_args(adb=a.adb, serial=adb.serial, out=setup.files_dir, yes=True))
         if code != H.EXIT_OK:
-            return result(False, code, why='copy', lines=['The game files could not be copied from the Quest.'])
+            return result(False, code, why='copy', lines=[T('not_copied')])
         apk, content = setup.default_files()
         setup.save_state(files={'apk': apk, 'content': content})
         if a.saves:
@@ -298,7 +360,7 @@ def cmd_quest(a):
     except H.Fail as e:
         line(*e.lines)
         return result(False, e.code, why='headset' if e.code in (H.EXIT_NO_DEVICE, H.EXIT_NO_ADB) else 'copy',
-                      lines=[ln.strip() for ln in e.lines] or ['The game files could not be copied from the Quest.'])
+                      lines=[ln.strip() for ln in e.lines] or [T('not_copied')])
     finally:
         H.Adb.stop_started_server()
 
@@ -339,12 +401,8 @@ def cmd_venture(a):
     progress('Looking for the game in Venture...')
     apk, content = H.venture_game_files()
     if not apk or not content:
-        missing = ' and '.join(w for w, got in (('the game (an .apk file)', apk), (f'the content file ({H.CONTENT_NAME})', content))
-                               if not got)
-        return result(False, lines=[f'Not found in Venture on this PC: {missing}.',
-                                    'Looked in: ' + ', '.join(H.venture_roots()) + '.',
-                                    'In Venture, install the game and start it once so it downloads everything. If Venture '
-                                    'keeps its games in another folder, press "From this PC..." and choose that folder.'])
+        return result(False, lines=[T('venture_missing'), T('venture_looked', folders=', '.join(H.venture_roots())),
+                                    T('venture_hint')])
     line(f'In Venture: {apk}', f'and {content}')
     for n, p in H.addons_beside(content, addons_dir(a.data)).items():
         line(f'with {H.ADDONS[n]["label"]}: {p}')
@@ -371,22 +429,19 @@ def cmd_pick(a):
             elif k == 'content':
                 content = content or p
             else:
-                return result(False, lines=[f'{p} is neither the game (an .apk file) nor the content file '
-                                            f'({H.CONTENT_NAME}).'])
+                return result(False, lines=[T('pick_not_game', path=p, apk=H.APK_NAME, content=H.CONTENT_NAME)])
             near.append(os.path.dirname(p))
         else:
-            return result(False, lines=[f'There is nothing at {p}.'])
+            return result(False, lines=[T('pick_nothing', path=p)])
     for d in near:                       # one of the two was given: the other is usually beside it
         if apk and content:
             break
         fa, fc = FR.find_in(d, depth=2)
         apk, content = apk or fa, content or fc
-    missing = [what for what, got in ((f'the game ({H.APK_NAME})', apk),
-                                      (f'the content file ({H.CONTENT_NAME}, about 2.8 GB)', content)) if not got]
+    missing = [what for what, got in ((T('pick_no_apk', name=H.APK_NAME), apk),
+                                      (T('pick_no_content', name=H.CONTENT_NAME), content)) if not got]
     if missing:
-        return result(False, lines=['Not found there: ' + ' and '.join(missing) + '.',
-                                    'Choose the folder that holds both files. They come from your Quest: '
-                                    '"From my Quest" gets them for you.'])
+        return result(False, lines=missing + [T('pick_hint')])
     setup.save_state(files={'apk': apk, 'content': content})
     if a.saves:
         hook_headset()
@@ -483,6 +538,60 @@ def log_sessions(data, game_logs=None, crashes=None):
     return sorted(sessions, key=lambda s: -s['when'])
 
 
+GPU_MEM_START = re.compile(r'\[Recomp\] Graphics memory: .*? with (\d+) MB\.')          # RecompGpuMemory.Boot (0.2.12)
+GPU_MEM_FULL = re.compile(r'\[Recomp\] Graphics memory is full\. The game uses (\d+) MB of its (\d+) MB budget')
+ENGINE_CARD = re.compile(r'\[D3D12 Device Filter\] Graphics Memory: (\d+) MB')         # the engine's own, every release
+ENGINE_LOW = re.compile(r'Vulkan - Suboptimal memory type used for \w+ because of low memory')
+
+
+def graphics_memory_facts(path, most=200_000_000):
+    """What an engine log says about the graphics card's memory: {'card_mb', 'start' (the game's start line seen),
+    'full' ((used MB, budget MB) of its one-time "Graphics memory is full" line, or None), 'low' (the engine's own
+    low-memory messages)}, or None when the file cannot be read"""
+    facts = {'card_mb': None, 'start': False, 'full': None, 'low': 0}
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            read = 0
+            for line in f:
+                read += len(line)
+                if read > most:
+                    break
+                if '[Recomp] Graphics memory' in line:
+                    m = GPU_MEM_START.search(line)
+                    if m:
+                        facts['start'] = True
+                        facts['card_mb'] = int(m.group(1))
+                    elif facts['full'] is None:
+                        m = GPU_MEM_FULL.search(line)
+                        if m:
+                            facts['full'] = (int(m.group(1)), int(m.group(2)))
+                elif 'Graphics Memory' in line and not facts['start']:
+                    m = ENGINE_CARD.search(line)
+                    if m:
+                        facts['card_mb'] = int(m.group(1))
+                elif 'because of low memory' in line and ENGINE_LOW.search(line):
+                    facts['low'] += 1
+    except OSError:
+        return None
+    return facts
+
+
+def graphics_memory_about(files):
+    """about.txt's line for a session: the card's memory size and whether the game said it was full (None: no engine log)"""
+    engine = [p for p, z in files if re.match(r'^engine/player_\d{8}_\d{6}\.log$', z)]
+    facts = graphics_memory_facts(engine[0]) if engine else None
+    if facts is None:
+        return None
+    card = f'{facts["card_mb"]} MB card.' if facts['card_mb'] else 'card size not in the log.'
+    if facts['full']:
+        full = f'The game said it was full: yes, at {facts["full"][0]} of {facts["full"][1]} MB.'
+    elif facts['start']:
+        full = 'The game said it was full: no.'
+    else:
+        full = 'The game said it was full: not checked by this release.'
+    return f'    Graphics memory: {card} {full} Engine low-memory messages: {facts["low"]}.'
+
+
 def cmd_logs(a):
     """"Zip my logs": the last LOGS_SESSIONS play sessions and the newest setup log as one zip at --out, to send with
     a report. The zip stays under LOGS_MAX_BYTES: when it would not, the oldest sessions are left out one by one (and
@@ -506,6 +615,7 @@ def cmd_logs(a):
     always += M.log_files(a.data)                                  # BepInEx's LogOutput.log, when mods were used
     rel = release_here()
     limit = a.max_bytes or LOGS_MAX_BYTES
+    gpu_mem = {id(s): graphics_memory_about(s['files']) for s in sessions}     # read once, not per zip attempt
 
     def build(keep, tail=None):
         buf = io.BytesIO()
@@ -515,9 +625,11 @@ def cmd_logs(a):
                      f'Zipped {time.strftime("%Y-%m-%d %H:%M:%S")}',
                      f'Play sessions in this zip: {len(keep)} (the last {LOGS_SESSIONS} are taken; '
                      f'{len(sessions) - len(keep)} left out to stay under {limit // 1000000} MB)', '']
-            about += M.about_lines(a.data) + ['']
+            about += MM.about_lines(a.data) + ['']
             for i, s in enumerate(keep, 1):
                 about.append(f'session {i}: started {time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(s["when"]))}')
+                if gpu_mem.get(id(s)):
+                    about.append(gpu_mem[id(s)])
                 for p, name in s['files']:
                     about.append(f'    {name}' + (' (shortened: see its "shortened for the zip" line)' if trimmed(p, name, tail) else ''))
             z.writestr('about.txt', '\n'.join(about) + '\n')
@@ -546,14 +658,13 @@ def cmd_logs(a):
         if len(blob) < limit:
             break
     if len(blob) >= limit:
-        return result(False, lines=[f'Even the newest session alone is larger than {limit // 1000000} MB zipped. '
-                                    'Send the newest files of the log folder by hand (Options, Open the log folder).'])
+        return result(False, lines=[T('logs_too_large', mb=limit // 1000000)])
     try:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         with open(a.out, 'wb') as f:
             f.write(blob)
     except OSError as e:
-        return result(False, lines=[f'The zip could not be written: {e}'])
+        return result(False, lines=[T('logs_not_written', error=e)])
     line(f'logs: {len(keep)} of {len(sessions)} sessions, {len(blob)} bytes -> {a.out}')
     return result(True, path=os.path.abspath(a.out), size=len(blob), sessions=len(keep), found=len(sessions),
                   dropped=len(sessions) - len(keep), wanted=LOGS_SESSIONS, limit_mb=limit // 1000000,
@@ -691,17 +802,14 @@ def cmd_addons(a):
     if a.file:
         name = os.path.basename(a.file).lower()
         if name not in H.ADDONS or not os.path.isfile(a.file):
-            return result(False, lines=[f'{a.file} is not the pre-order pack. Its file is named {", ".join(sorted(H.ADDONS))}.'])
+            return result(False, lines=[T('dlc_wrong_file', file=a.file, names=', '.join(sorted(H.ADDONS)))])
         try:
             if not take(name, a.file, 'chosen', None):
-                return result(False, lines=['That file is another version of the pre-order pack than this RETUBED converts '
-                                            f'(game build {H.SUPPORTED.get("build") or "?"}). Update the game where the '
-                                            'file came from, then choose it again.'])
+                return result(False, lines=[T('dlc_other_version', build=H.SUPPORTED.get('build') or '?')])
         except OSError as e:
-            return result(False, lines=[f'The file could not be copied: {e}'])
+            return result(False, lines=[T('dlc_not_copied', error=e)])
     elif not files:
-        return result(False, need_files=True, lines=['The game files this game was built from are not here any more.',
-                                                     'Use "Set up the game again": the pre-order pack comes along then.'])
+        return result(False, need_files=True, lines=[T('dlc_no_files'), T('dlc_no_files_hint')])
     else:
         if missing():                                   # Venture on this PC
             try:
@@ -710,10 +818,11 @@ def cmd_addons(a):
                 for n in missing():
                     if n in vhave:
                         take(n, vhave[n], 'in Venture')
-                looked.append('Venture: ' + ('found there.' if vhave else 'not there.' if vcontent
-                                             else 'the game is not in Venture on this PC.'))
+                looked.append(T('dlc_in_venture') if vhave else T('dlc_not_in_venture') if vcontent
+                              else T('dlc_no_venture_game'))
             except OSError as e:
-                looked.append(f'Venture: could not be read ({e}).')
+                line(f'Venture could not be read: {e}')
+                looked.append(T('dlc_venture_unreadable'))
         if missing():                                   # the connected Quest
             try:
                 progress('Looking for your Quest...')
@@ -726,11 +835,12 @@ def cmd_addons(a):
                         found = True
                         progress('Copying ' + H.ADDONS[n]['label'] + ' from your Quest...')
                         take(n, None, 'on the Quest', lambda tmp, r=remote, n=n: adb.pull(r, tmp, adb.size(r), H.ADDONS[n]['label']))
-                looked.append('Quest: ' + ('found there.' if found else 'not there.'))
+                looked.append(T('dlc_on_quest') if found else T('dlc_not_on_quest'))
             except H.Fail as e:
-                looked.append('Quest: ' + (e.lines[0].strip() if e.lines else 'not connected.'))
+                looked.append(e.lines[0].strip() if e.lines else T('dlc_quest_unconnected'))
             except OSError as e:
-                looked.append(f'Quest: could not be copied ({e}).')
+                line(f'Quest copy failed: {e}')
+                looked.append(T('dlc_quest_not_copied'))
             finally:
                 H.Adb.stop_started_server()
     now = sorted(H.addons_beside(content, kept))
@@ -748,7 +858,7 @@ def cmd_build(a):
         files = files_now(setup, build_state(a.data)[1])
         if not files:
             return result(False, RB.EXIT['wrong_input'], need_files=True,
-                          lines=['The game files to build from are not here (any more).'])
+                          lines=[T('build_no_files')])
         apk, content = files[:2]
     try:
         os.remove(os.path.join(a.data, 'update', U.ACCEPTED))      # said once
@@ -791,7 +901,7 @@ def cmd_build(a):
         # apk / content: the files that were refused, for the window's bypass (build --any-build --apk --content)
         return result(False, rc, need_files=True, lines=wrong, wrong_build=wrong_build, apk=apk, content=content)
     return result(False, rc, log=FR.newest_log(a.data),
-                  lines=said[-3:] or [f'The build stopped (code {rc}).'])
+                  lines=said[-3:] or [T('build_code', code=rc)])
 
 
 # ------------------------------------------------------------------------------------------------- a newer RETUBED
@@ -813,7 +923,7 @@ def cmd_check(a):
         return result(True, offer=U.offer_view(offer, have), last_check=now)
     if os.path.exists(path):
         os.remove(path)
-    return result(True, offer=None, last_check=now, lines=[f'This is the newest version ({have.get("version", "?")}).'])
+    return result(True, offer=None, last_check=now, lines=[T('newest', version=have.get('version', '?'))])
 
 
 def cmd_update(a):
@@ -838,25 +948,89 @@ def cmd_update(a):
 
 
 # ------------------------------------------------------------------------------------------------- mods
+def mods_result(ok, data, **kw):
+    """a mods command's result: the status block and the list"""
+    rows = MM.list_mods(data)
+    return result(ok, mods=MM.view(data, rows), items=rows, **kw)
+
+
 def cmd_mods(a):
-    """Options > "Mods (BepInEx)" (mods.py). on: BepInEx is downloaded from its release page the first time (checked
-    against its pin) and unpacked into <data>\\mods; mods stay off when that does not work. off: the state says so and
-    RETUBED's winhttp.dll leaves the game folder; BepInEx and the plugins stay for later."""
+    """The window's Mods page (modman.py; mods.py for the switch itself).
+    on: BepInEx is downloaded from its release page the first time (checked against its pin) and unpacked into
+    <data>\\mods; mods stay off when that does not work. off: the state says so, RETUBED's winhttp.dll leaves the game
+    folder, and the Quest mods' modules leave its content; BepInEx and every mod stay for later.
+    list, install, uninstall, enable, disable, kind, prepare: see the top of this file."""
+    data, args = a.data, list(a.args or [])
+    if a.state in ('on', 'off') and args:
+        return result(False, lines=[f'mods {a.state} takes no more arguments.'])
     if a.state == 'off':
-        removed = M.disable(a.data)
+        removed = MM.switch_off(data)
         line(f'mods off; winhttp.dll removed from the game folder: {removed}')
-        return result(True, mods=M.view(a.data))
-    progress(f'Getting BepInEx {M.PIN["version"]}...')
-    try:
-        got = M.enable(a.data, a.source, lambda done, total: progress(
-            f'Downloading BepInEx {M.PIN["version"]}', int(min(done, total) * 100 / total) if total else None))
-    except M.Stop as e:
-        line(str(e) + (f' ({e.__cause__.__class__.__name__}: {e.__cause__})' if e.__cause__ else ''))
-        return result(False, mods=M.view(a.data), lines=[str(e)])
-    line(f'mods on: BepInEx {M.PIN["version"]} in {M.bepinex_dir(a.data)}'
-         + (f', downloaded from {M.source_of(a.source)}' if got['downloaded'] else ', already here')
-         + ('; BepInEx.cfg written' if got['config'] else ''))
-    return result(True, mods=M.view(a.data), downloaded=got['downloaded'])
+        return mods_result(True, data)
+    if a.state == 'on':
+        progress(MM.T('progress_getting_bepinex', version=M.PIN['version']))
+        try:
+            got = M.enable(data, a.source, lambda done, total: progress(
+                MM.T('progress_downloading_bepinex', version=M.PIN['version']),
+                int(min(done, total) * 100 / total) if total else None))
+        except M.Stop as e:
+            line(str(e) + (f' ({e.__cause__.__class__.__name__}: {e.__cause__})' if e.__cause__ else ''))
+            return mods_result(False, data, lines=[str(e)])
+        line(f'mods on: BepInEx {M.PIN["version"]} in {M.bepinex_dir(data)}'
+             + (f', downloaded from {M.source_of(a.source)}' if got['downloaded'] else ', already here')
+             + ('; BepInEx.cfg written' if got['config'] else ''))
+        return mods_result(True, data, downloaded=got['downloaded'])
+    if a.state == 'list':
+        return mods_result(True, data)
+    if a.state == 'kind':
+        return result(True, files=[MM.what(p) for p in args], mods=MM.view(data))
+    if a.state == 'install':
+        if not args:
+            return result(False, lines=['Name the mod files to install.'])
+        ids, said, ok, refused = [], [], True, 0
+        for n, path in enumerate(args, 1):
+            name = os.path.basename(path.rstrip('\\/'))
+            what = MM.T('progress_installing_n', file=name, n=n, total=len(args)) if len(args) > 1 else \
+                MM.T('progress_installing', file=name)
+            progress(what + '...')
+            got = MM.install(data, path, lambda done, total, what=what: progress(
+                what, int(min(done, total) * 100 / total) if total else None))
+            ids += got['ids']
+            said += got['lines']
+            ok = ok and got['ok']
+            refused += 0 if got['ok'] else 1
+            line(*got['lines'])
+        # refused: how many files were not installed (the window's one-line summary counts them)
+        return mods_result(ok, data, installed=ids, lines=said, refused=refused)
+    if a.state in ('uninstall', 'enable', 'disable'):
+        if len(args) != 1:
+            return result(False, lines=[f'mods {a.state} takes one mod id.'])
+        try:
+            got = MM.uninstall(data, args[0]) if a.state == 'uninstall' else \
+                MM.set_enabled(data, args[0], a.state == 'enable')
+        except MM.Refuse as e:
+            line(str(e))
+            return mods_result(False, data, lines=[str(e)])
+        line(got['line'])
+        return mods_result(True, data, id=got['id'], lines=[got['line']])
+    if a.state in ('move', 'option'):
+        want = (2, ('up', 'down')) if a.state == 'move' else (3, ('on', 'off'))
+        if len(args) != want[0] or args[-1] not in want[1]:
+            return result(False, lines=[f'mods {a.state} takes: ID ' + ('up|down' if a.state == 'move' else 'OPTION on|off') + '.'])
+        try:
+            got = MM.move(data, args[0], args[1]) if a.state == 'move' else MM.set_option(data, args[0], args[1], args[2] == 'on')
+        except MM.Refuse as e:
+            line(str(e))
+            return mods_result(False, data, lines=[str(e)])
+        line(got['line'])
+        return mods_result(True, data, id=got['id'], lines=[got['line']])
+    if a.state == 'prepare':
+        progress(MM.T('progress_preparing'))
+        got = MM.prepare(data, progress=lambda pct, text: progress(text, pct), log=line)
+        q = got['quest']
+        return mods_result(got['ok'], data, modules=len(q.get('modules') or []), compiled=bool(q.get('compiled')),
+                           lines=q.get('problems') or [])
+    return result(False, lines=[f'Unknown mods command: {a.state}.'])
 
 
 # ------------------------------------------------------------------------------------------------- main
@@ -897,7 +1071,10 @@ def parser():
     add('check', cmd_check).add_argument('--feed')
     add('set', cmd_set)
     p = add('mods', cmd_mods)
-    p.add_argument('state', choices=('on', 'off'))
+    p.add_argument('state', choices=('on', 'off', 'list', 'install', 'uninstall', 'enable', 'disable', 'move', 'option', 'kind',
+                                     'prepare'))
+    p.add_argument('args', nargs='*', help='install, kind: files; uninstall, enable, disable: a mod id; move: ID up|down; '
+                                           'option: ID OPTION on|off')
     p.add_argument('--source', help='tests: another address or a local file for the BepInEx zip')
     return ap
 
@@ -916,16 +1093,16 @@ def main(argv=None):
             apply_setting(a)
         return a.fn(a)
     except KeyboardInterrupt:
-        return result(False, RB.EXIT['stopped'], lines=['Stopped.'])
+        return result(False, RB.EXIT['stopped'], lines=[T('stopped')])
     except Exception as e:  # noqa: BLE001
         import traceback
-        lines = [f'Something unexpected went wrong: {e.__class__.__name__}: {e}']
+        lines = [T('unexpected', error=f'{e.__class__.__name__}, {e}')]
         try:
             os.makedirs(os.path.join(a.data, 'logs'), exist_ok=True)
             p = os.path.join(a.data, 'logs', 'window_' + time.strftime('%Y%m%d_%H%M%S') + '.log')
             with open(p, 'w', encoding='utf-8') as f:
                 f.write(traceback.format_exc())
-            lines.append(f'Details: {p}. Report it on the project page with that file.')
+            lines.append(T('unexpected_report', path=p))
         except OSError:
             pass
         line(*lines)

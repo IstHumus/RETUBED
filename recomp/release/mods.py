@@ -1,7 +1,8 @@
 """RETUBED mods: optional BepInEx 5 support, off by default.
 
-The window's Options has the switch ("Mods (BepInEx)"); gui.py `mods on|off` does the work, and rl_play.py asks
-start() what the game start needs. With mods off (the default, and whenever this folder has no mods state) nothing
+The window's Mods page has the switch ("Mods on"); gui.py `mods on|off` does the work, and rl_play.py asks start()
+(through modman.start, which prepares the Quest mods first) what the game start needs. The mods themselves (installing,
+turning one on or off, the list) are modman.py's. With mods off (the default, and whenever this folder has no mods state) nothing
 changes anywhere: no file beside the game program, the same command line as without this module.
 
 Turning mods on the first time downloads the official BepInEx release named in PIN from its own release page on
@@ -76,6 +77,13 @@ Enabled = true
 
 class Stop(Exception):
     """mods could not be turned on: the message says why, in a sentence for the window"""
+
+
+def T(key, **values):
+    """the player's text: modman.TEXT, the one table of the mod manager's sentences (imported when needed: modman
+    imports this module)"""
+    import modman
+    return modman.T(key, **values)
 
 
 # ------------------------------------------------------------------------------------------------- where things are
@@ -195,15 +203,13 @@ def fetch(data, source=None, progress=None):
                     if done > PIN['size']:
                         break
     except (OSError, ValueError) as e:
-        raise Stop('BepInEx could not be downloaded from its release page. Check the internet connection and try '
-                   'again. Mods stay off.') from e
+        raise Stop(T('bepinex_no_download')) from e
     size = os.path.getsize(part)
     if size < PIN['size']:
-        raise Stop('The download of BepInEx is incomplete. Try again: it continues where it stopped. Mods stay off.')
+        raise Stop(T('bepinex_incomplete'))
     if size != PIN['size'] or sha256_file(part) != PIN['sha256']:
         os.remove(part)
-        raise Stop(f'The downloaded file is not the BepInEx {PIN["version"]} release RETUBED expects (its SHA-256 '
-                   'differs). It was deleted. Mods stay off.')
+        raise Stop(T('bepinex_wrong_file', version=PIN['version']))
     os.replace(part, dst)
     return dst, True
 
@@ -237,7 +243,7 @@ def unpack(zpath, data):
     if not os.path.isfile(os.path.join(new, 'core', 'BepInEx.Preloader.dll')) or \
             not os.path.isfile(os.path.join(new, 'doorstop', PROXY)):
         shutil.rmtree(new, ignore_errors=True)
-        raise Stop('The BepInEx zip does not hold what RETUBED needs (BepInEx.Preloader.dll, winhttp.dll). Mods stay off.')
+        raise Stop(T('bepinex_zip_lacks'))
     for part, dest in ((os.path.join(new, 'core'), os.path.join(bepinex_dir(data), 'core')),
                        (os.path.join(new, 'doorstop'), os.path.dirname(kept_proxy(data)))):
         if os.path.isdir(dest):
@@ -267,8 +273,7 @@ def enable(data, source=None, progress=None):
         try:
             unpack(zpath, data)
         except (OSError, zipfile.BadZipFile) as e:
-            raise Stop(f'BepInEx could not be unpacked into {folder(data)}. Close the game if it is running, '
-                       'then try again. Mods stay off.') from e
+            raise Stop(T('bepinex_unpack_failed', folder=folder(data))) from e
         save_state(data, bepinex=PIN['version'])
     try:
         for sub in ('plugins', 'patchers', 'config'):
@@ -276,7 +281,7 @@ def enable(data, source=None, progress=None):
         config = write_config(data)
         save_state(data, on=True, bepinex=PIN['version'], changed=time.time())
     except OSError as e:
-        raise Stop(f'The mods folder {folder(data)} could not be written. Mods stay off.') from e
+        raise Stop(T('bepinex_not_writable', folder=folder(data))) from e
     return {'downloaded': downloaded, 'config': config}
 
 

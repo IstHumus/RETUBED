@@ -28,6 +28,9 @@ namespace PortTest
     // for a controller without finger sensors SteamVR estimates the joints from the same trigger, grip and thumb
     // touches the Quest hand is made of), 2 only hands holding an Index controller (the rule before 0.2.2).
     // Held items are not affected (their hand is the item's own grab pose, as on Quest).
+    // PlayStation VR2 Sense controllers (RecompSenseThumb): their hands go through this source in every mode, the thumb
+    // resting on a face button as on Quest, never on the stick (with joints: the other four fingers from them, the
+    // thumb still the face-button rule).
     //   -porttest-fingers-log   once a second: the tracked bends and the resulting values of both hands (for tuning
     //                           with a real controller)
     public static class RecompFingers
@@ -102,27 +105,39 @@ namespace PortTest
                     Debug.Log("[Recomp] fingers: no joint source: " + ex.Message);
                 }
             }
-            bool changed = newMode != mode || (PCVRPlatform.FingerCurlSource == null) != (newMode == 0);
+            // PlayStation VR2 Sense controllers (RecompSenseThumb) take the thumb through this source in every mode
+            bool sense = RecompSenseThumb.Active;
+            bool want = newMode != 0 || sense;
+            bool changed = newMode != mode || (PCVRPlatform.FingerCurlSource != null) != want;
             mode = newMode;
-            if (mode == 0)
+            if (mode == 0) active[0] = active[1] = false;
+            if (!want)
             {
                 PCVRPlatform.FingerCurlSource = null;
-                active[0] = active[1] = false;
             }
             else
             {
-                Calibrate();
+                if (mode != 0) Calibrate();
                 PCVRPlatform.FingerCurlSource = Source;
             }
-            if (changed) Debug.Log("[Recomp] fingers: " + Describe() + (mode != 0 ? $"; open bends {OpenBends}, closed {ClosedBends}" : ""));
+            if (changed) Debug.Log("[Recomp] fingers: " + Describe() + (mode != 0 ? $"; open bends {OpenBends}, closed {ClosedBends}" : "") + (sense ? "; PlayStation VR2 Sense controllers: the thumb follows their face buttons" : ""));
         }
+
+        /// <summary>Applies the current mode again (RecompSenseThumb, when it decides the controllers are Sense controllers).</summary>
+        public static void Refresh() => Apply(mode);
 
         static bool Source(Footlong.Input.XRHand hand, float[] curl)
         {
             bool left = hand == Footlong.Input.XRHand.Left;
             int h = left ? 0 : 1;
             active[h] = false;
-            if (mode == 0) return false;
+            bool tracked = mode != 0 && Tracked(hand, left, h, curl);
+            return RecompSenseThumb.Applies(hand) ? RecompSenseThumb.Fill(hand, curl, tracked) : tracked;
+        }
+
+        // the runtime's finger joints for this hand -> curl (the rule of the mode)
+        static bool Tracked(Footlong.Input.XRHand hand, bool left, int h, float[] curl)
+        {
             var test = TestJoints;
             if (test == null)
             {

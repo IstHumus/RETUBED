@@ -6219,6 +6219,28 @@
    "said": [
     "569: GlitchyMapDisplay.InitMap puts each deterioration spot on one vertex (one Random.Range, the whole vertex)"
    ]
+  },
+  "570_compound_chains_one_handler_at_a_time.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/Interactable.cs": 65
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "570: Interactable.AddedToCompound / RemovedFromCompound add and remove the six parent-handler chains one handler at a time"
+   ]
+  },
+  "571_Haptic_clip_envelope_hook.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/Haptic.cs": 19
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "571: Haptic - clips go to the port clip player when set (string / FootlongHapticClip / HapticClip fallbacks), StopHaptics stops it"
+   ]
   }
  }
 }

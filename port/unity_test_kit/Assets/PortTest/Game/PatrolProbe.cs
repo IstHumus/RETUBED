@@ -62,15 +62,28 @@ namespace PortTest
     //                     it heard something), LookAtDistraction (its own priority); any other (Combat, Flee,
     //                     TriggerAlarm need a threat or an alert) fails unless the member was alerted
     //      walks          every member never alerted in the window walked 6 m or more and got 3 m or more from where
-    //                     it spawned
-    //      waypoints      every patrolling member (not a squad follower) makes progress along its route: it moved on to
-    //                     the next point twice, or (a leg longer than it can walk in the window) did half of its current
-    //                     leg's nav mesh path or 10 m of it; and it never stood still for more than 8 s while not at its
-    //                     destination with the agent wanting to move (a stall). A stall at a door (within 3 m) with other
-    //                     sosigs within 1.5 m is two-way door traffic, and a stall with another member of its own squad
-    //                     within 1 m is squad traffic: both reported as INFO with what was around it (door state, the
-    //                     neighbors' agents, the nav mesh corridor widths, a capsule cast ahead, the squad state), and a
-    //                     failure only past 60 s
+    //                     it spawned, or was held by an excused stand of 20 s or more (its own, or its squad leader's:
+    //                     see waypoints)
+    //      waypoints      every patrolling member (not a squad follower) makes progress along its route: it arrived at
+    //                     the next point twice (a zero leg, which begins where its target point already is - a route
+    //                     point repeated, as GetPatrolRouteThroughRooms makes them in small rooms, or a spawn on the
+    //                     point - is not counted), or (a leg longer than it can walk in the window) did half of its
+    //                     current leg's nav mesh path or 10 m of it; and it never stood for more than 8 s (a stall: within
+    //                     0.5 m of one spot, unalerted, and not at its patrol's route point, whatever its agent wants).
+    //                     Excused stalls, reported as INFO with what was around the member (door state, the neighbors'
+    //                     agents, the nav mesh corridor widths, a capsule cast ahead, the squad state) and a failure only
+    //                     past 60 s: at a door (within 3 m) with other sosigs within 1.5 m (two-way door traffic); with
+    //                     another member of its own squad within 1 m (squad traffic); running a behavior an unalerted
+    //                     sosig may run first (see patrol order); and, on the room route only, at the reachable end of a
+    //                     leg the nav mesh does not connect. GetPatrolRouteThroughRooms checks the first point of the
+    //                     first room against each other room's first point, and each further point against its room's
+    //                     first point, never consecutive points of two rooms (the machine code does the same), and the
+    //                     patrol walks to the end of a partial path and holds there (AtDestination never comes), so such
+    //                     a leg is the original's: the leg is reported up front ("squad route as made" and "squad route"
+    //                     lines) and per member (INFO: the reachable part, where it ends, how far from the point, and the
+    //                     gap sampled along the line as in "nav break"). On a hall route a partial leg is not excused (the
+    //                     level's own routes must be connected). An excused stand of 20 s or more also explains a member,
+    //                     and its squad's followers, that did not walk or progress (INFO)
     //      engages        an opposing sosig (SProfile_SoSecGuard_T0, team Friendly) is spawned in front of one member
     //                     (inside half of its sight range and its vision cone, on the nav mesh, with a clear line from
     //                     its head on the vision sensor's layer mask; re-picked for up to 10 s): within 20 s a member
@@ -208,19 +221,38 @@ namespace PortTest
             public bool follower;
             public Vector3 spawn, last;
             public float path, maxDisp, firstThreat = -1f;
-            public int lastIdx = int.MinValue, idxChanges;
+            public int idxChanges;
             public readonly Dictionary<string, int> seen = new Dictionary<string, int>();
             public string ThreatText = "";
-            // progress on the current leg: nav mesh path length to the target point when the member moved on to it,
-            // and now; stall: time standing (under 0.05 m/s) while not at its destination and the agent wants to move
-            public int legFrom = -1;
-            public float legStartLen = -1f, legNowLen = -1f, stall, maxStall, lastSampleTime = -1f;
-            public Vector3 stallAt, maxStallAt;
-            // what was around it during its longest stall: doors within 3 m (state), sosigs within 1.5 m, link state
-            public string maxStallCtx = "";
-            public bool maxStallAtDoorWithOthers, maxStallAmongSquad;
+            // the leg it walks now: from the previous target index (int.MinValue: from where it spawned) to the current
+            // one, the nav mesh path to the target when the leg began and now (to the reachable end when the path is
+            // partial), and where a partial path ends. A leg that begins where its target point already is (a route
+            // point repeated, or a spawn on the point) is a zero leg: not listed, not counted as a move.
+            public int legFrom = int.MinValue, legTo = int.MinValue, moves, zeroLegs, retargets;
+            public float legStartLen = -1f, legNowLen = -1f, legGap;
+            public bool legPartial, legZero, nowPartial;
+            public Vector3 legTarget, legEnd;
+            // partialOk: the route came from GetPatrolRouteThroughRooms, which leaves consecutive legs between rooms
+            // unchecked (the hall routes are the level's own: "nav: patrol routes connected" holds them connected)
+            public bool partialOk, patrolStarted;
+            public readonly List<string> partialLegs = new List<string>();
+            public Vector3 firstPartialEnd, firstPartialTarget;
+            // stall: time it stays within 0.5 m of one spot, unalerted, and not at its patrol's route point (where it
+            // idles or waits for its squad by design), whatever its agent wants
+            public float stall, maxStall, lastSampleTime = -1f;
+            public Vector3 stallAnchor, maxStallAt;
+            public bool stallOn;
+            public int stallId, maxStallId = -1;
+            // what was around it during its longest stall: doors within 3 m (state), sosigs within 1.5 m, link state,
+            // whether it stood at the reachable end of a partial leg, and the behavior it ran
+            public string maxStallCtx = "", maxStallBehavior = "";
+            public bool maxStallAtDoorWithOthers, maxStallAmongSquad, maxStallAtPartialEnd;
             public readonly List<string> legs = new List<string>();
         }
+
+        // the reachable end of a partial leg: the member's own nav mesh path to the target is partial and ends within
+        // 1.5 m of it (its agent stops 0.5 m short: the stopping distance)
+        static bool AtPartialEnd(Member m) => m.nowPartial && m.legNowLen >= 0f && m.legNowLen < 1.5f;
 
         static List<SosigBehavior> Behaviors(Sosig s) => (Get(s.brain, "behaviors") as List<SosigBehavior>) ?? new List<SosigBehavior>();
         static SosigBehaviorPatrol Patrol(Sosig s) => Behaviors(s).OfType<SosigBehaviorPatrol>().FirstOrDefault();
@@ -234,7 +266,7 @@ namespace PortTest
         static Member Watch(Sosig s)
         {
             var m = new Member { s = s, name = $"{ProfileName(s)}#{s.GetInstanceID()}", follower = IsFollower(s) };
-            m.spawn = m.last = s.transform.position;
+            m.spawn = m.last = m.stallAnchor = s.transform.position;
             return m;
         }
 
@@ -254,38 +286,78 @@ namespace PortTest
             var pat = Patrol(m.s);
             if (pat != null && pat.patrolRoute != null && !m.follower)
             {
+                var loc = m.s.locomotor;
+                // within this of a point it is there: the locomotor's AtDestination radius (1.2 x the stopping distance)
+                // and 0.5 m for the 0.25 s between samples
+                float reach = (loc.nav != null ? loc.nav.stoppingDistance * 1.2f : 0.6f) + 0.5f;
+                // legs from the first sample its patrol runs on (before that the index is the field's default: OnStart
+                // sets it to the route point nearest the member)
+                if (cur == pat) m.patrolStarted = true;
                 int idx = (int)(Get(pat, "targetIndex") ?? -1);
-                bool changed = m.lastIdx != int.MinValue && idx != m.lastIdx;
-                if (changed) m.idxChanges++;
-                if (idx >= 0 && idx < pat.patrolRoute.Length)
+                if (m.legTo != int.MinValue && idx != m.legTo) { m.idxChanges++; CloseLeg(m, p, reach); }
+                if (!m.patrolStarted) { }
+                else if (idx >= 0 && idx < pat.patrolRoute.Length)
                 {
                     var target = pat.patrolRoute.GetPoint(idx);
-                    if (changed || m.legStartLen < 0f)
+                    bool ok = PathTo(p, target, out var status, out float len, out var end);
+                    bool partial = ok && status == NavMeshPathStatus.PathPartial;
+                    if (idx != m.legTo)
                     {
-                        if (m.legStartLen >= 0f) m.legs.Add($"{LegName(m.legFrom)}->{m.lastIdx} {m.legStartLen:F0} m");
-                        m.legFrom = m.lastIdx; m.legStartLen = PathLen(p, target);
+                        m.legFrom = m.legTo; m.legTo = idx; m.legTarget = target;
+                        m.legZero = Vector3.Distance(p, target) < reach;
+                        m.legStartLen = ok ? len : -1f;
+                        m.legPartial = partial;
+                        m.legGap = partial ? Vector3.Distance(end, target) : 0f;
+                        if (partial)
+                        {
+                            if (m.partialLegs.Count == 0) { m.firstPartialEnd = end; m.firstPartialTarget = target; }
+                            m.partialLegs.Add($"{LegName(m.legFrom)}->{idx}: from {V(p)} the reachable part is {len:F1} m and ends at {V(end)}, " +
+                                              $"{m.legGap:F1} m from point {idx} {V(target)} (height difference {target.y - end.y:F1} m)");
+                        }
                     }
-                    m.legNowLen = PathLen(p, target);
+                    m.legNowLen = ok ? len : -1f;
+                    m.nowPartial = partial;
+                    if (partial) m.legEnd = end;
                 }
-                m.lastIdx = idx;
-                // stall: wants to move (not at destination, agent desires speed) but stands, while unalerted
+                else if (idx != m.legTo) { m.legFrom = m.legTo; m.legTo = idx; m.legZero = true; m.legStartLen = m.legNowLen = -1f; m.legPartial = m.nowPartial = false; }
+
+                // stall: it stays within 0.5 m of one spot while unalerted and not at its patrol's route point (there it
+                // idles, or the leader waits for its squad), counted whatever its agent wants: an agent at the end of a
+                // partial path wants no speed, yet the member stands
                 float now = Time.time, dt = m.lastSampleTime < 0f ? 0f : now - m.lastSampleTime;
-                var loc = m.s.locomotor;
-                bool wants = !loc.AtDestination && loc.nav != null && loc.nav.enabled && loc.nav.desiredVelocity.magnitude > 0.3f;
-                bool stands = dt > 0f && Vector3.Distance(p, m.stallAt) < 0.05f * dt + 0.02f;
-                if (wants && stands && !threat)
+                bool atPoint = cur == pat && loc.AtDestination;
+                bool moved = Vector3.Distance(p, m.stallAnchor) > 0.5f;
+                if (threat || atPoint || moved || dt <= 0f)
                 {
+                    m.stall = 0f; m.stallAnchor = p; m.stallOn = false;
+                }
+                else
+                {
+                    if (!m.stallOn) { m.stallOn = true; m.stallId++; }
                     m.stall += dt;
                     if (m.stall > m.maxStall)
                     {
                         m.maxStall = m.stall; m.maxStallAt = p;
-                        if (m.stall > 2f && (m.maxStallCtx.Length == 0 || Mathf.Repeat(m.stall, 2f) < dt)) StallContext(m, p);
+                        m.maxStallAtPartialEnd = AtPartialEnd(m);
+                        m.maxStallBehavior = cur != null ? cur.GetType().Name : "none";
+                        // the context once a stall passes 2 s, then every 2 s while it is the longest
+                        if (m.stall > 2f && (m.maxStallId != m.stallId || Mathf.Repeat(m.stall, 2f) < dt)) { m.maxStallId = m.stallId; StallContext(m, p); }
                     }
                 }
-                else m.stall = 0f;
-                m.stallAt = p;
                 m.lastSampleTime = now;
             }
+        }
+
+        // the target index changed: the leg it walked ends. Arrived when it stands at the old target point; a zero leg
+        // (it began at its target point) is counted apart
+        static void CloseLeg(Member m, Vector3 p, float reach)
+        {
+            if (m.legTo < 0) return;
+            if (m.legZero) { m.zeroLegs++; return; }
+            bool arrived = Vector3.Distance(p, m.legTarget) <= reach + 1f;
+            if (arrived) m.moves++; else m.retargets++;
+            m.legs.Add($"{LegName(m.legFrom)}->{m.legTo} {(m.legStartLen < 0f ? "?" : m.legStartLen.ToString("F0"))} m" +
+                       (m.legPartial ? $" (partial: {m.legGap:F0} m short of the point)" : "") + (arrived ? "" : " (target changed before it got there)"));
         }
 
         static string AgentText(Sosig o)
@@ -370,15 +442,21 @@ namespace PortTest
             m.maxStallAmongSquad = sqd != null && near.Any(o => o.Squad == sqd && Vector3.Distance(o.transform.position, p) < 1f);
         }
 
-        // nav mesh path length between two points (sum of the corners), -1 when there is no complete path
-        static float PathLen(Vector3 a, Vector3 b)
+        // the nav mesh path from a to b: its status, its length (sum of the corners: to the reachable end when partial),
+        // and where it ends; false when there is none (a or b not within 1 m of the nav mesh, or an invalid path)
+        static bool PathTo(Vector3 a, Vector3 b, out NavMeshPathStatus status, out float len, out Vector3 end)
         {
-            if (!NavMesh.SamplePosition(a, out var ha, 1f, -1) || !NavMesh.SamplePosition(b, out var hb, 1f, -1)) return -1f;
+            status = NavMeshPathStatus.PathInvalid; len = -1f; end = a;
+            if (!NavMesh.SamplePosition(a, out var ha, 1f, -1)) return false;
+            var to = NavMesh.SamplePosition(b, out var hb, 1f, -1) ? hb.position : b;
             var path = new NavMeshPath();
-            if (!NavMesh.CalculatePath(ha.position, hb.position, -1, path) || path.status != NavMeshPathStatus.PathComplete) return -1f;
-            float len = 0f; var c = path.corners;
+            if (!NavMesh.CalculatePath(ha.position, to, -1, path) || path.status == NavMeshPathStatus.PathInvalid) return false;
+            status = path.status;
+            var c = path.corners;
+            len = 0f;
             for (int i = 1; i < c.Length; i++) len += Vector3.Distance(c[i - 1], c[i]);
-            return len;
+            end = c.Length > 0 ? c[c.Length - 1] : ha.position;
+            return true;
         }
 
         static string ThreatOf(Sosig s)
@@ -784,6 +862,11 @@ namespace PortTest
                     .Take(3).ToArray();
                 if (rooms.Length >= 2) roomPts = LevelLayoutUtils.GetPatrolRouteThroughRooms(rooms, level.layout, 2, seed + 7);
                 Info($"squad route: rooms {string.Join(", ", rooms.Select(rp => rp.profile != null ? rp.profile.name : "?"))}, points {(roomPts != null ? string.Join(" ", roomPts.Select(V)) : "none")}");
+                // the legs as the function left them, before any sosig opened a door: GetPatrolRouteThroughRooms checks
+                // the first point of the first room against the first point of each other room, and each further point
+                // against its room's first point (complete paths both ways, ArePointsConnectedByNavMesh), never
+                // consecutive points of two rooms; the machine code (0x4D89604, 0x4D89BC8, v200596) does the same
+                if (roomPts != null && roomPts.Length >= 2) Info($"squad route as made: {Links(roomPts)}");
             }
             catch (Exception e) { Info("GetPatrolRouteThroughRooms threw " + e.GetType().Name + ": " + e.Message); }
             squadRoute = roomPts;
@@ -830,9 +913,11 @@ namespace PortTest
             yield return Hall("operator-hall", encOperator, null, hallPts, level, seed + 101);
             if (lazyPatrol != null) yield return Hall("greydog-hall-lazy", encGreydog, lazyPatrol, hallPts, level, seed + 101);
             else Info("Patrol Lazy did not resolve: greydog-hall-lazy left out");
-            yield return Squad("boss-squad", bossSquad, bossPatrol, roomPts, seed + 303);
-            yield return Squad("greydog-squad", MakeSquad(GreydogProfile), null, roomPts, seed + 404);
-            yield return Squad("operator-squad", MakeSquad(OperatorProfile), null, roomPts, seed + 505);
+            // a leg the nav mesh does not connect is the game's own on the room route only (see waypoints in Observe)
+            bool throughRooms = squadRoute != null && ReferenceEquals(roomPts, squadRoute);
+            yield return Squad("boss-squad", bossSquad, bossPatrol, roomPts, seed + 303, throughRooms);
+            yield return Squad("greydog-squad", MakeSquad(GreydogProfile), null, roomPts, seed + 404, throughRooms);
+            yield return Squad("operator-squad", MakeSquad(OperatorProfile), null, roomPts, seed + 505, throughRooms);
         }
 
         // nav mesh paths between consecutive route points (both ways), as ArePointsConnectedByNavMesh asks
@@ -890,7 +975,7 @@ namespace PortTest
             yield return Wait(2f);
         }
 
-        IEnumerator Squad(string g, SosigSquadDef def, SosigBehaviorPatrol patrol, Vector3[] pts, int seed)
+        IEnumerator Squad(string g, SosigSquadDef def, SosigBehaviorPatrol patrol, Vector3[] pts, int seed, bool throughRooms)
         {
             if (def == null) { Check($"{g}: spawned", false, "the squad asset did not resolve"); yield break; }
             if (pts == null || pts.Length < 2) { Check($"{g}: spawned", false, "no route of 2+ points for the squad"); yield break; }
@@ -913,7 +998,7 @@ namespace PortTest
             var news = FindObjectsByType<Sosig>(FindObjectsSortMode.None).Where(s => !sosigsBefore.Contains(s)).ToList();
             var leader = news.FirstOrDefault(s => s.Squad != null && s.Squad.leader == s);
             var members = news.Select(Watch).ToList();
-            foreach (var m in members) m.follower = m.s != leader;
+            foreach (var m in members) { m.follower = m.s != leader; m.partialOk = throughRooms; }
             Check($"{g}: spawned", members.Count > 0 && thrown == null, $"{members.Count} sosigs{(thrown != null ? ", threw " + thrown.GetType().Name + ": " + thrown.Message : "")}: {string.Join(", ", members.Select(m => $"{m.name}{(m.follower ? "" : " (leader)")} team {m.s.team} at {V(m.spawn)}"))}");
             if (leader != null)
             {
@@ -995,32 +1080,55 @@ namespace PortTest
             }
             else
             {
-                var stuck = calm.Where(m => !Walked(m)).ToList();
+                // A stall is excused when what held the member is the original's own behavior (see the notes below):
+                // door traffic, squad traffic, the reachable end of a partial leg of the room route, or a behavior an
+                // unalerted sosig may run before its patrol. Past 60 s it fails all the same.
+                bool Excused(Member m) => m.maxStallAtDoorWithOthers || m.maxStallAmongSquad || (m.maxStallAtPartialEnd && m.partialOk) ||
+                                          AllowedFirst.Contains(m.maxStallBehavior);
+                string Why(Member m) => m.maxStallAtPartialEnd ? "at the reachable end of a partial leg" : m.maxStallAtDoorWithOthers ? "at a door with others in the way"
+                                      : m.maxStallAmongSquad ? "among its own squad" : AllowedFirst.Contains(m.maxStallBehavior) ? "running " + m.maxStallBehavior : "with nothing to explain it";
+                // a stand of 20 s or more that is excused explains a member that did not walk, and its squad's
+                // followers (they hold station behind their leader)
+                Member Lead(Member m) => m.follower ? members.FirstOrDefault(o => !o.follower && o != m) : m;
+                bool HeldExcused(Member m) { var l = Lead(m); return l != null && l.maxStall >= 20f && Excused(l) && l.maxStall <= 60f; }
+
+                var stuck = calm.Where(m => !Walked(m) && !HeldExcused(m)).ToList();
+                foreach (var m in calm.Where(m => !Walked(m) && HeldExcused(m)))
+                    Info($"{g}: {m.name} walked {m.path:F1} m ({m.maxDisp:F1} m from spawn): {(m.follower ? "its leader" : "it")} stood {Lead(m).maxStall:F1} s {Why(Lead(m))}");
                 Check($"{g}: walks", stuck.Count == 0, stuck.Count == 0
-                    ? string.Join("; ", calm.Select(m => $"{m.name} {m.path:F1} m, {m.maxDisp:F1} m from spawn"))
+                    ? string.Join("; ", calm.Select(m => $"{m.name} {m.path:F1} m, {m.maxDisp:F1} m from spawn{(!Walked(m) ? " (held: see the INFO line)" : "")}"))
                     : $"{stuck.Count} of {calm.Count} did not: " + string.Join(" | ", stuck.Select(m => $"{m.name} path {m.path:F1} m, from spawn {m.maxDisp:F1} m, behaviors seen {Seen(m)}; {Diag(m.s)}")));
                 var patrollers = calm.Where(m => !m.follower).ToList();
                 if (patrollers.Count > 0)
                 {
-                    // route progress: two moves on to the next point, or (a long leg) half of the current leg's nav mesh
-                    // path or 10 m of it done; and never standing still for more than 8 s while it wants to move
-                    string Leg(Member m) => $"{m.name}: moved on {m.idxChanges} times, legs [{string.Join(", ", m.legs)}], current leg {LegName(m.legFrom)}->{m.lastIdx} " +
-                                            $"{(m.legStartLen < 0 ? "?" : m.legStartLen.ToString("F0"))} m, {(m.legNowLen < 0 ? "?" : m.legNowLen.ToString("F0"))} m left; longest stall {m.maxStall:F1} s";
-                    bool Progress(Member m) => m.idxChanges >= 2 || (m.legStartLen > 0f && m.legNowLen >= 0f && m.legStartLen - m.legNowLen >= Mathf.Min(10f, 0.5f * m.legStartLen));
+                    // route progress: two arrivals at the next point (zero legs, where a route point repeats, not
+                    // counted), or (a long leg) half of the current leg's nav mesh path or 10 m of it done, or it stands
+                    // at the reachable end of a partial leg of the room route; and no stall over 8 s (60 s when excused)
+                    string Leg(Member m) => $"{m.name}: arrived {m.moves} times{(m.zeroLegs > 0 ? $" (and {m.zeroLegs} zero legs: a repeated point or a spawn on the point)" : "")}" +
+                                            $"{(m.retargets > 0 ? $", target changed {m.retargets} times before it got there" : "")}, legs [{string.Join(", ", m.legs)}], " +
+                                            $"current leg {LegName(m.legFrom)}->{LegName(m.legTo)} {(m.legStartLen < 0 ? "?" : m.legStartLen.ToString("F0"))} m, {(m.legNowLen < 0 ? "?" : m.legNowLen.ToString("F0"))} m left" +
+                                            $"{(m.nowPartial ? $" (partial: the reachable part; {m.legGap:F0} m short of the point)" : "")}; longest stall {m.maxStall:F1} s{(m.maxStall > 8f ? " " + Why(m) : "")}";
+                    bool Progress(Member m) => m.moves >= 2 || (m.legStartLen > 0f && m.legNowLen >= 0f && m.legStartLen - m.legNowLen >= Mathf.Min(10f, 0.5f * m.legStartLen)) ||
+                                               (m.partialOk && AtPartialEnd(m)) || HeldExcused(m);
                     // a stall at a door with other sosigs in the way is door traffic: two-way traffic through one doorway
                     // (the door's link and obstacle switching, the agent's door traversal, its button and auto-close, and
-                    // the sliding panels match the machine code and the content: checked 2026-12-14). Reported, counted
-                    // as a failure only past 60 s.
+                    // the sliding panels match the machine code and the content: checked 2026-12-14).
                     // a stall among its own squad (another member within 1 m) is squad traffic: Unity's avoidance among the
                     // squad's members where the route doubles back (followers hold station 1 m behind the sosig ahead
                     // and are not pushed aside; the squad, patrol, and locomotor code and the agents' data match the
-                    // original). Reported with the corridor widths, counted as a failure only past 60 s.
-                    bool Excused(Member m) => m.maxStallAtDoorWithOthers || m.maxStallAmongSquad;
+                    // original).
+                    // a stand at the reachable end of a partial leg of the room route: the patrol walks to the end of
+                    // its partial path and holds there, since AtDestination never comes (SosigBehaviorPatrol and
+                    // SosigLocomotor match the original), on a leg GetPatrolRouteThroughRooms left unchecked.
+                    // All reported with what was around the member, counted as a failure only past 60 s.
                     bool StallBad(Member m) => m.maxStall > (Excused(m) ? 60f : 8f);
-                    foreach (var m in patrollers.Where(m => m.maxStall > 8f && m.maxStallAtDoorWithOthers))
-                        Info($"{g}: {m.name} waited {m.maxStall:F1} s at a door with others in the way at {V(m.maxStallAt)}: {m.maxStallCtx}");
-                    foreach (var m in patrollers.Where(m => m.maxStall > 8f && m.maxStallAmongSquad && !m.maxStallAtDoorWithOthers))
-                        Info($"{g}: {m.name} waited {m.maxStall:F1} s among its own squad at {V(m.maxStallAt)}: {m.maxStallCtx}");
+                    foreach (var m in patrollers.Where(m => m.maxStall > 8f && Excused(m)))
+                        Info($"{g}: {m.name} stood {m.maxStall:F1} s {Why(m)} at {V(m.maxStallAt)}: {m.maxStallCtx}");
+                    foreach (var m in patrollers.Where(m => m.partialLegs.Count > 0))
+                        Info($"{g}: {m.name} was sent along {m.partialLegs.Count} leg(s) the nav mesh does not connect " +
+                             $"({(m.partialOk ? "the room route: GetPatrolRouteThroughRooms leaves consecutive points of two rooms unchecked" : "a hall route: the level's own, it must be connected")}): " +
+                             string.Join(" | ", m.partialLegs) + $"; now {(AtPartialEnd(m) ? $"it holds at the reachable end {V(m.legEnd)}" : m.nowPartial ? $"{m.legNowLen:F1} m short of the reachable end" : "on a connected leg")}; " +
+                             $"the gap: {NavBreak(m.firstPartialEnd, m.firstPartialTarget)}");
                     var bad = patrollers.Where(m => !Progress(m) || StallBad(m)).ToList();
                     Check($"{g}: waypoints", bad.Count == 0, bad.Count == 0 ? string.Join("; ", patrollers.Select(Leg))
                         : string.Join(" | ", bad.Select(m => Leg(m) + (StallBad(m) ? $" (stalled at {V(m.maxStallAt)}; around it then: {m.maxStallCtx}; now: {Diag(m.s)})" : ""))));

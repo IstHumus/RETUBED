@@ -377,7 +377,8 @@ namespace PortTest
                 (ProfilerCategory.Memory, "Total Reserved Memory", "unityReserved"), (ProfilerCategory.Memory, "GC Used Memory", "gcUsed"),
                 (ProfilerCategory.Memory, "GC Reserved Memory", "gcReserved"), (ProfilerCategory.Memory, "Gfx Used Memory", "gfxUsed"),
                 (ProfilerCategory.Memory, "Gfx Reserved Memory", "gfxReserved"), (ProfilerCategory.Memory, "Texture Memory", "textures"),
-                (ProfilerCategory.Memory, "Mesh Memory", "meshes"), (ProfilerCategory.Render, "Draw Calls Count", "drawCalls"),
+                (ProfilerCategory.Memory, "Mesh Memory", "meshes"), (ProfilerCategory.Render, "Render Textures Bytes", "renderTextures"),
+                (ProfilerCategory.Render, "Draw Calls Count", "drawCalls"),
                 (ProfilerCategory.Render, "Batches Count", "batches"), (ProfilerCategory.Render, "Triangles Count", "triangles"),
             })
             {
@@ -797,6 +798,7 @@ namespace PortTest
             }
             frameStart = now;
             fixedFirst = renderFirst = renderLast = 0;
+            RecompXrFrameStats.Frame();
             Mark(PhUpdate);
         }
 
@@ -1005,6 +1007,7 @@ namespace PortTest
                 if (label == "drawCalls" || label == "batches" || label == "triangles") sb.Append(v); else sb.Append(v >> 20);
             }
             sb.Append("; ").Append(MemoryText());
+            try { RecompGpuMemory.AppendHeartbeat(sb); } catch (Exception) { }
             sb.Append("; scene '").Append(sceneName).Append("' mode ").Append(modeName).Append(loading ? " LOADING" : "");
             var fac = Try(() => facilityField?.GetValue(null) as Facility, null);
             string facText = "-";
@@ -1032,6 +1035,7 @@ namespace PortTest
             sb.Append(", paused ").Append(Pause.IsPaused).Append(", focus ").Append(focused);
             var spec = RecompSpectatorCamera.Instance;
             sb.Append(", spectator ").Append(spec != null && spec.Active ? "on" : "off");
+            try { RecompXrFrameStats.AppendHeartbeat(sb, framesInSecond); } catch (Exception) { }
             if (Screen.width != lastScreenW || Screen.height != lastScreenH || XRSettings.eyeTextureWidth != lastEyeW || XRSettings.eyeTextureHeight != lastEyeH)
             {
                 if (lastScreenW != 0) Event($"resolution: window {lastScreenW}x{lastScreenH} -> {Screen.width}x{Screen.height}, eye texture {lastEyeW}x{lastEyeH} -> {XRSettings.eyeTextureWidth}x{XRSettings.eyeTextureHeight}");
@@ -1060,7 +1064,10 @@ namespace PortTest
 
     // -porttest-debug-stall (with -recomp-debug): once the Hub is up, stops the main thread for 2 s on purpose, then reads
     // the debug log back and checks it: header, heartbeats, the stall seen from the watchdog thread (start, a line while
-    // it lasts, the end with a plausible length), the slow frame, mirrored Unity messages.
+    // it lasts, the end with a plausible length), the slow frame, mirrored Unity messages. Also the graphics memory and
+    // XR frame parts of the heartbeat (RecompGpuMemory, RecompXrFrameStats): dedicated use > 0 and within the budget,
+    // the game's frames counted every second; and the one-time "Graphics memory is full" line, made to appear with a
+    // threshold of 0 (TestFullFraction), exactly once in the debug log and in the engine log, after the start line.
     //   [PortTest] debuglog: N passed, M failed      (selftest.py's "debuglog" probe)
     public sealed class RecompDebugLogCheck : MonoBehaviour
     {
@@ -1074,6 +1081,7 @@ namespace PortTest
             float t0 = Time.realtimeSinceStartup;
             // the Hub is up when it has a player (Unity's name of a content scene is the SceneDef's GUID, not "Hub")
             while (FindFirstObjectByType<Player>() == null && Time.realtimeSinceStartup - t0 < 100f) yield return null;
+            RecompGpuMemory.TestFullFraction = 0;     // any use counts as full: the one-time line comes at the next heartbeat
             for (float until = Time.realtimeSinceStartup + 5f; Time.realtimeSinceStartup < until;) yield return null;
             Log($"deliberate main-thread stall of {StallMs} ms now (scene '{SceneManager.GetActiveScene().name}')");
             Thread.Sleep(StallMs);
@@ -1124,6 +1132,48 @@ namespace PortTest
             Expect(stillLines >= 1, $"lines while the stall lasts: {stillLines}");
             Expect(total >= StallMs * 0.9 && total <= StallMs + 1500, $"stall end with its length: {total:0} ms (stalled {StallMs} ms)");
             Expect(slow > 0, "slow frame with its parts: " + (slow > 0 ? lines[slow].Trim() : "none"));
+            // graphics memory and XR frames in the heartbeat
+            int memLines = 0, memOk = 0, xrLines = 0, xrRendered = 0, fullLines = 0;
+            string memSample = "none", xrSample = "none";
+            var memRx = new System.Text.RegularExpressions.Regex(@"; gpu memory dedicated (\d+) / budget (\d+) MB \((\d+)%\), shared (\d+) MB, card (\d+) MB");
+            var xrRx = new System.Text.RegularExpressions.Regex(@"; xr frames: rendered (\d+)(, no XR display|, sampled \d+)");
+            var fullRx = new System.Text.RegularExpressions.Regex(@"^\d\d:\d\d:\d\d\.\d{3} f\d+ WRN " + System.Text.RegularExpressions.Regex.Escape(RecompGpuMemory.FullPrefix));
+            foreach (string l in lines)
+            {
+                // the line's own entry only ("HH:mm:ss.fff fN WRN <text>"); a stall report quotes the last warning too
+                if (fullRx.IsMatch(l)) fullLines++;
+                if (!l.Contains(" HB fps ")) continue;
+                var mm = memRx.Match(l);
+                if (mm.Success)
+                {
+                    memLines++;
+                    long used = long.Parse(mm.Groups[1].Value, CultureInfo.InvariantCulture), budget = long.Parse(mm.Groups[2].Value, CultureInfo.InvariantCulture);
+                    long card = long.Parse(mm.Groups[5].Value, CultureInfo.InvariantCulture);
+                    if (used > 0 && budget > 0 && used <= budget && card > 0) memOk++;
+                    memSample = mm.Value;
+                }
+                var xm = xrRx.Match(l);
+                if (xm.Success)
+                {
+                    xrLines++;
+                    xrRendered += int.Parse(xm.Groups[1].Value, CultureInfo.InvariantCulture);
+                    xrSample = xm.Value;
+                }
+            }
+            Expect(memLines >= 3 && memOk == memLines, $"graphics memory in every heartbeat, used > 0 and within the budget: {memOk} of {memLines} ({memSample}; DXGI: {(RecompGpuMemory.Available ? "card '" + RecompGpuMemory.CardName + "'" : RecompGpuMemory.Unavailable)})");
+            Expect(xrLines == hb && xrRendered > hb, $"XR frames in every heartbeat, the game's frames counted: {xrLines} of {hb} heartbeats, {xrRendered} frames ({xrSample})");
+            string engineText = "";
+            try
+            {
+                using (var s = new FileStream(Application.consoleLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var r = new StreamReader(s)) engineText = r.ReadToEnd();
+            }
+            catch (Exception e) { Log("the engine log could not be read: " + e.Message); }
+            int startAt = engineText.IndexOf(RecompGpuMemory.StartPrefix, StringComparison.Ordinal);
+            int fullAt = engineText.IndexOf(RecompGpuMemory.FullPrefix, StringComparison.Ordinal);
+            int fullAgain = fullAt >= 0 ? engineText.IndexOf(RecompGpuMemory.FullPrefix, fullAt + 10, StringComparison.Ordinal) : -1;
+            Expect(fullLines == 1 && RecompGpuMemory.FullLineWritten && startAt >= 0 && fullAt > startAt && fullAgain < 0,
+                   $"the start line, then the one-time full line once (threshold 0): debug log {fullLines}, engine log start {(startAt >= 0 ? "yes" : "no")}, full {(fullAt >= 0 ? (fullAgain < 0 ? "once" : "more than once") : "no")}: {RecompGpuMemory.FullLine}");
             // the engine log with time stamps (-timestamps, which the launcher's debug start passes): information only
             try
             {

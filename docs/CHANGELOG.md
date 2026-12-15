@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.12, 2026-12-15
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- New Mods page in the launcher for installing, removing, and switching mods on and off.
+- Quest mods (.h3mod) can now be installed alongside BepInEx plugins.
+- Quest mods can be reordered and their options switched on and off.
+- Controller vibration now plays the game's own vibration patterns, as on Quest.
+- Fixed the thumb never resting on PSVR2 controllers.
+- Fixed an error when destroying a gun with a magazine or attachment on it.
+- The log now says when the graphics card runs out of memory.
+- Debug mode now records graphics memory and dropped frames.
+- Simplified wording across the launcher.
+
 ## 0.2.11, 2026-12-14
 
 For game build v200596 ("Update 2 - Patch 2").

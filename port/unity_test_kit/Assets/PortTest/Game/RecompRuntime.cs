@@ -100,6 +100,8 @@ namespace PortTest
             RecompCursorHide.Boot();
             // a VR session lost in a frozen OpenXR shutdown ends the game with its reason on record
             RecompXrLossGuard.Boot();
+            // how full the graphics card is: its size at start, one line if it fills up
+            RecompGpuMemory.Boot();
             frameLimitsOff = AutomatedRun();
             if (frameLimitsOff) Debug.Log("[Recomp] boot: frame cap / VSync not applied - automated run (the settings are kept; a probe turns them on with TestFrameLimits)");
             RecompGraphics.CaptureBase();
@@ -487,6 +489,7 @@ namespace PortTest
         void Update()
         {
             RecompXrLossGuard.Tick();
+            RecompGpuMemory.Tick();
             if (bootWindowPending) TryBootWindow();
             RecompEyeGaze.Tick();
             RecompCursorHide.Tick();

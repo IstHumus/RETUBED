@@ -43,7 +43,7 @@ version.
 3. When it says **Ready to play**, start your PC VR app of choice and press **Play**. From then on that is all there is to
    it: double-click `RETUBED.exe`, press Play.
 
-To copy the game files again later, open **Options** in the window and choose **Set up the game again**.
+To copy the game files again later, open **Options** in the window and choose **Restart setup**.
 **Details** shows what RETUBED is doing. To bypass the launcher and start the game immediately (a shortcut,
 or from inside the headset): `RETUBED.exe --play`.
 
@@ -62,8 +62,8 @@ playtime) and when each was saved. Close the game on the PC first.
 - **The pre-order pack.** If your account has it, the game keeps it as one more file beside its content file
   (`footlong.preorder_meta.hdog`). RETUBED takes it along from the Quest and from Venture by itself; with
   **From this PC...**, put it in the same folder as `footlong.base.hdog`, or choose the file with the gray
-  **Browse this PC...** link on the first page. If you get the pack after
-  setting up, **Options**, **Look for the pre-order pack** looks in Venture and on the connected Quest and adds it
+  **Browse for the pre-order DLC file...** link on the first page. If you get the pack after
+  setting up, **Options**, **Look for the pre-order DLC** looks in Venture and on the connected Quest and adds it
   to the game (a few minutes: only the parts that change are built again).
 - **Saves from Venture.** If you played the game in the Venture emulator on this PC, the setup brings those saves
   over too, into the slots that are still empty (nothing is replaced). Later, the **From Venture** button on the

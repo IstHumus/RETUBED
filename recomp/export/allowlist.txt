@@ -61,6 +61,7 @@ recomp/docs/media/*.webp => docs/media/        # short gameplay clips shown on t
 also port/patches/135_odin_serializer_LICENSE.txt => LICENSES/OdinSerializer-Apache-2.0.txt
 also port/patches/180_loopscrollrect_LICENSE.txt => LICENSES/LoopScrollRect-MIT.txt
 also port/patches/181_markdig_LICENSE.txt => LICENSES/Markdig-BSD-2-Clause.txt
+also recomp/h3mod_LICENSE.txt => LICENSES/H3VR2-Mod-Manager-MIT.txt   # the Quest mod compiler recomp/h3mod.py ports
 
 # ---------------------------------------------------------------------------------------------------------------------
 # the converter (wp-pipeline) and the player side (wp-player)

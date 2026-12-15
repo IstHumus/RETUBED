@@ -31,6 +31,41 @@ FIRST_RUN = """First start of RETUBED - good to know:
 """
 
 
+def module_name(path):
+    """the content module a .hdog file belongs to: its catalog's ModuleNamespace (the INFO entry, a gzip member at
+    byte 5), or None when that cannot be read"""
+    import re, zlib
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(4 << 20)
+        if head[:5] != b'HDOG\0':
+            return None
+        text = zlib.decompressobj(31).decompress(head[5:], 64 << 20)
+        m = re.search(rb'"ModuleNamespace"\s*:\s*"([^"\\]{1,200})"', text)
+        return m.group(1).decode('utf-8', 'replace') if m else None
+    except (OSError, zlib.error, ValueError):
+        return None
+
+
+def content_modules(content):
+    """the add-on modules of the content folder, as the game is told them (-footlong-modules, its owned modules): the
+    module of every .hdog but footlong.base itself (the pre-order pack, a converted prebuilt Quest module). The Quest
+    mods' own files (footlong.aaa_mods / footlong.zzz_mods) are files OF footlong.base, so they are not named; a file
+    whose catalog cannot be read is named by its file name, as before. selftest.py uses this too."""
+    import re
+    out = set()
+    for f in os.listdir(content):
+        if not f.lower().endswith('.hdog'):
+            continue
+        ns = module_name(os.path.join(content, f))
+        if ns is None:
+            m = re.match(r'^(footlong\.[a-z_]+)\.hdog$', f.lower())
+            ns = m.group(1) if m else None
+        if ns and ns.lower() != 'footlong.base' and re.match(r'^[A-Za-z0-9_.\-]{1,200}$', ns):
+            out.add(ns)
+    return sorted(out)
+
+
 def parse(argv):
     extra = []
     if '--' in argv:
@@ -99,10 +134,9 @@ def main():
     if '--desktop' in opts:
         env['XR_RUNTIME_JSON'] = os.path.join(logs, 'no_openxr_runtime.json')   # a missing file = no OpenXR runtime
     cmd = [exe, '-force-vulkan', '-porttest-boot', '-footlong-content', content, '-porttest-content', content, '-logFile', log]
-    # add-on modules (the pre-order pack): the game loads the ones whose converted file is in the content folder
-    import re as _re
-    addons = sorted(m.group(1) for m in (_re.match(r'^(footlong\.[a-z_]+)\.hdog$', f.lower()) for f in os.listdir(content))
-                    if m and m.group(1) != 'footlong.base')
+    # add-on modules (the pre-order pack, converted Quest modules): the game loads the ones named here whose file is in
+    # the content folder
+    addons = content_modules(content)
     if addons: cmd += ['-footlong-modules', ','.join(addons)]
     for k_, v in SCENES.items():
         if k_ in opts: cmd += ['-porttest-scene-ref', v]
