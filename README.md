@@ -241,6 +241,8 @@ window. Mods are off by default. With mods off, the game starts as if this featu
 Mods are unsupported. Problems caused by mods are not RETUBED's to fix. Before you report a problem, turn mods off
 and check that it still happens.
 
+Want to make mods? See [Making mods](docs/MODDING.md).
+
 ## Known issues
 
 - Only build v200596 of the game is supported. If your headset has an older or a newer build, update the game on

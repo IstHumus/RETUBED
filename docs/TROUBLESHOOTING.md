@@ -3,7 +3,7 @@
 **Where things are** (in the folder you unpacked):
 
 - `RETUBED.exe`: starts the setup the first time, the game after that.
-- `recompdata\logs`: what the setup and each start wrote. `recompdata\game\logs`: the game's own logs. Attach the
+- `recompdata\logs`: what the setup and each start wrote. `recompdata\logs\game`: the game's own logs. Attach the
   newest of each to a bug report.
 - Your saves: `%USERPROFILE%\AppData\LocalLow\RETUBED\RETUBED`. Back this folder up before trying a new version.
 
