@@ -660,7 +660,7 @@ namespace Footlong.PortCompat
 
 		private static string indexGripMode;
 
-		public static string IndexGripMode => indexGripMode ?? (indexGripMode = (Arg("-pcvr-index-grip") ?? "hybrid").ToLowerInvariant());
+		public static string IndexGripMode => indexGripMode ?? (indexGripMode = (Arg("-pcvr-index-grip") ?? "value").ToLowerInvariant());
 
 		private static float? vivePadDelay;
 
@@ -752,7 +752,7 @@ namespace Footlong.PortCompat
 
 		/// <summary>Index: squeeze/value is the capacitive reading of the fingers on the handle (it reaches 1 by just
 		/// holding the controller), so grabbing on it alone grabs everything touched; squeeze/force is the pressure.
-		/// Default "hybrid", after the "Grab" input mode Valve ships in SteamVR's binding editor (a grab made by force
+		/// Default "value" (the raw squeeze value against the game's own grip threshold, from 0.2.14). "hybrid" follows the "Grab" input mode Valve ships in SteamVR's binding editor (a grab made by force
 		/// is kept by the capacitive reading, because people relax their squeeze right after picking something up):
 		///  - grab: the force passes IndexGrabForce (0.15; Valve's default is 0.10);
 		///  - hold: for as long as the hand is on the handle (value at or above IndexReleaseValue 0.35 - Valve's 0.65

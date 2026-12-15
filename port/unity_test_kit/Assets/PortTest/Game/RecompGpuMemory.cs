@@ -31,7 +31,11 @@ namespace PortTest
     //   every debug heartbeat; both on the main thread, and the flag is claimed atomically before the line is written,
     //   so it is written once even if a check ever ran elsewhere.
     // AT START, in every mode: "[Recomp] Graphics memory: <card> with C MB. ..." (the launcher's zip reads the size).
-    // Player-facing text (these two lines, and what the launcher's zip says of them): short plain sentences.
+    // AFTER A GRAPHICS CHANGE, in every mode: "[Recomp] Graphics memory after Texture Quality Quarter Res: U MB of B MB
+    //   budget." AfterSeconds after Texture Quality, Render Scale, or Anti-Aliasing changed in Recomp Graphics
+    //   (RecompGraphics.Apply calls AfterChange). Changes within that time make one line that names each setting's last
+    //   value; at most AfterLinesMost lines per session. Written from Tick (one DXGI query per line, nothing per frame).
+    // Player-facing text (these lines, and what the launcher's zip says of them): short plain sentences.
     // DEBUG MODE (RecompDebugLog's heartbeat, once a second): "gpu memory dedicated U / budget B MB (P%), shared S MB,
     //   card C MB".
     // Nothing here throws into the game: every native call is guarded; when DXGI cannot be used the reason is logged
@@ -200,12 +204,58 @@ namespace PortTest
         internal static string FullText(long usedMB, long budgetMB, long cardMB) =>
             $"{FullPrefix}The game uses {usedMB} MB of its {budgetMB} MB budget on this {cardMB} MB card. The picture may slow down or freeze. Texture Quality in Recomp Graphics can lower it.";
 
-        // every frame from RecompRuntime.Update: a query every NormalPollSeconds until the line is written
+        // ============================================================================================ after a change
+        public const string AfterPrefix = "[Recomp] Graphics memory after ";
+        public const float AfterSeconds = 5f;
+        public const int AfterLinesMost = 20;
+
+        public static int AfterLines { get; private set; }
+        public static string AfterLine { get; private set; }
+
+        static readonly System.Collections.Generic.List<string> afterSettings = new System.Collections.Generic.List<string>();
+        static readonly System.Collections.Generic.List<string> afterValues = new System.Collections.Generic.List<string>();
+        static float afterAt = -1f;
+
+        // a Recomp Graphics setting changed (main thread, RecompGraphics.Apply): one line AfterSeconds after the last change
+        public static void AfterChange(string setting, string value)
+        {
+            if (AfterLines >= AfterLinesMost || disabled || adapter == IntPtr.Zero) return;
+            int i = afterSettings.IndexOf(setting);
+            if (i >= 0) afterValues[i] = value;
+            else { afterSettings.Add(setting); afterValues.Add(value); }
+            afterAt = Time.realtimeSinceStartup + AfterSeconds;
+        }
+
+        static void WriteAfter()
+        {
+            afterAt = -1f;
+            var parts = new string[afterSettings.Count];
+            for (int i = 0; i < parts.Length; i++) parts[i] = afterSettings[i] + " " + afterValues[i];
+            afterSettings.Clear();
+            afterValues.Clear();
+            var s = Read();
+            if (!s.Valid || parts.Length == 0) return;
+            AfterLines++;
+            AfterLine = AfterText(parts, MB(s.Used), MB(s.Budget));
+            Debug.Log(AfterLine);
+            Check(s);
+        }
+
+        internal static string AfterText(string[] changes, long usedMB, long budgetMB)
+        {
+            string what = changes.Length <= 2 ? string.Join(" and ", changes)
+                : string.Join(", ", changes, 0, changes.Length - 1) + ", and " + changes[changes.Length - 1];
+            return $"{AfterPrefix}{what}: {usedMB} MB of {budgetMB} MB budget.";
+        }
+
+        // every frame from RecompRuntime.Update: a query every NormalPollSeconds until the full line is written, and the
+        // line after a change when it is due
         public static void Tick()
         {
-            if (FullLineWritten || disabled || adapter == IntPtr.Zero) return;
+            if (disabled || adapter == IntPtr.Zero) return;
             float now = Time.realtimeSinceStartup;
-            if (now < nextPoll) return;
+            if (afterAt >= 0f && now >= afterAt) WriteAfter();
+            if (FullLineWritten || now < nextPoll) return;
             nextPoll = now + NormalPollSeconds;
             Check(Read());
         }

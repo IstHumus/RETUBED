@@ -92,7 +92,7 @@ class ModsTest(TF.FirstRunTest):
                                                           'version': M.PIN['version'], 'root': self.mods,
                                                           'count': 0, 'enabled': 0, 'bepinex': 0, 'quest': 0,
                                                           'problems': 0, 'quest_available': G.MM.importer() is not None,
-                                                          'pending': False})
+                                                          'pending': False, 'console': None})
         self.assertFalse(os.path.exists(self.mods), 'looking makes nothing')
         r = self.on()
         self.assertTrue(r['ok'], self.events)
@@ -108,7 +108,9 @@ class ModsTest(TF.FirstRunTest):
             self.assertTrue(os.path.isdir(os.path.join(bep, sub)), sub)
         self.assertEqual(TH.rd(os.path.join(self.mods, 'doorstop', 'winhttp.dll')), PROXY_BYTES)
         cfg = TH.rd(os.path.join(bep, 'config', 'BepInEx.cfg')).decode('utf-8')
-        self.assertRegex(cfg, r'\[Logging\.Console\]\s+(#[^\n]*\n\s*)*Enabled = false')
+        self.assertRegex(cfg, r'\[Logging\.Console\]\s+(#[^\n]*\n\s*)*Enabled = true')
+        self.assertIn('\r\nPreventClose = false\r\n', cfg)
+        self.assertIn('\r\nLogLevels = Fatal, Error, Warning, Message, Info\r\n', cfg)
         self.assertRegex(cfg, r'\[Logging\.Disk\]\s+(#[^\n]*\n\s*)*Enabled = true')
         found = [os.path.join(dp, f) for dp, _, fns in os.walk(self.data) for f in fns]
         self.assertFalse([f for f in found if f.endswith(('doorstop_config.ini', 'outside.txt'))], found)
@@ -201,7 +203,8 @@ class ModsTest(TF.FirstRunTest):
         self.assertEqual(TH.rd(os.path.join(self.mods, 'BepInEx', 'config', 'BepInEx.cfg')), mine)
         os.remove(os.path.join(self.mods, 'BepInEx', 'config', 'BepInEx.cfg'))
         self.assertTrue(self.on()['ok'])
-        self.assertIn(b'Enabled = false', TH.rd(os.path.join(self.mods, 'BepInEx', 'config', 'BepInEx.cfg')))
+        self.assertEqual(TH.rd(os.path.join(self.mods, 'BepInEx', 'config', 'BepInEx.cfg')),
+                         M.CONFIG.replace('\n', '\r\n').encode())
         TH.put(os.path.join(self.mods, 'BepInEx', 'config', 'BepInEx.cfg'), mine)
         self.run_cmd('mods', 'off')
         self.assertTrue(self.on()['ok'])
@@ -403,7 +406,8 @@ class ModsTest(TF.FirstRunTest):
         with mock.patch.object(ST, 'run_probe', run_probe):
             r = ST.run_mods_probe(exe, 'content', report, {}, self.mods, plugin)
         target = os.path.join(report, 'mods', 'BepInEx', 'core', 'BepInEx.Preloader.dll')
-        self.assertEqual(seen['flags'], ['--doorstop-enabled', 'true', '--doorstop-target-assembly', target])
+        self.assertEqual(seen['flags'], ['--doorstop-enabled', 'true', '--doorstop-target-assembly', target,
+                                         '--enable-console', 'false'])
         self.assertEqual((seen['proxy'], seen['plugins']), (PROXY_BYTES, ['ModTest.dll']))
         self.assertTrue(r['ok'], r)
         self.assertIn('plugin loaded', r['result'])

@@ -18,16 +18,18 @@ namespace PortTest
     // particles play. On Quest the three inputs are how a player "squeezes" the capsule.
     //
     // The Index controller measures the squeeze itself (squeeze/force, the Unity OpenXR plugin's legacy usage
-    // "GripForce", 0..1, already read by ControllerProfiles for grabbing). For a hand whose controller is seen as the
+    // "GripForce", 0..1; ControllerProfiles grabs by it only with -pcvr-index-grip hybrid or force, the default "value"
+    // grabs by the capacitive squeeze value alone). For a hand whose controller is seen as the
     // Index profile this component also pops the powerup that hand holds (as its main holding hand) on a hard squeeze,
     // by the same call the game makes. The original condition is not touched and keeps working on every controller;
     // no other controller gets this (Touch, a PS VR2 Sense seen as Touch, and the rest have no force usage anyway, and
     // their profile is not Index).
     //
-    // Holding on Index already means some grip (the capacitive value is near 1 by just holding, and a grab is made by
-    // force), so only the force counts: the force at or above PopForce (0.8, a hard squeeze) for PopSeconds (0.15 s) in
-    // a row pops. A short spike does not. A grab made that hard and kept that hard pops right after the grab (the
-    // project owner's decision: 0.8 is a hard squeeze). Not while the game is paused.
+    // Holding on Index already means some grip (the capacitive value is near 1 by just holding, which in the default
+    // "value" grip mode is also what grabs), so only the force counts, whatever the grip mode:
+    // the force at or above PopForce (0.8, a hard squeeze) for PopSeconds (0.15 s) in a row pops. A short spike does not.
+    // A grab made that hard and kept that hard pops right after the grab (the project owner's decision: 0.8 is a hard
+    // squeeze). Not while the game is paused.
     //   -pcvr-index-squeeze off|on|<force>   off: never, on: the default, a number from 0.5 to 1: the pop force
     // Logged: the switch when given, and each pop (hand and force).
     public sealed class RecompIndexSqueeze : MonoBehaviour

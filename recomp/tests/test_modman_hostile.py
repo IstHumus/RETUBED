@@ -344,6 +344,87 @@ class HostileTest(TMM.ModmanTest):
         self.assertFalse(os.path.exists(os.path.join(self.mods, '.install')))
 
 
+class SettingsHostileTest(TMM.ModmanTest):
+    """a plugin's settings file (BepInEx\\config\\<GUID>.cfg) is the mod's text: hand-edited or hostile, it never breaks
+    the page, what is shown is cleaned and capped, and saving touches nothing but the changed values"""
+    def setUp(self):
+        super().setUp()
+        self.on()
+        self.cfg = os.path.join(self.bep, 'config', 'test.evil.cfg')
+        MM.install(self.data, self.put('Evil.dll', F.plugin('Evil', 'test.evil')))
+
+    def show(self):
+        return MM.settings(self.data, 'bepinex:test.evil')
+
+    def test_control_and_direction_characters_are_cleaned(self):
+        TH.put(self.cfg, ('[Sec\u202etion\x1b[31m]\r\n## Desc\u200b with\x00 NUL\x07 and\ttabs\r\n'
+                          '# Setting type: String\r\nKey\u202e\x01 = va\u202elue\x1b\x00\r\n').encode('utf-8'))
+        s = self.show()
+        e = s['entries'][0]
+        for field in ('section', 'key', 'value', 'description'):
+            self.assertFalse([c for c in e[field] if ord(c) < 32 and c != '\n' or c in '\u202e\u200b'], (field, e[field]))
+        self.assertEqual(e['value'], 'value')
+
+    def test_too_large_unreadable_and_not_utf8(self):
+        TH.put(self.cfg, b'[S]\r\nA = 1\r\n' + b'#' * MM.MAX_SETTINGS_BYTES)
+        s = self.show()
+        self.assertEqual((s['entries'], s['message'], s['can_save']), ([], T('settings_too_large'), False))
+        with self.assertRaises(MM.Refuse):
+            MM.save_settings(self.data, 'bepinex:test.evil', {'x': '1'})
+        os.remove(self.cfg)
+        os.makedirs(self.cfg)                                   # a folder of that name
+        self.assertEqual(self.show()['message'], T('settings_none'))
+        os.rmdir(self.cfg)
+        blob = b'[S]\r\n# Setting type: Int32\r\nN = 1\r\nBad = \xff\xfe\xc3\r\n\x00\x00\x00\r\n'
+        TH.put(self.cfg, blob)
+        s = self.show()
+        self.assertEqual([e['key'] for e in s['entries']], ['N', 'Bad'])
+        ref = s['entries'][0]['ref']
+        MM.save_settings(self.data, 'bepinex:test.evil', {ref: '2'})
+        self.assertEqual(TH.rd(self.cfg), blob.replace(b'N = 1', b'N = 2'), 'bytes that are not UTF-8 stay')
+
+    def test_entry_counts_lengths_and_choices_are_capped(self):
+        many = (f'[S]\r\n## {"d" * 5000}\r\n' + '## line\r\n' * 50 +
+                f'# Setting type: E\r\n# Acceptable values: {", ".join(f"v{j}" for j in range(500))}\r\nK = v1\r\n' +
+                ''.join(f'K{i} = {i}\r\n' for i in range(MM.MAX_SETTINGS + 50)))
+        TH.put(self.cfg, many.encode())
+        s = self.show()
+        self.assertEqual(len(s['entries']), MM.MAX_SETTINGS)
+        self.assertEqual(s['more'], T('settings_more', count=MM.MAX_SETTINGS))
+        e = s['entries'][0]
+        self.assertLessEqual(len(e['description']), 1500)
+        self.assertLessEqual(e['description'].count('\n'), MM.MAX_DESC_LINES - 1)
+        self.assertEqual(len(e['choices']), MM.MAX_CHOICES)
+        TH.put(self.cfg, ('[S]\r\n# Setting type: String\r\nLong = ' + 'x' * 100000 + '\r\n' + 'K' * 5000 + ' = 1\r\n').encode())
+        s = self.show()
+        self.assertEqual([len(e['value']) for e in s['entries']], [MM.MAX_SETTING_VALUE, 1])
+        self.assertTrue(s['entries'][0]['readonly'])
+        self.assertLessEqual(len(s['entries'][1]['key']), 120)
+
+    def test_a_guid_that_is_no_file_name_has_no_settings(self):
+        for i, guid in enumerate(('..\\..\\..\\outside', 'C:\\Windows\\win', 'CON', 'a/b', 'x' * 300, 'dot.')):
+            MM.install(self.data, self.put(f'Trick{i}.dll', F.plugin(f'Trick{i}', guid)))
+            row = next(r for r in MM.list_mods(self.data) if r['name'] == f'Trick{i}')
+            s = MM.settings(self.data, row['id'])
+            self.assertEqual((s['entries'], s['message'], s['file']), ([], T('settings_none'), ''), guid)
+            with self.assertRaises(MM.Refuse):
+                MM.save_settings(self.data, row['id'], {'x': '1'})
+
+    def test_a_save_writes_nothing_else(self):
+        text = '\ufeff## head\n[S]\r\n# Setting type: Boolean\rA = false\n\n  junk  \r\nB=1\r\n[S]\r\nA = true'
+        TH.put(self.cfg, text.encode('utf-8'))
+        s = self.show()
+        refs = {e['key']: e['ref'] for e in s['entries']}
+        self.assertEqual(sorted(refs), ['A', 'B'])
+        r = MM.save_settings(self.data, 'bepinex:test.evil', {refs['A']: 'false', refs['B']: '1'})
+        self.assertEqual(r['written'], 1)
+        self.assertEqual(TH.rd(self.cfg), text.replace('A = true', 'A = false').encode('utf-8'),
+                         'the later A (the one BepInEx reads) changed, the BOM and every line end stayed')
+        before = os.listdir(os.path.dirname(self.cfg))
+        MM.save_settings(self.data, 'bepinex:test.evil', {refs['A']: 'false'})
+        self.assertEqual(os.listdir(os.path.dirname(self.cfg)), before, 'nothing to write: no file touched')
+
+
 class ContentTest(TMM.ModmanTest):
     """the start: which content file the sound key is read from, and which modules the game is told it owns"""
     def test_only_the_games_own_base_parts_give_the_sound_key(self):

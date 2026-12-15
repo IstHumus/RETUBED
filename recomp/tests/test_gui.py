@@ -388,32 +388,24 @@ class GuiTest(TF.FirstRunTest):
         self.assertEqual(sorted(names), ['crash/Crash_2026-12-10_110002/crash.dmp', 'crash/Crash_2026-12-10_110002/error.log',
                                          'crash/Crash_big/error.log'])        # a large dump stays out; another day's report too
 
-    def test_texture_quality_options_are_built_only_when_they_can_be(self):
-        r = self.run_cmd('textures')
-        self.assertFalse(r['ok'])
-        self.assertEqual(r['lines'], [G.T('textures_no_game')])
+    def test_texture_quality_has_no_button(self):
+        # every build makes the texture quality options (convert.py's texture stage): no command, no Options link,
+        # nothing about them in the status
+        with mock.patch('sys.stderr'), self.assertRaises(SystemExit):
+            G.parser().parse_args(['textures'])
         game = os.path.join(self.data, 'game')
         TH.put(os.path.join(game, RB.STAMP), b'{}')
         TH.put(os.path.join(game, 'recomp_player.json'), b'{"content": "Content"}')
-        work = os.path.join(self.data, 'cache', 'work', 'content')
-        TH.put(os.path.join(work, 'footlong.base.hdog'), b'HDOG\0' + b'\0' * 64)
-        with mock.patch.object(H, 'game_running', lambda: 'RETUBED'):
-            r = self.run_cmd('textures')
-        self.assertEqual(r['lines'], [G.T('textures_running')])
-        MG = G.mipgroups()
-        with mock.patch.object(H, 'game_running', lambda: None), \
-                mock.patch.object(G.shutil, 'disk_usage', lambda p: mock.Mock(free=2**30)), \
-                mock.patch.object(MG, 'install_state', lambda w, g: {'built': False, 'wanted': False, 'need_bytes': 4 * 2**30}):
-            r = self.run_cmd('textures')
-        self.assertFalse(r['ok'])
-        self.assertEqual(r['lines'], [G.T('textures_space', free=1.0, need=4.0)])
-        done = []
-        with mock.patch.object(H, 'game_running', lambda: None), \
-                mock.patch.object(MG, 'build_for_install', lambda w, g, progress=None: done.append((w, g))):
-            r = self.run_cmd('textures')
-        self.assertTrue(r['ok'], self.events)
-        self.assertEqual(done, [(work, os.path.join(game, 'Content'))])
-        self.assertEqual(G.status(self.data)['textures']['built'], False)
+        self.assertNotIn('textures', G.status(self.data))
+        self.assertNotIn('textures', G.TEXT)
+        self.assertFalse([k for k in G.TEXT if k.startswith('textures_')])
+        with open(os.path.join(HERE, '..', 'release', 'launcher', 'Retubed.cs'), encoding='utf-8') as f:
+            cs = f.read()
+        for gone in ('Build texture quality options', 'Texture quality options are built', 'Run("textures"',
+                     't == "textures"', 'lnkTextures'):
+            self.assertNotIn(gone, cs)
+        # the setup's space check counts the texture stage's room
+        self.assertGreaterEqual(G.FR.BUILD_GB * 2**30, RB.NEED_BYTES + RB.MARGIN_BYTES + RB.TEXTURE_ROOM_BYTES)
 
     def test_a_crash_report_goes_with_one_session_only(self):
         # a player's bundle: the game was started again a minute after a session ended, and crashed. The crash folder

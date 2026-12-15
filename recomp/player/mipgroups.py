@@ -1,6 +1,7 @@
 """RETUBED: put the game's world textures in the mipmap limit group the Texture Quality setting moves.
 
-    python mipgroups.py <content dir> [--jobs N] [--check] [--bundles NAME,NAME]   (--bundles: developers only)
+    python mipgroups.py <content dir> [--jobs N] [--check] [--game <game folder's Content>]
+                        [--bundles NAME,NAME]   (--bundles: developers only)
 
 The Recomp Graphics row "Texture Quality" (port/unity_test_kit/Assets/PortTest/Game/RecompGraphics.cs) changes the
 offset of one texture mipmap limit group, GROUP, and never the global limit. Only textures whose serialized
@@ -20,14 +21,16 @@ are re-packed (LZ4, as the converter writes them) and the container files rewrit
 replaced): the free space needed at most is the largest file. The converter's record (recomp_content.json) gets the new
 sizes and hashes of the files it lists, so its stages stay up to date; porttest_index.json gets the new offsets.
 
-WHEN it runs: never by itself. The player presses "Build texture quality options" in the RETUBED window's Options
-(gui.py textures -> build_for_install). From then on every build of that install keeps them built (rl_build.py
-keep_textures: an update, a new conversion, the pre-order DLC), and Quest mods' new world textures join the group when
-the game's content is built for it (h3mod.py texture_options_built). A player who never pressed the button never pays.
+WHEN it runs: in every build, as convert.py's stage `textures` (after `content`, before `assemble`; python mipgroups.py
+<content> --game <game folder's Content> -> build_for_install): a first setup, an update, a new conversion, the
+pre-order DLC. About a minute or two when files need tagging (the first build of 0.2.14 on an older install), seconds
+when the stamp says they are done. Quest mods' new world textures join the group when the game's content is built for
+it (h3mod.py texture_options_built: a guard, so a mod never stands out on an install whose stage failed).
 tag() stamps its work in recomp_mipgroups.json (STAMP): up_to_date() says whether the files are still the ones it
-tagged, with this tool; the game checks the stamp's file sizes (RecompGraphics.ReadBuilt, game_built here) and greys the
-row out otherwise, so the row is never live over untagged content. --bundles tags only those bundles and stamps the
-work as partial (never up to date): for proving the mechanism on a few bundles of a converted game.
+tagged, by the same rule (RULE; 0.2.13's stamps, made by the Options button of that release, have none: rule 1); the
+game checks the stamp's file sizes (RecompGraphics.ReadBuilt, game_built here) and greys the row out otherwise, so the
+row is never live over untagged content (a stage that failed or was stopped; the next build repairs it). --bundles tags
+only those bundles and stamps the work as partial (never up to date): for proving the mechanism on a few bundles.
 """
 import os, re, sys, io, json, time, struct, hashlib, argparse, shutil
 
@@ -42,7 +45,14 @@ STAMP = 'recomp_mipgroups.json'
 RECORD = 'recomp_content.json'
 INDEX = 'porttest_index.json'
 VERSION = 1
+# the tagging rule (is_world, world_set, tag_bundle): a stamp of another rule is stale. Raise it when what gets tagged
+# changes; edits that tag the same textures keep it, so an install is not tagged again for them.
+RULE = 1
 BUNDLE_KINDS = ('UABR', 'UABP')
+# the free space a run needs when the converted content is not there yet: the largest module file (3.75 GiB: the
+# converter starts a new file past that) and a margin
+LARGEST_FILE = int(3.75 * 2**30)
+MARGIN = 256 << 20
 
 
 def tool_hash():
@@ -273,8 +283,9 @@ def _write_json(path, obj):
     os.replace(tmp, path)
 
 
-def _update_index(content, first_manifest):
-    """porttest_index.json: the bundle offsets of footlong.base.hdog. Returns its new (size, sha256), or None."""
+def _update_index(content, first_manifest, only_if_changed=False):
+    """porttest_index.json: the bundle offsets of footlong.base.hdog. Returns its new (size, sha256), or None (also
+    when only_if_changed and it already has them)."""
     p = os.path.join(content, INDEX)
     try:
         with open(p, encoding='utf-8') as f:
@@ -282,12 +293,26 @@ def _update_index(content, first_manifest):
     except (OSError, ValueError):
         return None
     by = {e['name']: e for e in first_manifest}
+    changed = False
     for b in idx.get('bundles', []):
         e = by.get(b.get('name'))
-        if e:
+        if e and (b.get('offset'), b.get('size')) != (e['off'], e['size']):
             b['offset'], b['size'] = e['off'], e['size']
+            changed = True
+    if only_if_changed and not changed:
+        return None
     _write_json(p, idx)
     return os.path.getsize(p), _sha256(p)
+
+
+def _record_lists(content, name):
+    """the converter's record names this output (whatever its size)"""
+    try:
+        with open(os.path.join(content, RECORD), encoding='utf-8') as f:
+            man = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return any(isinstance(st, dict) and name in (st.get('outputs') or {}) for st in man.get('stages', {}).values())
 
 
 def _recorded_sha(content, name):
@@ -330,9 +355,9 @@ def read_stamp(content):
 
 
 def up_to_date(content, verify=False):
-    """the module files are the ones this tool tagged (sizes; with verify, hashes too), with this tool, completely"""
+    """the module files are the ones this tool tagged (sizes; with verify, hashes too), by this rule, completely"""
     st = read_stamp(content)
-    if not st or st.get('version') != VERSION or st.get('tool') != tool_hash() or st.get('partial'):
+    if not st or st.get('version') != VERSION or st.get('rule', 1) != RULE or st.get('partial'):
         return False
     files = module_files(content)
     if not files or sorted(files) != sorted(st.get('files', {})):
@@ -428,12 +453,30 @@ def tag(content, jobs=0, bundles=None, progress=_say, after_file=None):
                 if after_file:
                     after_file(n)
             else:
-                written[n] = {'size': fsize, 'sha256': _recorded_sha(content, n) or _sha256(p)}
+                sha = _recorded_sha(content, n)
+                if sha is None and _record_lists(content, n):
+                    # rewritten by a run that was stopped before the record followed (the file itself is whole: it
+                    # was put in place in one step, and read above): the record catches up, so the converter's
+                    # stages stay up to date
+                    sha = _sha256(p)
+                    _update_record(content, n, fsize, sha)
+                if n == 'footlong.base.hdog':                       # the same for the index and its record
+                    r = _update_index(content, hdog.manifest(p), only_if_changed=True)
+                    ip = os.path.join(content, INDEX)
+                    if not r and os.path.isfile(ip) and _record_lists(content, INDEX):
+                        now = os.path.getsize(ip), _sha256(ip)       # a small file: by its hash (offsets keep sizes)
+                        if _recorded_sha(content, INDEX) != now[1]:
+                            r = now
+                    if r:
+                        _update_record(content, INDEX, *r)
+                written[n] = {'size': fsize, 'sha256': sha or _sha256(p)}
             base += fsize
     # entries: the same files as a list (the game reads the stamp with Unity's JsonUtility, which has no maps)
-    stamp = dict(version=VERSION, tool=tool_hash(), group=GROUP, partial=bundles is not None, world=len(world),
+    # record: the converter's record as this run left it (convert.py: a record changed by this tool alone is current)
+    rp = os.path.join(content, RECORD)
+    stamp = dict(version=VERSION, tool=tool_hash(), rule=RULE, group=GROUP, partial=bundles is not None, world=len(world),
                  tagged=tagged + already, files=written, entries=[dict(name=n, **m) for n, m in sorted(written.items())],
-                 seconds=round(time.time() - t0, 1))
+                 record=_sha256(rp) if os.path.isfile(rp) else None, seconds=round(time.time() - t0, 1))
     if bundles is not None:
         stamp['bundles'] = sorted(bundles)
     _write_json(os.path.join(content, STAMP), stamp)
@@ -446,7 +489,9 @@ def tag(content, jobs=0, bundles=None, progress=_say, after_file=None):
 # tagged; the game folder's Content (<data>\game\Content, what the game reads: recomp_player.json "content") holds hard
 # links to its files, made by assemble.py, which links every file of the conversion's folder, the stamp included. So a
 # later re-assembly agrees by itself. The tagging replaces files, which ends their links: each rewritten file is linked
-# into the game folder at once (the old copy's space comes back then), and the stamp, the record, and the index last.
+# into the game folder at once (the old copy's space comes back then; footlong.base.hdog with the index of its
+# offsets), and every module file, the record, the index, and the stamp last. On a first setup there is no game folder
+# yet: assemble.py makes it after this stage.
 LINKED = (STAMP, RECORD, INDEX)
 
 
@@ -475,40 +520,70 @@ def game_built(game_content):
     return True
 
 
-def install_state(work_content, game_content):
-    """{'built': the game sees the content built for Texture Quality, and the conversion's folder is up to date;
-    'wanted': the player built it here once (a stamp exists in the conversion's folder, current or not); 'need_bytes':
-    the free space a run needs at most (the largest module file and a margin)}"""
-    files = module_files(work_content) if os.path.isdir(work_content) else []
-    sizes = [os.path.getsize(os.path.join(work_content, n)) for n in files]
-    return {'built': bool(files) and up_to_date(work_content) and game_built(game_content),
-            'wanted': read_stamp(work_content) is not None,
-            'need_bytes': (max(sizes) if sizes else 0) + (256 << 20)}
+def need_bytes(content):
+    """the free space a run needs at most: none when the content is tagged already, else the largest module file
+    (LARGEST_FILE while there is no converted content yet) and a margin. rl_build.py adds it to the build's own need."""
+    files = module_files(content) if os.path.isdir(content) else []
+    if files and up_to_date(content):
+        return 0
+    sizes = [os.path.getsize(os.path.join(content, n)) for n in files]
+    return (max(sizes) if sizes else LARGEST_FILE) + MARGIN
+
+
+def record_ours(content):
+    """the converter's record differs from what the converter wrote by this tool's updates alone: the module files are
+    the ones it tagged, and the record is the one it left (0.2.13's stamps do not name it: the sizes decide)"""
+    if not up_to_date(content):
+        return False
+    want = (read_stamp(content) or {}).get('record')
+    return want is None or want == _sha256(os.path.join(content, RECORD))
 
 
 def build_for_install(work_content, game_content, jobs=0, progress=_say):
-    """the texture quality options for an installed game: tag the conversion's folder (only what is not tagged yet),
-    then link what changed into the game folder. The game folder's stamp is taken away first, so the game never sees
+    """the build's texture stage: tag the conversion's folder (only what is not tagged yet), and link what changed into
+    the game folder's Content when there is one. The game folder's stamp is taken away first, so the game never sees
     the option while files are being replaced. Returns the stamp."""
-    gs = os.path.join(game_content, STAMP)
-    if os.path.exists(gs):
-        os.remove(gs)
-    clean_parts(game_content)
+    linking = bool(game_content) and os.path.isdir(game_content)
+    if linking:
+        gs = os.path.join(game_content, STAMP)
+        if os.path.exists(gs):
+            os.remove(gs)
+        clean_parts(game_content)
 
     def link(n):
-        place(os.path.join(work_content, n), os.path.join(game_content, n))
+        if linking:
+            place(os.path.join(work_content, n), os.path.join(game_content, n))
+
+    def rewritten(n):
+        link(n)
+        if n == 'footlong.base.hdog' and os.path.isfile(os.path.join(work_content, INDEX)):
+            link(INDEX)
     if up_to_date(work_content):
         stamp = read_stamp(work_content)
-        for n in module_files(work_content):
-            link(n)
         progress('[mipgroups] already up to date', 1.0)
     else:
-        stamp = tag(work_content, jobs, progress=progress, after_file=link)
-    for n in LINKED:
-        if n != STAMP and os.path.isfile(os.path.join(work_content, n)):
+        ws = os.path.join(work_content, STAMP)
+        if os.path.exists(ws):
+            os.remove(ws)       # a stale stamp never reaches the game folder (assemble links what is here) when this stops
+        stamp = tag(work_content, jobs, progress=progress, after_file=rewritten)
+    for n in module_files(work_content) + [n for n in LINKED if n != STAMP]:
+        if os.path.isfile(os.path.join(work_content, n)):
             link(n)
     link(STAMP)
     return stamp
+
+
+def _percent():
+    """progress for the command line: a line at each whole percent (convert.py shows them as the stage's progress)"""
+    last = [-1]
+
+    def say(text, frac=None):
+        if frac is None:
+            print(text, flush=True)
+        elif int(frac * 100) != last[0]:
+            last[0] = int(frac * 100)
+            print(f'[mipgroups] {last[0]} %', flush=True)
+    return say
 
 
 def main():
@@ -516,12 +591,17 @@ def main():
     ap.add_argument('content', help='the converted content folder (footlong.base.hdog and its record)')
     ap.add_argument('--jobs', type=int, default=0)
     ap.add_argument('--check', action='store_true', help='only say whether the content is tagged with this tool')
+    ap.add_argument('--game', help='the game folder\'s Content: tag, then link what changed there (the build\'s stage)')
     ap.add_argument('--bundles', help='developers: tag only these bundles (comma-separated names); stamped as partial')
     a = ap.parse_args()
     if a.check:
         ok = up_to_date(a.content)
         print('tagged' if ok else 'not tagged')
         sys.exit(0 if ok else 1)
+    if a.game:
+        st = build_for_install(a.content, a.game, a.jobs, progress=_percent())
+        print(f'[mipgroups] {st.get("tagged")} textures in the group, {len(st.get("entries") or [])} files', flush=True)
+        return
     bundles = {b.strip() for b in a.bundles.split(',') if b.strip()} if a.bundles else None
     tag(a.content, a.jobs, bundles)
 

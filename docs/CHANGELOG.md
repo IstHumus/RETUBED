@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.14, 2026-12-15
+
+For game build v200596 ("Update 2 - Patch 2").
+
+- Mods now open a BepInEx console window.
+- Plugin settings can now be changed from the Mods page.
+- Texture Quality is now built during setup and always available.
+- The RECOMP pages in ConfiguR are now RETUBED Desktop, RETUBED Spectator, and RETUBED Graphics.
+- The desktop window now mirrors the right eye by default.
+- Improved default Valve Index grabbing behavior.
+- Saves can now be imported from Frameport's tar or .json exports.
+- Fixed Zip my logs leaving out some logs when mods are on.
+- The log now shows graphics memory after a graphics setting changes.
+- The Mods page now shows the author named inside a plugin.
+
 ## 0.2.13, 2026-12-15
 
 For game build v200596 ("Update 2 - Patch 2").

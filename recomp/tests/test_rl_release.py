@@ -55,7 +55,8 @@ FAKE_CONVERT = textwrap.dedent(r'''
         if body: body()
         log(s + ': done in 0.1 s')
     if os.environ.get('FAKE_UPTODATE'):
-        for s in ['verify', 'unpack', 'recover', 'sanitize', 'derive', 'patch', 'compile', 'ilpp', 'stubs', 'content', 'assemble']:
+        for s in ['verify', 'unpack', 'recover', 'sanitize', 'derive', 'patch', 'compile', 'ilpp', 'stubs', 'content', 'textures',
+                  'assemble']:
             log(s + ': up to date')
     else:
         stage('verify'); stage('unpack')
@@ -77,7 +78,10 @@ FAKE_CONVERT = textwrap.dedent(r'''
             with open(os.path.join(work, 'content.log'), 'w') as f:
                 for i in (50, 100, 2815):
                     f.write('  %d/2815 entries, 1 file(s), 1s\n' % i); f.flush(); time.sleep(0.15)
-        stage('content', content); stage('assemble')
+        stage('content', content)
+        def textures():
+            for i in (0, 40, 100): log('textures: %d %%' % i)
+        stage('textures', textures); stage('assemble')
     os.makedirs(out, exist_ok=True)
     for n in ('RETUBED.exe', 'recomp_assembly.json'):
         with open(os.path.join(out, n), 'w') as f: f.write('x')
@@ -166,7 +170,7 @@ class ProtocolTests(FakeRelease):
         self.assertNotIn('parts done', texts, 'one Rewind run: nothing to count')
         for t in ('Recovering the game code (done)', 'Repairing the code (6 of',
                   'Compiling the game (3 of 24 assemblies)', "Converting the game's content (2815 of 2815 bundles)",
-                  'Putting the game folder together'):
+                  'Building the texture quality options (40 %)', 'Putting the game folder together'):
             self.assertIn(t, texts)
         # the share of each stage follows the measured timings
         sm = RB.StageMap()

@@ -45,10 +45,12 @@ With --saves, quest, venture and pick also bring over the saves the Venture emul
                           one option of a Quest mod (ticking one turns the mod on too, as on the Quest)
   mods kind PATH [...]    what dropped files are (a RETUBED release, a mod, ...): "files"
   mods prepare            compile and place the enabled Quest mods now (the window does it before Play when "pending")
-  textures                build the texture quality options (recomp/player/mipgroups.py build_for_install): the game's
-                          world textures get the mipmap limit group the in-game Texture Quality row moves. Only when
-                          the game is built and not running, and with room for the largest content file; stopped, it
-                          goes on next time. status says "textures": built, wanted, need_gb, free_gb
+  mods console on|off     BepInEx's console window: [Logging.Console] Enabled in BepInEx.cfg, changed in place
+                          ("mods" says "console": true, false, or null without BepInEx)
+  mods settings ID [CHANGES]
+                          a BepInEx plugin's settings (BepInEx\\config\\<GUID>.cfg): "settings" (modman.settings); with
+                          CHANGES (base64 of [[ref, value], ...] JSON, or @FILE with it) the changed values are written
+                          in place. Refused while the game runs
 Every mods command's result has "mods" (the block status gives) and, but for kind, "items" (the list).
 quest, pick and build also take --updates on|off (the window's first page asks it once, with the setup).
 
@@ -124,13 +126,6 @@ TEXT = {
     'newest': ('"No newer version" message; {version}: this one', 'Version {version} is the newest.'),
     'stopped': ('a message after Stop', 'Stopped.'),
     'unexpected': ('"Something went wrong" message; {error}: what Python said', 'Something unexpected went wrong. {error}'),
-    'textures_no_game': ('"The texture quality options were not built" message: the game is not set up', 'Set up the game first.'),
-    'textures_running': ('the same: the game is running', 'Close the game first.'),
-    'textures_space': ('the same; {free}, {need}: GB', 'Only {free} GB free on this drive. About {need} GB are needed.'),
-    'textures_error': ('the same; {error}: what went wrong', 'The game files could not be rewritten. {error}'),
-    'textures_reading': ('progress line while it reads the game files', 'Reading the game\'s textures'),
-    'textures_writing': ('progress line while it rewrites them', 'Rewriting the game files'),
-    'textures_linking': ('progress line at the end', 'Putting them in the game folder'),
     'unexpected_report': ('the same; {path}: the file with the details', 'Report it on the project page with {path}.'),
 }
 
@@ -251,7 +246,7 @@ def status(data, start=False):
         'updates': {'asked': U.asked(data), 'on': U.wanted(U.settings(data)),
                     'last_check': float(U.settings(data).get('last_check') or 0),      # 0: never
                     'offer': U.offer_view(offer, U.here_now(FR.APP)) if offer else None},
-        'runtime': bool(RP.openxr_runtime()),
+        'runtime': RP.runtime_or_wine(),
         'saves': setup.state.get('saves'),
         'venture': bool(H.venture_folders()),
         'space': {'free_gb': free, 'need_gb': need, 'low': free is not None and not built and free < need},
@@ -263,54 +258,7 @@ def status(data, start=False):
         'build_minutes': FR.BUILD_MINUTES,
         'logs': os.path.join(data, 'logs'),
         'mods': MM.view(data),
-        'textures': textures_state(data) if built else {'built': False, 'wanted': False},
     }
-
-
-def mipgroups():
-    sys.path.insert(0, os.path.join(RECOMP, 'player'))
-    import mipgroups as MG
-    return MG
-
-
-def texture_dirs(data):
-    """(the conversion's content folder, the game folder's): the one tagged, the one the game reads"""
-    return os.path.join(data, 'cache', 'work', 'content'), MM.content_dir(os.path.join(data, 'game'))
-
-
-def textures_state(data):
-    try:
-        work, game = texture_dirs(data)
-        st = mipgroups().install_state(work, game)
-    except Exception:  # noqa: BLE001 - a status must come back whatever is in the folders
-        return {'built': False, 'wanted': False}
-    need = round(st['need_bytes'] / 2**30 + 0.05, 1)
-    return {'built': st['built'], 'wanted': st['wanted'], 'need_gb': need, 'free_gb': free_gb(data)}
-
-
-def cmd_textures(a):
-    if not build_state(a.data)[0]:
-        return result(False, lines=[T('textures_no_game')])
-    if H.game_running():
-        return result(False, lines=[T('textures_running')])
-    work, game = texture_dirs(a.data)
-    MG = mipgroups()
-    need = MG.install_state(work, game)['need_bytes']
-    free = shutil.disk_usage(work).free if os.path.isdir(work) else 0
-    if free < need:
-        return result(False, lines=[T('textures_space', free=round(free / 2**30, 1), need=round(need / 2**30 + 0.05, 1))])
-
-    def said(text, frac=None):
-        line(text)
-        if frac is not None:
-            progress(T('textures_reading') if frac < 0.15 else T('textures_writing'), int(frac * 100))
-    try:
-        progress(T('textures_reading'), 0)
-        MG.build_for_install(work, game, progress=said)
-        progress(T('textures_linking'), 100)
-    except OSError as e:
-        return result(False, lines=[T('textures_error', error=str(e))])
-    return result(True)
 
 
 def cmd_status(a):
@@ -545,10 +493,49 @@ def crash_files(start, end, folders=None):
     return out
 
 
+ENGINE_LOG_LATE = 600                # an engine log named this many seconds after its play log still goes with it
+
+
+def listdir(folder):
+    try:
+        return os.listdir(folder)
+    except OSError:
+        return []
+
+
+def stamped(names, prefix):
+    """{stamp: local time in seconds} of the <prefix><stamp>.log files among names"""
+    out = {}
+    for n in names:
+        m = re.match('^' + prefix + r'(\d{8}_\d{6})\.log$', n)
+        if m:
+            try:
+                out[m.group(1)] = time.mktime(time.strptime(m.group(1), '%Y%m%d_%H%M%S'))
+            except ValueError:
+                pass
+    return out
+
+
+def late_engine_log(logs, play, when, starts, plays, engines):
+    """The stamp of the engine log of the play session that began at `when` when its name is not the play log's: a
+    launch.py before 0.2.14 named it by its own clock, seconds after the window's (placing mods' files in between). The
+    first engine log named at or after the start, before the next session began and before the play log's last line,
+    that is not another session's own. None when there is none."""
+    try:
+        end = os.path.getmtime(os.path.join(logs, play)) + 2
+    except OSError:
+        return None
+    nxt = min([s for s in starts if s > when] or [float('inf')])
+    late = [(t, s) for s, t in engines.items()
+            if s not in plays and when <= t < nxt and t <= end and t - when <= ENGINE_LOG_LATE]
+    return min(late)[1] if late else None
+
+
 def log_sessions(data, game_logs=None, crashes=None):
     """The play sessions there are logs of, newest first: [{'when': seconds, 'files': [(path, name in the zip)]}].
     A session is one start of the game: the window's play_<stamp>.log, the engine's game/player_<stamp>.log (and its
-    summary) of the same stamp, and the game's own log_<UTC time>.txt that was begun right after (they are in the
+    summary) of the same stamp (from a release before 0.2.14 the one named seconds later: late_engine_log), and the
+    game's own log_<UTC time>.txt that was begun right after (they are in the
     Windows user folder, shared by every RETUBED on this PC; one that no play log goes with is a session too)."""
     logs = os.path.join(data, 'logs')
     game_logs = game_logs or os.path.join(H.locallow_dir(), 'Logs')
@@ -557,6 +544,8 @@ def log_sessions(data, game_logs=None, crashes=None):
         names = os.listdir(logs)
     except OSError:
         names = []
+    plays, engines = stamped(names, 'play_'), stamped(listdir(os.path.join(logs, 'game')), 'player_')
+    starts = sorted(plays.values())
     for n in names:
         m = re.match(r'^play_(\d{8}_\d{6})\.log$', n)
         if not m:
@@ -566,8 +555,9 @@ def log_sessions(data, game_logs=None, crashes=None):
         except ValueError:
             continue
         files = [(os.path.join(logs, n), 'launcher/' + n)]
+        engine = m.group(1) if m.group(1) in engines else late_engine_log(logs, n, when, starts, plays, engines) or m.group(1)
         # .vrlost.txt: the game ended itself because the VR session was lost (RecompXrLossGuard; rl_play.VR_LOST_SUFFIX)
-        for extra in (f'player_{m.group(1)}.log', f'player_{m.group(1)}.log.summary.txt', f'player_{m.group(1)}.log.vrlost.txt'):
+        for extra in (f'player_{engine}.log', f'player_{engine}.log.summary.txt', f'player_{engine}.log.vrlost.txt'):
             p = os.path.join(logs, 'game', extra)
             if os.path.isfile(p):
                 files.append((p, 'engine/' + extra))
@@ -1114,6 +1104,40 @@ def cmd_mods(a):
             return mods_result(False, data, lines=[str(e)])
         line(got['line'])
         return mods_result(True, data, id=got['id'], lines=[got['line']])
+    if a.state == 'console':
+        if len(args) != 1 or args[0] not in ('on', 'off'):
+            return result(False, lines=['mods console takes on|off.'])
+        try:
+            M.set_console(data, args[0] == 'on')
+        except OSError as e:
+            line(f'BepInEx.cfg not changed: {e}')
+            return mods_result(False, data, lines=[MM.T('settings_not_saved', why=e.strerror or e.__class__.__name__)])
+        line(MM.T('console_on' if args[0] == 'on' else 'console_off'))
+        return mods_result(True, data)
+    if a.state == 'settings':
+        # settings ID: the plugin's settings (the Settings view); settings ID CHANGES: the changed values saved, CHANGES
+        # base64 of [[ref, value], ...] JSON, or @FILE holding it (the file is deleted once read)
+        if len(args) not in (1, 2):
+            return result(False, lines=['mods settings takes: ID [CHANGES].'])
+        running = bool(H.game_running())
+        try:
+            if len(args) == 1:
+                return result(True, settings=MM.settings(data, args[0], running))
+            blob = args[1]
+            if blob.startswith('@'):
+                try:
+                    with open(blob[1:], encoding='utf-8') as f:
+                        blob = f.read(8 << 20)
+                    os.remove(args[1][1:])
+                except OSError:
+                    raise MM.Refuse(MM.T('settings_bad_request'))
+            got = MM.save_settings(data, args[0], MM.read_changes(blob), running)
+        except MM.Refuse as e:
+            line(str(e))
+            return result(False, lines=[str(e)])
+        line(got['line'] + (f' ({got["written"]} value(s) written'
+                            + (f', {got["missing"]} no longer in the file' if got['missing'] else '') + ')'))
+        return mods_result(True, data, id=got['id'], lines=[got['line']])
     if a.state == 'prepare':
         progress(MM.T('progress_preparing'))
         got = MM.prepare(data, progress=lambda pct, text: progress(text, pct), log=line)
@@ -1160,12 +1184,11 @@ def parser():
     p.add_argument('--feed', help='tests: the address of the list of releases')
     add('check', cmd_check).add_argument('--feed')
     add('set', cmd_set)
-    add('textures', cmd_textures)
     p = add('mods', cmd_mods)
     p.add_argument('state', choices=('on', 'off', 'list', 'install', 'uninstall', 'enable', 'disable', 'move', 'option', 'kind',
-                                     'prepare'))
+                                     'prepare', 'console', 'settings'))
     p.add_argument('args', nargs='*', help='install, kind: files; uninstall, enable, disable: a mod id; move: ID up|down; '
-                                           'option: ID OPTION on|off')
+                                           'option: ID OPTION on|off; console: on|off; settings: ID [CHANGES]')
     p.add_argument('--source', help='tests: another address or a local file for the BepInEx zip')
     return ap
 

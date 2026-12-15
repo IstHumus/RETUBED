@@ -14,8 +14,8 @@ namespace PortTest
     // profile. The game's save format is untouched.
     //
     // Defaults: spectator camera off, smoothness 50 (of 0..100), FOV 75 deg vertical, eye Right, mirror eye not chosen
-    // (the XR mirror stays as the build shows it), window mode Borderless Windowed at the display's native resolution,
-    // refresh rate the highest for the chosen resolution, windowed size 1280 x 720.
+    // (the desktop mirror shows the Right eye, see RecompRuntime XR MIRROR), window mode Borderless Windowed at the
+    // display's native resolution, refresh rate the highest for the chosen resolution, windowed size 1280 x 720.
     [Serializable]
     public sealed class RecompSettings
     {
@@ -74,7 +74,7 @@ namespace PortTest
         // VSync (RecompRuntime.ApplyVSync): the window is synchronized to the monitor when no headset paces the frames;
         // with a headset the spectator picture is rendered at most once per monitor refresh
         public bool vsync = true;
-        public int mirrorEye = -1;            // -1 = not chosen: leave the XR mirror blit mode as the build has it
+        public int mirrorEye = -1;            // -1 = not chosen: the default eye, Right (RecompRuntime.DefaultMirrorEye)
         public int windowMode = (int)WindowMode.BorderlessWindowed;
         public int width, height;             // Full Screen resolution; 0 = the display's native resolution
         public int refreshNumerator, refreshDenominator;   // Full Screen refresh rate; 0 = the highest for the resolution

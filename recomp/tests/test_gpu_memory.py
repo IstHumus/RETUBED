@@ -101,6 +101,54 @@ class GpuMemoryAboutTests(unittest.TestCase):
         self.assertEqual(about[i + 1], '    Graphics memory: 3962 MB card. The game said it was full: not checked by this '
                                        'release. Engine low-memory messages: 3.')
 
+    def test_the_logs_zip_takes_an_engine_log_named_seconds_later(self):
+        """a launch.py before 0.2.14 named the engine log by its own clock: 7 s after the play log when placing the mods'
+        winhttp.dll took that long. It still goes with its session, and the next session keeps its own."""
+        import time
+        data = os.path.join(self.tmp, 'recompdata')
+        logs = os.path.join(data, 'logs')
+        put(os.path.join(logs, 'play_20261214_153110.log'), 'play')
+        put(os.path.join(logs, 'game', 'player_20261214_153117.log'), NEW)
+        put(os.path.join(logs, 'game', 'player_20261214_153117.log.summary.txt'), 'summary')
+        put(os.path.join(logs, 'play_20261214_160000.log'), 'play')
+        put(os.path.join(logs, 'game', 'player_20261214_160000.log'), OLD)
+        put(os.path.join(logs, 'game', 'player_20261214_170000.log'), OLD)     # after every play log ended: no session's
+        for st, ended in (('20261214_153110', 600), ('20261214_160000', 600)):
+            t = time.mktime(time.strptime(st, '%Y%m%d_%H%M%S')) + ended
+            os.utime(os.path.join(logs, f'play_{st}.log'), (t, t))
+        sessions = G.log_sessions(data, game_logs=os.path.join(self.tmp, 'no_game_logs'), crashes=[])
+        self.assertEqual([sorted(z for _, z in s['files']) for s in sessions],
+                         [['engine/player_20261214_160000.log', 'launcher/play_20261214_160000.log'],
+                          ['engine/player_20261214_153117.log', 'engine/player_20261214_153117.log.summary.txt',
+                           'launcher/play_20261214_153110.log']])
+        out = os.path.join(self.tmp, 'sent', 'logs.zip')
+        with mock.patch.object(H, 'locallow_dir', lambda: os.path.join(self.tmp, 'LocalLow')), \
+                mock.patch.dict(os.environ, {'RETUBED_CRASHES': os.path.join(self.tmp, 'no_crashes')}), \
+                mock.patch.object(sys, 'stdout', io.StringIO()):
+            G.cmd_logs(argparse.Namespace(data=data, out=out, max_bytes=None))
+        z = zipfile.ZipFile(out)
+        about = z.read('about.txt').decode('utf-8').splitlines()
+        i = about.index('session 2: started 2026-12-14 15:31:10')
+        self.assertEqual(about[i + 1], '    Graphics memory: 4096 MB card. The game said it was full: yes, at 3500 of 3600 '
+                                       'MB. Engine low-memory messages: 2.')
+        self.assertIn('session 2 (2026-12-14 15.31)/engine/player_20261214_153117.log', z.namelist())
+
+    def test_a_late_engine_log_stays_inside_its_session(self):
+        """not before the start, not after the play log's last line, not past the next start"""
+        import time
+        logs = os.path.join(self.tmp, 'logs')
+        when = time.mktime(time.strptime('20261214_153110', '%Y%m%d_%H%M%S'))
+        put(os.path.join(logs, 'play_20261214_153110.log'), 'play')
+        os.utime(os.path.join(logs, 'play_20261214_153110.log'), (when + 30, when + 30))
+        engines = G.stamped(['player_20261214_153105.log', 'player_20261214_153150.log'], 'player_')
+        self.assertIsNone(G.late_engine_log(logs, 'play_20261214_153110.log', when, [when], {'20261214_153110': when}, engines))
+        engines = G.stamped(['player_20261214_153105.log', 'player_20261214_153117.log', 'player_20261214_153125.log'],
+                            'player_')
+        self.assertEqual(G.late_engine_log(logs, 'play_20261214_153110.log', when, [when], {'20261214_153110': when},
+                                           engines), '20261214_153117')
+        self.assertIsNone(G.late_engine_log(logs, 'play_20261214_153110.log', when, [when, when + 5],
+                                            {'20261214_153110': when}, engines), 'the next session began first')
+
 
 if __name__ == '__main__':
     unittest.main()

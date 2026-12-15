@@ -27,8 +27,9 @@ namespace PortTest
     //    (FreeVendOSSlider), Eye, Mirror Eye, Window Mode (FixedVendOSSlider), Resolution, Refresh Rate (FreeVendOSSlider
     //    in whole steps over the list, its value read-out showing only the current entry: "2560 x 1440", "144 Hz").
     //  5 defaults on the widgets (settings reset to defaults first): spectator off, smoothness 50, FOV 75, Eye = Right
-    //    Eye, Mirror Eye = the eye the build's mirror shows (Left when not measured) and not stored, Window Mode =
-    //    Borderless Windowed, Resolution = the display's native size, Refresh Rate = the highest.
+    //    Eye, Mirror Eye = Right Eye and not stored (user, 2026-12-15; also when not measured; only where the provider
+    //    does not honor LeftEye / RightEye the eye the build's mirror shows), Window Mode = Borderless Windowed,
+    //    Resolution = the display's native size, Refresh Rate = the highest.
     //  6 row states at defaults: Smoothness / FOV / Eye off (spectator off), Mirror Eye on, Resolution / Refresh off.
     //  7 spectator on (VendOSToggle.ToggleOn, what the On button does): RecompSpectatorCamera present; its camera is
     //    non-XR (stereoTargetEye None, allowXRRendering off), renders to the display (no target texture), after the
@@ -37,8 +38,10 @@ namespace PortTest
     //  8 eye and FOV follow the rows (Smoothness 0 first): Right Eye = +x of the head by 20-45 mm (head space), Left
     //    Eye = -x, Centered = 0; FOV row to 100 -> camera fieldOfView 100.
     //  9 spectator off (ToggleOff): the camera object is gone.
-    // 10 Mirror Eye row -> Right Eye / Left Eye: stored, and the XR display's preferred mirror blit mode is RightEye /
-    //    LeftEye (with no XR display: "SKIP", not FAIL).
+    // 10 Mirror Eye not chosen (after the spectator is off): the XR display's preferred mirror blit mode is RightEye
+    //    (where the provider does not honor LeftEye / RightEye: the build's own mode). Then the row -> the other eye,
+    //    then back (Left Eye, then Right Eye from the default): each stored, and the mode is LeftEye / RightEye (with no
+    //    XR display: the mode checks "SKIP", not FAIL).
     // 11 Window Mode -> Full Screen: Resolution / Refresh rows on; -> Windowed / Borderless: off. The window itself is
     //    not changed (window rule; the probe blocks window changes while it runs), checked.
     //  5b Resolution offers every distinct size of Screen.resolutions (+ the native size), Refresh Rate every rate of the
@@ -423,7 +426,7 @@ namespace PortTest
                 && page.SpectatorTab.transform.GetSiblingIndex() == gpage.Tab.transform.GetSiblingIndex() - 1;
             Check("2 'Recomp', 'Recomp Spectator', 'Recomp Graphics' are the last three tabs, in that order",
                 tabs.ContainsKey(RecompPage.Key) && tabs.ContainsKey(RecompPage.SpectatorKey) && tabs.ContainsKey(RecompPage.GraphicsKey)
-                && tabLabel == "Recomp" && sLabel == "Recomp Spectator" && gLabel == "Recomp Graphics" && order && tabs.Count == categories + 3,
+                && tabLabel == RecompPage.Title && sLabel == RecompPage.SpectatorTitle && gLabel == RecompPage.GraphicsTitle && order && tabs.Count == categories + 3,
                 $"labels '{tabLabel}' / '{sLabel}' / '{gLabel}', last active tab '{(lastActive != null ? TextOf(lastActive) : "none")}', order {order}, tabs {tabs.Count}, game categories {categories}");
 
             // ---- 3 the pages open (each shows its own rows only)
@@ -477,7 +480,8 @@ namespace PortTest
             var sizes = page.Sizes;
             int nativeIdx = sizes.IndexOf(RecompRuntime.NativeSize);
             var rates = RecompRuntime.RatesFor(sizes[(int)Mathf.Max(0, ValueOf(page.Resolution))]);
-            int wantMirror = RecompRuntime.MirrorDefaultEye == "Right" ? 1 : 0;
+            // Right Eye unless the provider is measured not to honor the eyes (then the build's mirror eye, as before)
+            int wantMirror = RecompRuntime.MirrorEyesHonored == false && RecompRuntime.MirrorDefaultEye != "Right" ? 0 : 1;
             bool defOk = !page.Spectator.IsOn && Mathf.Approximately(ValueOf(page.Smoothness), defaults.smoothness) && Mathf.Approximately(ValueOf(page.Fov), defaults.fov)
                          && Mathf.Approximately(ValueOf(page.Eye), 2f) && Mathf.Approximately(ValueOf(page.MirrorEye), wantMirror) && RecompSettings.Current.mirrorEye == -1
                          && Mathf.Approximately(ValueOf(page.WindowMode), 1f) && (nativeIdx < 0 || Mathf.Approximately(ValueOf(page.Resolution), nativeIdx))
@@ -486,9 +490,12 @@ namespace PortTest
                          && !page.Preview.IsOn && !RecompPreview.On && RecompPreview.Instance == null
                          && Mathf.Approximately(ValueOf(page.MotionBlur), 0f) && !page.Bloom.IsOn && !page.Chromatic.IsOn && !page.FilmGrain.IsOn && !page.DepthOfField.IsOn && Mathf.Approximately(ValueOf(page.Shake), 0f)
                          && page.ScreenEffects.IsOn;
-            Check("5 defaults: Off, 50, 75, Right Eye, Lens Rectilinear, Barrel Strength 40, build's mirror eye, Borderless Windowed, native size, highest rate", defOk,
+            string mirrorLabels = string.Join(" / ", RecompPage.MirrorEyeLabels);
+            defOk &= mirrorLabels == (wantMirror == 1 ? "Left Eye / Right Eye (default)" : "Left Eye (default) / Right Eye");
+            Check("5 defaults: Off, 50, 75, Right Eye, Lens Rectilinear, Barrel Strength 40, mirror Right Eye (build's eye if the provider ignores eyes), Borderless Windowed, native size, highest rate", defOk,
                 $"spectator {page.Spectator.IsOn}, smoothness {ValueOf(page.Smoothness)}, fov {ValueOf(page.Fov)}, eye {ValueOf(page.Eye)}, lens {ValueOf(page.Lens)}, barrel {ValueOf(page.BarrelStrength)}, mirror {ValueOf(page.MirrorEye)} " +
-                $"(build's mirror eye {RecompRuntime.MirrorDefaultEye ?? "not measured"}, stored {RecompSettings.Current.mirrorEye}), window {ValueOf(page.WindowMode)}, " +
+                $"(expected {wantMirror}; labels '{mirrorLabels}'; build's mirror eye {RecompRuntime.MirrorDefaultEye ?? "not measured"}, provider honors eyes {RecompRuntime.MirrorEyesHonored?.ToString() ?? "not measured"}, " +
+                $"stored {RecompSettings.Current.mirrorEye}), window {ValueOf(page.WindowMode)}, " +
                 $"resolution {ValueOf(page.Resolution)} of [{string.Join(", ", sizes)}] (native {RecompRuntime.NativeSize} at {nativeIdx}), refresh {ValueOf(page.Refresh)} of {page.Rates.Count}");
 
             // ---- 5b full lists, discrete steps, one read-out label
@@ -599,15 +606,32 @@ namespace PortTest
                 $"instance {(RecompSpectatorCamera.Instance != null)}, object {(GameObject.Find("Recomp spectator camera (port)") != null)}, setting {RecompSettings.Current.spectator}");
 
             // ---- 10 mirror eye
-            SetValue(page.MirrorEye, 1f);
+            // not chosen: RightEye (the default), or the build's own mode where the provider does not honor the eyes
+            bool eyesIgnored = RecompRuntime.MirrorEyesHonored == false;
+            int modeDefault = display != null ? display.GetPreferredMirrorBlitMode() : int.MinValue;
+            int storedDefault = RecompSettings.Current.mirrorEye;
+            int shownDefault = Mathf.RoundToInt(ValueOf(page.MirrorEye));
+            if (display != null)
+                Check("10 not chosen: XR mirror blit mode RightEye (the build's own where the provider ignores eyes), row on the default eye",
+                    storedDefault == -1 && shownDefault == wantMirror
+                    && (eyesIgnored ? modeDefault == RecompRuntime.BootMirrorMode : modeDefault == XRMirrorViewBlitMode.RightEye),
+                    $"stored {storedDefault}, row {shownDefault} (expected {wantMirror}), mode {RecompRuntime.ModeName(modeDefault)} (build's {RecompRuntime.ModeName(RecompRuntime.BootMirrorMode)}); " +
+                    $"provider honors eyes: {RecompRuntime.MirrorEyesHonored?.ToString() ?? "not measured"}");
+            else
+                Skip("10 not chosen: XR mirror blit mode RightEye", $"no XR display running (row {shownDefault}, expected {wantMirror}, stored {storedDefault})");
+            // the row moves off the shown eye first (setting the value already shown changes nothing): Left, then Right
+            int first = 1 - shownDefault;
+            SetValue(page.MirrorEye, first);
             yield return Frames(2);
-            int modeRight = display != null ? display.GetPreferredMirrorBlitMode() : int.MinValue;
-            int storedRight = RecompSettings.Current.mirrorEye;
-            SetValue(page.MirrorEye, 0f);
+            int modeFirst = display != null ? display.GetPreferredMirrorBlitMode() : int.MinValue;
+            int storedFirst = RecompSettings.Current.mirrorEye;
+            SetValue(page.MirrorEye, 1 - first);
             yield return Frames(2);
-            int modeLeft = display != null ? display.GetPreferredMirrorBlitMode() : int.MinValue;
-            int storedLeft = RecompSettings.Current.mirrorEye;
-            Check("10a Mirror Eye row stores Right / Left", storedRight == 1 && storedLeft == 0, $"stored {storedRight} then {storedLeft}");
+            int modeSecond = display != null ? display.GetPreferredMirrorBlitMode() : int.MinValue;
+            int storedSecond = RecompSettings.Current.mirrorEye;
+            int storedRight = first == 1 ? storedFirst : storedSecond, storedLeft = first == 1 ? storedSecond : storedFirst;
+            int modeRight = first == 1 ? modeFirst : modeSecond, modeLeft = first == 1 ? modeSecond : modeFirst;
+            Check("10a Mirror Eye row stores Right / Left", storedRight == 1 && storedLeft == 0, $"stored {storedFirst} then {storedSecond}");
             if (display != null)
                 Check("10b XR mirror blit mode follows (RightEye, LeftEye)", modeRight == XRMirrorViewBlitMode.RightEye && modeLeft == XRMirrorViewBlitMode.LeftEye,
                     $"{RecompRuntime.ModeName(modeRight)}, {RecompRuntime.ModeName(modeLeft)}; provider honors eyes: {RecompRuntime.MirrorEyesHonored?.ToString() ?? "not measured"}, build's eye {RecompRuntime.MirrorDefaultEye}");

@@ -168,7 +168,7 @@ class ConvertTests(TempDir):
 
     def test_stage_order(self):
         self.assertEqual(convert.STAGES, ['verify', 'unpack', 'recover', 'sanitize', 'derive', 'patch', 'compile', 'ilpp', 'stubs',
-                                          'content', 'assemble'])
+                                          'content', 'textures', 'assemble'])
         for s in convert.STAGES:
             self.assertIn(s, convert.FUNCS)
 

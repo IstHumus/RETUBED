@@ -48,18 +48,20 @@ the game's own boot and the kit's probes (port/unity_test_kit/Assets/PortTest/Ga
              marker, and exit code, after the stop time, and in debug mode not before the launcher's stall snapshot
                                                                                     "xrlost: 10 passed, 0 failed"
   texquality  Hub, started with Texture Quality saved as Half Res (a recomp_settings.json written into its save folder,
-             -porttest-keep-recomp). Content not built for it (no recomp_mipgroups.json, recomp/player/mipgroups.py):
-             nothing applies, the Recomp Graphics row (Eighth Res to Full Res, left to right) is greyed out and moving
-             it changes nothing                                                  "texquality: 4 passed, 0 failed"
-             Built: the saved choice applies at start through the RecompWorld group's offset (the global limit stays);
-             each bar position sets it; a world texture in the group, read through a point-sampled blit at full size,
+             -porttest-keep-recomp). Content not built for it (the fallback: the build's texture stage failed or was
+             stopped, so recomp_mipgroups.json is missing or stale; recomp/player/mipgroups.py): nothing applies, the
+             Recomp Graphics row (Eighth Res to Full Res, left to right) is greyed out and moving it changes nothing
+                                                                                    "texquality: 4 passed, 0 failed"
+             Built (every build does it): the saved choice applies at start through the RecompWorld group's offset
+             (the global limit stays); each bar position sets it; a world texture in the group, read through a
+             point-sampled blit at full size,
              is smaller at Half Res and changes live both ways; an item icon, a scope reticle, the UI atlas, and an
              in-world screen are identical at Half Res and Full Res; the choice is saved
                                                                                     "texquality: 10 passed, 0 failed"
   texmem     on request only (--only texmem): one start per Texture Quality value (-pcvr-texture-quality full, half,
              quarter, eighth), each in the Hub and then the first Facility level of a campaign run: the process's
              dedicated graphics memory (DXGI) in each, as a table; the content must be built for Texture Quality
-             (Options > Build texture quality options, or mipgroups.py), else the switch is ignored
+             (every build does it: convert.py's texture stage), else the switch is ignored
                                                                                     "texmem: 1 passed, 0 failed" x 4
   patrol     on request only (--only patrol): a Facility free-play level (default FLevel_Bunker1_InfectedReach;
              --player-arg=-porttest-patrol-level --player-arg=FLevel_Bunker4_Habs for Habs): the nav mesh is built
@@ -338,7 +340,7 @@ def stage_mods(mods, plugin, report):
 
 def run_mods_probe(exe, content, report, env, mods, plugin, **kw):
     """BepInEx in the game as RETUBED starts it with mods on: winhttp.dll beside the game program (of a test copy of its
-    own), the BepInEx folder outside the game folder, and only the two doorstop arguments. Passes when the probe's
+    own), the BepInEx folder outside the game folder, the two doorstop arguments, and no console window. Passes when the probe's
     summary line says 0 failed in the game's log and in BepInEx's own LogOutput.log, which also shows the plugin loaded."""
     root, proxy = stage_mods(mods, plugin, report)
     beside = os.path.join(os.path.dirname(exe), 'winhttp.dll')
@@ -347,7 +349,9 @@ def run_mods_probe(exe, content, report, env, mods, plugin, **kw):
     shutil.copyfile(proxy, beside)
     plain = PROBES['mods']
     target = os.path.join(root, 'core', 'BepInEx.Preloader.dll')
-    PROBES['mods'] = (plain[0], list(plain[1]) + ['--doorstop-enabled', 'true', '--doorstop-target-assembly', target]) + plain[2:]
+    # --enable-console false: BepInEx's own override of [Logging.Console] Enabled, so the probe opens no console window
+    PROBES['mods'] = (plain[0], list(plain[1]) + ['--doorstop-enabled', 'true', '--doorstop-target-assembly', target,
+                                                  '--enable-console', 'false']) + plain[2:]
     try:
         r = run_probe('mods', exe, content, report, env, **kw)
     finally:

@@ -24,7 +24,7 @@
   "prepare": {
     "program": ["RETUBED.exe"],
     "args": ["--prepare", "--apk={input:game}", "--data={input:content}", "--datadir", "{data}"],
-    "label": "Building the game from your APK and content file: about 30 minutes, once. Needs 10 GB of free disk and about 6 GB of free memory.",
+    "label": "Building the game from your APK and content file: about 30 minutes, once. Needs 14 GB of free disk and about 6 GB of free memory.",
     "done": ["{data}/game/RETUBED.exe", "{data}/game/rl_build_stamp.json"],
     "options": [
       {
@@ -92,7 +92,7 @@
     "1": "The game folder is incomplete. Press Set Up Again to build it again.",
     "2": "A launch option was not understood. Remove your own launch options and press Play again.",
     "10": "One of your files is not the supported build v200596. Pick the APK and content file of that build.",
-    "11": "Not enough free disk space for the build (it needs about 10 GB).",
+    "11": "Not enough free disk space for the build (it needs about 14 GB).",
     "12": "The game's folder path is too long for the build. Move the game to a library folder with a shorter path, or turn on long paths in Windows.",
     "13": "This RETUBED folder is incomplete. Reinstall it.",
     "14": "The build stopped. Press Set Up Again: it continues where it stopped. Its log is in Open Build Logs.",

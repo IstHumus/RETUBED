@@ -471,7 +471,7 @@ def place_converter(stage):
                                # the web page's pictures are not needed in it either
         os.makedirs(os.path.dirname(q), exist_ok=True)
         shutil.copyfile(os.path.join(ROOT, *s.split('/')), q)
-        if d == 'README.md':
+        if d == 'README.md' or (d.startswith('docs/') and d.endswith('.md')):
             # the block with the current release's download links is written after the zip exists (it names the
             # zip's torrent): the copy in the zip goes without it, and without the web page's pictures
             with open(q, encoding='utf-8', newline='') as f:

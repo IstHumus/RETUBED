@@ -57,7 +57,7 @@ TOP = RP.top_folder()           # the folder with RETUBED.exe (and recompdata) i
 RL_BUILD = os.path.join(HERE, 'rl_build.py')     # tests put a fake here
 STATE = 'setup.json'
 BUILD_MINUTES = '10 to 30'   # 8 on the development PC (16 processors, 96 GB); more on a smaller one
-BUILD_GB = 10
+BUILD_GB = 14              # rl_build.py check_space: 9 GB written, a 1 GB margin, 4 GB for the texture stage
 FILES_GB = 3
 EXIT_QUIT = 10
 EXIT_LATER = 31     # --updated: not now; RETUBED.exe plays the game that is built
@@ -543,7 +543,7 @@ class Setup:
     # -- step 4: play
     def step_play(self):
         say('', 'RETUBED is ready.')
-        if RP.openxr_runtime():
+        if RP.runtime_or_wine():
             if ask_yes('Start the game now?', default=True):
                 self.start_game()
                 say('The game is starting. You can close this window.')

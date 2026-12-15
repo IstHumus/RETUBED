@@ -28,7 +28,7 @@ namespace PortTest
     //                       limit: Full Res = the group's value in the build (0, RenderParity creates the group), Half /
     //                       Quarter / Eighth Res = that + 1 / 2 / 3 (H3VR's names). Only textures whose serialized group
     //                       is GroupName get smaller: the world textures that recomp/player/mipgroups.py tags in the
-    //                       converted content when the player builds the option (the launcher's Options page). Everything
+    //                       converted content (every build: convert.py's texture stage). Everything
     //                       else keeps its full size by construction (UI, sprites, item icons, the in-game screens,
     //                       reticles, data textures, plugin textures). Run-time ignoreMipmapLimit was tried and cannot
     //                       work: Unity refuses it on textures that are not readable, which is every content texture.
@@ -380,9 +380,42 @@ namespace PortTest
                 if (!textureFailedLogged) Debug.LogWarning("[Recomp] graphics: Texture Quality could not be applied: " + ex.Message);
                 textureFailedLogged = true;
             }
+            // the graphics memory line a few seconds after one of the levers that move it changed (RecompGpuMemory)
+            try { NoteChange(s); } catch (Exception) { }
         }
 
         static bool textureFailedLogged;
+
+        static bool haveSeen;
+        static int seenTexture, seenMsaa;
+        static float seenScale;
+
+        // every Apply: three compares; the labels are made only when a value changed (the first Apply only remembers)
+        static void NoteChange(RecompSettings s)
+        {
+            int tex = TextureQualityLevel(s);
+            if (!haveSeen)
+            {
+                seenTexture = tex; seenScale = s.renderScale; seenMsaa = s.msaa;
+                haveSeen = true;
+                return;
+            }
+            if (tex != seenTexture)
+            {
+                seenTexture = tex;
+                RecompGpuMemory.AfterChange("Texture Quality", TextureQualityName(tex));
+            }
+            if (s.renderScale != seenScale)
+            {
+                seenScale = s.renderScale;
+                RecompGpuMemory.AfterChange("Render Scale", RenderScaleLabels(new List<float> { s.renderScale })[0]);
+            }
+            if (s.msaa != seenMsaa)
+            {
+                seenMsaa = s.msaa;
+                RecompGpuMemory.AfterChange("Anti-Aliasing", MsaaLabels(new List<int> { s.msaa })[0]);
+            }
+        }
 
         public static bool AnyOverride => lodOver || scaleOver || msaaOver || anisoOver || texOver;
     }

@@ -64,7 +64,7 @@ every start and never written.
 Built by the project once per release with Unity 6000.3.3f1 from the kit (`port/unity_test_kit`) and
 `recomp/player/unity_editor`: Unity's runtime, the Unity packages the game uses (Entities, Collections, URP with the
 game's tonemapping added, XR Interaction Toolkit, OpenXR, Input System), our kit assemblies (boot, PC VR platform,
-controller profiles, Recomp settings), and the project settings the game's content needs (layer names, physics,
+controller profiles, RETUBED settings), and the project settings the game's content needs (layer names, physics,
 fixed time step, render pipeline values). A preflight refuses to build if any game assembly or vendor plugin would end
 up inside. Unity's Mono player loads assemblies listed in `ScriptingAssemblies.json`, so the rebuilt game DLLs are
 added after the build.
@@ -72,7 +72,7 @@ added after the build.
 ## The kit
 
 `port/unity_test_kit` holds our C# that runs inside the player: the boot sequence, the PC VR platform layer that takes
-the place of the Quest platform, controller profiles for PC headsets, the Recomp settings pages, the spectator camera,
+the place of the Quest platform, controller profiles for PC headsets, the RETUBED settings pages, the spectator camera,
 and the probes (self-tests started with `-porttest-*` flags that log pass / fail lines). Repairs that need PC-side code
 call into it by name.
 

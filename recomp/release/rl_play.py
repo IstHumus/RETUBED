@@ -38,6 +38,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONVERTER = os.path.normpath(os.path.join(HERE, '..', '..'))
 STAMP = 'rl_build_stamp.json'
+STAMP_ENV = 'RETUBED_LOG_STAMP'   # launch.py names the engine log player_<stamp>.log with it (rl_debug.STAMP_ENV)
 APK_COPY = os.path.join('source', 'com.rustltd.h3vr2.apk')
 CONTAINER = os.path.join('Content', 'footlong.base.1.hdog')   # the usual part with the FMOD banks; see bank_container()
 EXIT_NOT_BUILT, EXIT_NO_RUNTIME = 20, 21
@@ -135,8 +136,34 @@ def install_hdog(container):
     hdog.install(container)
 
 
+XR_KEY = r'SOFTWARE\Khronos\OpenXR\1'
+WINE_BRIDGE = 'wineopenxr64.json'       # Proton's OpenXR bridge to the Linux runtime, in the prefix's system32
+
+
+def wine():
+    """Wine's version when this runs under Wine or Proton (Linux, Steam Deck, Steam Frame), else None. Wine's ntdll
+    has wine_get_version; Windows' has not."""
+    if sys.platform != 'win32':
+        return None
+    try:
+        import ctypes
+        f = ctypes.WinDLL('ntdll').wine_get_version
+        f.restype = ctypes.c_char_p
+        return (f() or b'?').decode('ascii', 'replace')
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def wine_bridge():
+    """the manifest of Proton's OpenXR bridge when this prefix has it, else None"""
+    p = os.path.join(os.environ.get('SystemRoot') or r'C:\windows', 'system32', WINE_BRIDGE)
+    return p if os.path.isfile(p) else None
+
+
 def openxr_runtime():
-    """the active OpenXR runtime's manifest path, or None (XR_RUNTIME_JSON wins, as in the OpenXR loader)"""
+    """the active OpenXR runtime's manifest path, or None (XR_RUNTIME_JSON wins, as in the OpenXR loader). Under Wine
+    or Proton, where the registry value is only written for a game started through Steam, Proton's own bridge in the
+    prefix counts too (main() then names it to the game with XR_RUNTIME_JSON)."""
     env = os.environ.get('XR_RUNTIME_JSON')
     if env:
         return env if os.path.isfile(env) else None
@@ -145,13 +172,62 @@ def openxr_runtime():
     import winreg
     for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
         try:
-            with winreg.OpenKey(hive, r'SOFTWARE\Khronos\OpenXR\1') as k:
+            with winreg.OpenKey(hive, XR_KEY) as k:
                 v = winreg.QueryValueEx(k, 'ActiveRuntime')[0]
                 if v and os.path.isfile(os.path.expandvars(v)):
                     return v
         except OSError:
             continue
-    return None
+    return wine_bridge() if wine() else None
+
+
+def runtime_or_wine():
+    """True when a runtime is found, and also under Wine or Proton whatever was found: the check cannot be trusted
+    there, so the window does not say "no headset" and Play lets the game try"""
+    return bool(openxr_runtime()) or bool(wine())
+
+
+def runtime_record():
+    """What the runtime check saw, for a report (the play log only): written when no runtime was found, and at every
+    start under Wine or Proton. Returns the lines. Names of variables and system paths only, no user folder."""
+    lines = []
+    try:
+        w = wine()
+        if w:
+            host = ''
+            try:
+                import ctypes
+                f = ctypes.WinDLL('ntdll').wine_get_host_version
+                a, b = ctypes.c_char_p(), ctypes.c_char_p()
+                f(ctypes.byref(a), ctypes.byref(b))
+                host = f', host {(a.value or b"?").decode("ascii", "replace")} {(b.value or b"?").decode("ascii", "replace")}'
+            except (AttributeError, OSError, ValueError):
+                pass
+            import platform
+            lines.append(f'runtime check: Wine {w}{host}; processor as the program sees it: '
+                         f'{os.environ.get("PROCESSOR_ARCHITECTURE", "?")} / {platform.machine() or "?"}, '
+                         f'{os.environ.get("PROCESSOR_IDENTIFIER", "?")}')
+            names = ('STEAM_COMPAT_DATA_PATH', 'STEAM_COMPAT_CLIENT_INSTALL_PATH', 'WINEPREFIX', 'SteamGameId', 'SteamAppId',
+                     'PROTON_VERSION', 'PRESSURE_VESSEL_RUNTIME', 'VR_OVERRIDE', 'PROTON_ENABLE_WAYLAND', 'WINEDLLOVERRIDES')
+            lines.append('runtime check: started through Steam: ' + ('yes' if os.environ.get('SteamGameId') or os.environ.get('SteamAppId') else 'no sign of it')
+                         + '; set: ' + (', '.join(n for n in names if os.environ.get(n)) or 'none of ' + ', '.join(names)))
+            b = os.path.join(os.environ.get('SystemRoot') or r'C:\windows', 'system32', WINE_BRIDGE)
+            lines.append(f'runtime check: Proton\'s OpenXR bridge {b}: ' + ('there' if os.path.isfile(b) else 'not there'))
+        env = os.environ.get('XR_RUNTIME_JSON')
+        lines.append('runtime check: XR_RUNTIME_JSON ' + (f'= {env} ({"a file" if os.path.isfile(env) else "no such file"})' if env else 'not set'))
+        if sys.platform == 'win32':
+            import winreg
+            for hive, hn in ((winreg.HKEY_LOCAL_MACHINE, 'machine'), (winreg.HKEY_CURRENT_USER, 'user')):
+                try:
+                    with winreg.OpenKey(hive, XR_KEY) as k:
+                        v = winreg.QueryValueEx(k, 'ActiveRuntime')[0]
+                    lines.append(f'runtime check: registry ({hn}) ActiveRuntime = {v} '
+                                 f'({"a file" if v and os.path.isfile(os.path.expandvars(v)) else "no such file"})')
+                except OSError:
+                    lines.append(f'runtime check: registry ({hn}) has no ActiveRuntime')
+    except Exception as e:  # noqa: BLE001
+        lines.append(f'runtime check: not readable ({e.__class__.__name__})')
+    return lines
 
 
 def key_check(game):
@@ -354,6 +430,19 @@ def main(argv=None):
     flags = [x for x in argv if x != '--']
     if '--desktop' not in flags and '--check' not in flags and '--help' not in flags:
         rt = openxr_runtime()
+        under_wine = wine()
+        if under_wine or not rt:
+            for line in runtime_record():
+                log(line, also_stderr=False)
+        if rt and under_wine and not os.environ.get('XR_RUNTIME_JSON') and rt == wine_bridge():
+            # the registry does not name a runtime in this prefix, Proton's bridge is there: name it to the game
+            os.environ['XR_RUNTIME_JSON'] = rt
+            log('OpenXR runtime: Proton\'s bridge, named to the game with XR_RUNTIME_JSON', also_stderr=False)
+        if not rt and under_wine:
+            # the check cannot be trusted under Wine or Proton: the game tries, and says so itself when it finds none
+            log('No OpenXR runtime was found under Wine or Proton. The game starts anyway. If no picture comes in the '
+                'headset, start RETUBED from Steam with Proton while SteamVR runs.')
+            rt = '(none found, Wine)'
         if not rt:
             log('No OpenXR runtime is set up on this PC. Start Quest Link / Air Link, Virtual Desktop, or SteamVR '
                 '(and make it the active OpenXR runtime), put the headset on, then press Play again. To look around '
@@ -374,6 +463,8 @@ def main(argv=None):
     began = time.time()
     try:
         os.environ.setdefault('RETUBED_LOGS', os.path.join(data, 'logs', 'game'))
+        # every start: the engine log takes this play log's stamp (player_<stamp>.log), however long the hand-over took
+        os.environ[STAMP_ENV] = stamp
         runpy.run_path(launch, run_name='__main__')
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)

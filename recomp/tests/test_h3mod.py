@@ -682,6 +682,8 @@ class AgainstContent(unittest.TestCase):
         os.makedirs(game)
         try:
             for f in os.listdir(CONTENT):
+                if f in (H.FIRST, H.LAST):
+                    continue        # Quest mods a start of that game placed: not part of the game's own content
                 if f.endswith('.hdog') or f == 'recomp_content.json':
                     os.link(os.path.join(CONTENT, f), os.path.join(game, f))
         except OSError:

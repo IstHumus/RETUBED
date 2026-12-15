@@ -87,9 +87,21 @@ class StartTests(unittest.TestCase):
         self.assertEqual(self.sessions, [], 'no debug record')
         want = dict(before, RETUBED_LOGS=os.path.join(self.tmp, 'recompdata', 'logs', 'game'))
         want['RECOMP_CONTAINER'] = seen['env'].get('RECOMP_CONTAINER')      # hdog.install, as before
-        self.assertEqual(seen['env'], want, 'the same environment as before, nothing added')
+        want[D.STAMP_ENV] = self.stamp()      # every start (0.2.14): the engine log is named with the play log's stamp
+        self.assertEqual(seen['env'], want, 'the same environment as before, and the stamp')
         code, seen, _ = self.play('--hub', '--', '-x')
         self.assertEqual(seen['argv'], ['--hub', '--', '-x'])
+
+    def test_a_normal_start_passes_the_play_logs_stamp_after_a_slow_hand_over(self):
+        """mods on: placing winhttp.dll took seconds, and launch.py named the engine log by its own clock (0.2.13)"""
+        def slow(data, game, argv):
+            time.sleep(1.2)
+            return argv
+        with mock.patch.object(RP, 'mods_start', slow):
+            code, seen, _ = self.play()
+        self.assertEqual(code, 3)
+        self.assertEqual(seen['env'].get(D.STAMP_ENV), self.stamp(), 'the engine log takes the play log\'s stamp')
+        self.assertEqual(self.sessions, [], 'still no debug record')
 
     def test_debug_play_passes_the_switches_after_the_separator(self):
         code, seen, before = self.play('--debug')

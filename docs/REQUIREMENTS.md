@@ -16,7 +16,7 @@ version.
 | Windows | 10 or 11, 64-bit | |
 | Graphics | a card that runs PC VR (Vulkan) | |
 | Memory | 16 GB | the build keeps to about 6 GB there. It will use more memory to build faster if you have it. |
-| Free disk | about 15 GB | your copy of the game 2.9 GB, the built game about 9 GB, work files |
+| Free disk | about 19 GB | your copy of the game 2.9 GB, the built game about 9 GB, 4 GB more while it builds, work files |
 | Time | 10 to 30 minutes | a PC with more threads and more memory will go significantly faster |
 | PC VR app | Quest Link / Air Link, Virtual Desktop, or SteamVR | |
 
@@ -93,7 +93,8 @@ unless you choose to replace it.
 checked, an **Update to ...** button appears beside Play when there is a newer version, with what is new in it. Press
 it. RETUBED downloads the files that changed, puts the new version in place of the old one, and builds the game
 again. The download is usually 2 to 3 MB. Versions before 0.2.13 download the whole zip instead. Parts of the game
-that did not change are not built again, so this is often a minute or two.
+that did not change are not built again, so this is often a minute or two. The update to 0.2.14 takes a minute or
+two longer, once.
 Your saves and your settings are kept: they are not in the RETUBED folder. If you do not press it, nothing changes
 and you play as before.
 
@@ -126,7 +127,7 @@ the game is built again.
 | Controllers | Status |
 |---|---|
 | Meta Quest Touch (Quest 2, Rift S, Quest 3 Touch Plus, Touch Pro) | as on Quest |
-| Valve Index | supported; a light squeeze grabs and a closed hand keeps hold; each finger of the empty hand is tracked; the game menu is a squeeze of the left trackpad |
+| Valve Index | supported; a closed hand grabs and keeps hold; each finger of the empty hand is tracked; the game menu is a squeeze of the left trackpad |
 | HTC Vive wands | supported; trackpad: press down = A, up = B, center = stick click; touch and hold = stick |
 | Windows Mixed Reality, HP Reverb G2 | supported (Reverb G2 complete; WMR trackpad halves = A / B) |
 | HTC Vive Cosmos / Focus 3, PICO 4 / Neo 3 | supported when the runtime offers their profile; otherwise they work as Touch |

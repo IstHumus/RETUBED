@@ -34,11 +34,11 @@ namespace PortTest
     public static class RecompPage
     {
         public const string Key = "recomp";
-        public const string Title = "Recomp";
+        public const string Title = "RETUBED Desktop";
         public const string SpectatorKey = "recomp_spectator";
-        public const string SpectatorTitle = "Recomp Spectator";
+        public const string SpectatorTitle = "RETUBED Spectator";
         public const string GraphicsKey = "recomp_graphics";
-        public const string GraphicsTitle = "Recomp Graphics";
+        public const string GraphicsTitle = "RETUBED Graphics";
         public const string RowLodDistance = "LOD Distance";
         public const string RowRenderScale = "Render Scale";
         public const string RowAntiAliasing = "Anti-Aliasing";
@@ -48,7 +48,7 @@ namespace PortTest
         public const string RowFoveationEyes = "Foveation Follows Eyes";
         public const string RowReset = "Reset to Quest Defaults";
         public const string Psvr2Key = "recomp_psvr2";
-        public const string Psvr2Title = "Recomp PSVR2 (Experimental)";
+        public const string Psvr2Title = "RETUBED PSVR2 (Experimental)";
         public const string RowPsvr2Triggers = "Adaptive Triggers";
         public const string RowPsvr2TriggerStrength = "Trigger Strength";
         public const string RowPsvr2Rumble = "Headset Vibration";
@@ -83,9 +83,10 @@ namespace PortTest
             RowMotionBlur, RowBloom, RowChromatic, RowFilmGrain, RowDepthOfField, RowShake, RowScreenEffects };
 
         public static readonly string[] EyeLabels = { "Left Eye", "Centered", "Right Eye" };
-        // the eye the build's own mirror shows is marked "(default)": Left, measured with OpenXR on the user's headset
-        // (boot_play_1208_112551.log: Default -> LeftEye); RecompRuntime's own measurement decides at run time
-        public static string[] MirrorEyeLabels => RecompRuntime.MirrorDefaultEye == "Right"
+        // the eye shown while none is chosen is marked "(default)": Right (user, 2026-12-15; the build's own mirror showed
+        // Left with OpenXR on the user's headset, boot_play_1208_112551.log: Default -> LeftEye). Where the provider does
+        // not honor LeftEye / RightEye the build's own eye is marked, as before (RecompRuntime.DefaultMirrorEye)
+        public static string[] MirrorEyeLabels => RecompRuntime.DefaultMirrorEye == (int)RecompSettings.MirrorEye.Right
             ? new[] { "Left Eye", "Right Eye (default)" } : new[] { "Left Eye (default)", "Right Eye" };
         public static readonly string[] LensLabels = { "Rectilinear", "Barrel" };
         public static readonly string[] MotionBlurLabels = { "Off", "Low", "High" };
@@ -240,7 +241,8 @@ namespace PortTest
 
             // ---- Recomp tab (window + mirror)
             p.RowKey = Key;
-            // the build's own mirror eye is shown until the user moves the slider (then the choice is stored and applied)
+            // the default eye (RecompRuntime.DefaultMirrorEye) is shown until the user moves the slider (then the choice is
+            // stored and applied)
             p.MirrorEye = FixedRow(p, RowMirrorEye, MirrorEyeLabels, () => RecompRuntime.DisplayedMirrorEye, i =>
             {
                 if (i == RecompRuntime.DisplayedMirrorEye) return false;

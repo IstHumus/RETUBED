@@ -64,11 +64,11 @@ EXIT = {'ok': 0, 'args': 2, 'wrong_input': 10, 'disk': 11, 'path': 12, 'release'
 # stages from the end of `recover` (convert.py --content-beside): its own share is then only the wait for it.
 STAGE_SECONDS = [('verify', 0.2), ('unpack', 1.1), ('recover', 79.0), ('sanitize', 15.5), ('derive', 2.1),
                  ('patch', 289.3), ('compile', 13.6), ('ilpp', 10.9), ('stubs', 2.6), ('content', 3.2),
-                 ('assemble', 20.1)]
+                 ('textures', 76.2), ('assemble', 20.1)]
 # a PC with less memory: the content conversion in its own turn
 STAGE_SECONDS_SERIAL = [('verify', 0.2), ('unpack', 1.1), ('recover', 79.0), ('sanitize', 14.7), ('derive', 1.4),
                         ('patch', 209.0), ('compile', 14.1), ('ilpp', 10.8), ('stubs', 2.6), ('content', 253.2),
-                        ('assemble', 19.9)]
+                        ('textures', 76.2), ('assemble', 19.9)]
 BESIDE_GB = 24            # convert.py CONTENT_BESIDE_GB
 # rl_build's own work around convert.py (hashing the inputs, the vendor folder, the APK copy and the key check)
 PRE_SECONDS, POST_SECONDS = 12.0, 15.0
@@ -76,7 +76,8 @@ STAGE_TEXT = {
     'verify': 'Checking your APK', 'unpack': 'Unpacking the game code', 'recover': 'Recovering the game code',
     'sanitize': 'Cleaning up the recovered code', 'derive': 'Reading the game tables', 'patch': 'Repairing the code',
     'compile': 'Compiling the game', 'ilpp': 'Post-processing the game code', 'stubs': 'Finishing the game code',
-    'content': "Converting the game's content", 'assemble': 'Putting the game folder together',
+    'content': "Converting the game's content", 'textures': 'Building the texture quality options',
+    'assemble': 'Putting the game folder together',
 }
 REWIND_GROUPS = 1         # supported.json rewind.groups (read at run time when available)
 CONTENT_ENTRIES = 2815    # bundles in footlong.base (convert_content.py prints "N/2815 entries")
@@ -85,6 +86,9 @@ CONTENT_ENTRIES = 2815    # bundles in footlong.base (convert_content.py prints 
 # 0.38 GB, the game folder 0.25 GB without its content (the content is hard-linked from the work folder) + the APK copy
 NEED_BYTES = int(9.0 * 2**30)
 MARGIN_BYTES = int(1.0 * 2**30)
+# and, while convert.py's texture stage rewrites a content file, room for the largest one beside it (3.75 GiB and a
+# margin: recomp/player/mipgroups.py need_bytes, which says 0 once the content is tagged)
+TEXTURE_ROOM_BYTES = int(4.0 * 2**30)
 # the longest path the build writes, relative to the work folder (patch/tmp/port0NN_gate/generated/...: 180 characters)
 WORK_PATH_TAIL = 185
 MAX_PATH = 259
@@ -221,6 +225,11 @@ class StageMap:
             self.group_i = min(self.groups, self.group_i + 1)
             self.sub = self.group_i / max(1, self.groups)
             self.sub_text = f'{self.group_i} of {self.groups} parts done' if self.groups > 1 else ''
+            return True
+        if stage == 'textures' and re.match(r'^\d+ %$', msg):
+            self.stage = 'textures'
+            self.sub = min(0.999, int(msg.split()[0]) / 100)
+            self.sub_text = msg
             return True
         if stage == 'compile' and re.search(r'\berrors\s+\d+', msg):
             self.stage = 'compile'
@@ -546,16 +555,28 @@ class Build:
         except OSError as e:
             self.p.note(f'the bypass could not be remembered for later builds: {e}')
 
+    def texture_room(self):
+        """convert.py's texture stage rewrites one content file at a time beside the old one: room for the largest
+        (none once the content is tagged; recomp/player/mipgroups.py need_bytes)"""
+        try:
+            sys.path.insert(0, os.path.join(RECOMP, 'player'))
+            import mipgroups as MG
+            return MG.need_bytes(os.path.join(self.work, 'content'))
+        except Exception:  # noqa: BLE001 - when in doubt, the most it can need
+            return TEXTURE_ROOM_BYTES
+
     def check_space(self):
         os.makedirs(self.data, exist_ok=True)
         have_work = tree_size(self.work) if os.path.isdir(self.work) else 0
-        need = max(0, NEED_BYTES - have_work) + MARGIN_BYTES
+        textures = self.texture_room()
+        need = max(0, NEED_BYTES - have_work) + MARGIN_BYTES + textures
         free = free_bytes(self.data)
-        self.p.note(f'disk: free {free / 2**30:.1f} GB, work folder {have_work / 2**30:.2f} GB, need {need / 2**30:.1f} GB')
+        self.p.note(f'disk: free {free / 2**30:.1f} GB, work folder {have_work / 2**30:.2f} GB, need {need / 2**30:.1f} GB '
+                    f'({textures / 2**30:.1f} GB of it for the texture stage)')
         if free < need:
             raise Stop(EXIT['disk'], [f'Not enough free space on the drive of {self.data}: '
                                       f'{free / 2**30:.1f} GB free, the build needs {need / 2**30:.1f} GB '
-                                      f'(the converted content is 8.2 GB).',
+                                      f'(8.2 GB for the converted content, and up to 4 GB more while the build runs).',
                                       'Free some space, or move the game to another drive, then press Set Up again.'])
 
     def check_path(self):
@@ -815,25 +836,6 @@ class Build:
             raise Stop(EXIT['convert'], ['The game was built, but the FMOD sound key cannot be read from your files '
                                          '(the game would be silent). Pick your APK and content file again.'])
 
-    def keep_textures(self):
-        """The texture quality options stay built (recomp/player/mipgroups.py): once the player built them on this
-        install (their stamp is in the conversion's folder, current or not), every build tags what it made anew, for
-        example after an update, a new conversion, or the pre-order DLC, and links it into the game folder. A player
-        who never built them never pays. It never fails the build: when it cannot run, the game greys the setting out
-        and Options offers the button again."""
-        work = os.path.join(self.work, 'content')
-        game = os.path.join(self.game, 'Content')
-        try:
-            sys.path.insert(0, os.path.join(RECOMP, 'player'))
-            import mipgroups as MG
-            st = MG.install_state(work, game)
-            if not st['wanted'] or st['built']:
-                return
-            self.p.progress(self.p.frac, 'Updating the texture quality options')
-            MG.build_for_install(work, game, progress=lambda text, frac=None: self.p.note(text))
-        except Exception as e:  # noqa: BLE001 - the build itself is done; this part is offered again in Options
-            self.p.note(f'texture quality options not updated: {e}')
-
     # -- the stamp: what was built, from what
     def stamp_record(self, inputs):
         return {'release': self.release.get('version'), 'release_id': self.release.get('build_id'),
@@ -914,7 +916,6 @@ class Build:
         self.convert(self.tools_path, vendor)
         self.p.progress(StageMap().post_start, 'Finishing the game folder')
         self.finish(inputs)
-        self.keep_textures()
         write_json(stamp_path, self.stamp_record(inputs))
         self.p.progress(1.0, 'Ready to play')
 

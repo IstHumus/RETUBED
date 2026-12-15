@@ -31,10 +31,12 @@ namespace PortTest
     //   XRMirrorView: display.GetPreferredMirrorBlitMode(), then display.GetMirrorViewBlitDesc(mode)), so the
     //   preferred mirror blit mode of the running XRDisplaySubsystem decides what the window shows.
     //   XRSettings.gameViewRenderMode is not read on that path. Nothing in the project sets the mode, so the build shows
-    //   the provider's choice for XRMirrorViewBlitMode.Default; this class records that mode at start-up, leaves it
-    //   alone until the user picks a Mirror Eye, sets None while the spectator camera is on (no mirror blit under the
-    //   spectator picture), and logs once which eye Default shows and whether the provider (OpenXR) gives different
-    //   blits for LeftEye and RightEye.
+    //   the provider's choice for XRMirrorViewBlitMode.Default; this class records that mode at start-up, sets RightEye
+    //   while no Mirror Eye is chosen (the default, user 2026-12-15; the build's Default showed the Left eye) or the
+    //   chosen eye, sets None while the spectator camera is on (no mirror blit under the spectator picture), and logs
+    //   once which eye Default shows and whether the provider (OpenXR) gives different blits for LeftEye and RightEye.
+    //   Where it does not (MirrorEyesHonored false) and nothing is chosen, the build's own mode is put back and left
+    //   alone, as before the Right default.
     [DefaultExecutionOrder(-500)]
     public sealed class RecompRuntime : MonoBehaviour
     {
@@ -302,14 +304,19 @@ namespace PortTest
             return null;
         }
 
-        // the Mirror Eye row's value: the user's choice, else the eye the build's own mirror shows (Left when unmeasured)
+        // the eye shown while no Mirror Eye is chosen (mirrorEye -1): Right (user, 2026-12-15), also before the provider is
+        // measured; where the provider gives the same blit for LeftEye and RightEye (MirrorEyesHonored false) the build's
+        // own mirror stays, so its measured eye (Left unless measured Right)
+        public static int DefaultMirrorEye =>
+            MirrorEyesHonored != false || MirrorDefaultEye == "Right" ? (int)RecompSettings.MirrorEye.Right : (int)RecompSettings.MirrorEye.Left;
+
+        // the Mirror Eye row's value: the user's choice, else DefaultMirrorEye
         public static int DisplayedMirrorEye
         {
             get
             {
                 int m = RecompSettings.Current.mirrorEye;
-                if (m >= 0) return m;
-                return MirrorDefaultEye == "Right" ? (int)RecompSettings.MirrorEye.Right : (int)RecompSettings.MirrorEye.Left;
+                return m >= 0 ? m : DefaultMirrorEye;
             }
         }
 
@@ -323,6 +330,9 @@ namespace PortTest
                 case (int)RecompSettings.MirrorEye.Left: return XRMirrorViewBlitMode.LeftEye;
                 case (int)RecompSettings.MirrorEye.Right: return XRMirrorViewBlitMode.RightEye;
             }
+            // not chosen: the Right default where the provider honors the eyes (or is not measured yet); else the
+            // build's own mode, put back if this class changed it
+            if (MirrorEyesHonored != false) return XRMirrorViewBlitMode.RightEye;
             return BootMirrorMode != int.MinValue && LastMirrorModeSet != int.MinValue ? BootMirrorMode : (int?)null;
         }
 

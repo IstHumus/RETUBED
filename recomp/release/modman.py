@@ -11,7 +11,9 @@ Where things are (all under <data>\\mods, outside the game folder: a rebuild del
                                      folder put into plugins by hand is listed and managed as it is
   BepInEx\\patchers\\<entry>           preloader patchers, the same way
   BepInEx\\config\\                    settings; a package's config files are added when they are not there yet, and never
-                                     removed (turning a mod off or uninstalling it keeps its settings)
+                                     removed (turning a mod off or uninstalling it keeps its settings). A plugin's
+                                     <GUID>.cfg is what the Settings view shows and changes in place (settings,
+                                     save_settings; bepcfg.py)
   BepInEx\\disabled\\<key>\\plugins\\<entry>, ...\\patchers\\<entry>
                                      a mod that is off: its files are moved here, where BepInEx does not look, and back
                                      when it is turned on (BepInEx itself is not changed)
@@ -71,6 +73,7 @@ RECOMP = os.path.normpath(os.path.join(HERE, '..'))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import mods as M  # noqa: E402
+import bepcfg  # noqa: E402
 
 SUBS = ('plugins', 'patchers')
 QUEST_EXT = ('.h3mod', '.hdog')
@@ -273,6 +276,26 @@ TEXT = {
     # ---- installing: the progress page's line under the bar
     'progress_installing': ('progress page "Installing a mod"; {file}: the file', 'Installing {file}'),
     'progress_installing_n': ('progress page "Installing N mods"; {file}: the file, {n} and {total}: "2 of 5"', 'Installing {file}, {n} of {total}'),
+
+    # ---- a BepInEx plugin's settings (its file in BepInEx\config; the Mods page's Settings view)
+    'settings_none': ("Settings view, a plugin that has not run yet (BepInEx writes its settings file at the plugin's first start)", "Start the game once to see this mod's settings."),
+    'settings_empty': ('Settings view, a settings file without settings in it', 'This mod has no settings.'),
+    'settings_running': ('Settings view, under the settings while the game runs (Save is off then: the game writes the same file)', 'Close the game to change settings.'),
+    'settings_too_large': ('Settings view, a settings file over the size limit', "This mod's settings file is too large to show."),
+    'settings_unreadable': ('Settings view, a settings file that could not be read', "This mod's settings file could not be read."),
+    'settings_more': ('Settings view, under the settings when the file has more than are shown; {count}: how many are shown', 'Only the first {count} settings are shown.'),
+    'settings_not_plugin': ('status line (scripted tests): settings asked for a mod that is not a BepInEx plugin', 'Only BepInEx plugins have settings.'),
+    'settings_saved': ('Mods page, the line under the buttons after Save; {name}: the mod', 'Saved the settings of {name}.'),
+    'settings_unchanged': ('the same, when nothing was changed', 'Nothing was changed.'),
+    'settings_not_saved': ("Settings view, under the settings: the file could not be written; {why}: Windows' reason", 'Could not save the settings. {why}.'),
+    'settings_bad_request': ('Settings view (scripted tests): what the window sent could not be read', 'The changes could not be read.'),
+    'settings_whole': ('Settings view, under the settings: a value that must be a whole number; {setting}: its name', '{setting} must be a whole number.'),
+    'settings_number': ('the same, a value that must be a number', '{setting} must be a number.'),
+    'settings_range': ('the same, a number out of its range; {setting} as above, {low} and {high}: the range', '{setting} must be from {low} to {high}.'),
+    'settings_choice': ('the same, a value that is not in its list', '{setting} must be one of its listed values.'),
+    'settings_one_line': ('the same, a value with a line break', '{setting} must be on one line.'),
+    'console_on': ('Details only (the box shows it): after the Console window box was checked', 'The console window is on.'),
+    'console_off': ('Details only (the box shows it): after it was unchecked', 'The console window is off.'),
 
     # ---- after the game: the window's message when the game ended with an error while mods were on (rl_play.py)
     'play_hint': ('the "The game did not start" / "The game stopped" message, its last line, when mods are on', 'Mods are on. If the game will not start, turn mods off and try again.'),
@@ -959,7 +982,7 @@ def _bep_rows(data, unit):
     rows = []
     for p, i, pl in plugins:
         r = dict(base, id='bepinex:' + pl['guid'], guid=pl['guid'], type='plugin',
-                 name=pl['name'], version=pl['version'], author=author or i['company'],
+                 name=pl['name'], version=pl['version'], author=i['company'] or author,
                  description=i['description'], deps=pl['deps'], soft=pl['soft'], processes=pl['processes'],
                  incompatible=pl['incompatible'], first_game=i['first_game'])
         rows.append(r)
@@ -983,7 +1006,7 @@ def _bep_rows(data, unit):
             desc = T('desc_patcher') if kind == 'patcher' else T('desc_library')
         r = dict(base, id='bepinex:' + (unit['key'] or stem), guid=None, type=kind,
                  name=_display(man.get('name')) or str(rec.get('name') or '') or (first or {}).get('title') or stem,
-                 version=version, author=author or (first or {}).get('company', ''), description=desc[:500],
+                 version=version, author=(first or {}).get('company', '') or author, description=desc[:500],
                  first_game=any(i['first_game'] for _, i in infos),
                  unreadable=bool(dlls) and not any(i['managed'] for _, i in infos))
         rows.append(r)
@@ -1913,6 +1936,157 @@ def set_option(data, ident, option, on):
     _save(data, quest=q)
     key = 'option_on_mod_on' if turned else 'option_on' if on else 'option_off'
     return {'ok': True, 'id': row['id'], 'line': T(key, option=o['name'], name=row['name'])}
+
+
+# ------------------------------------------------------------------------------------------------- a plugin's settings
+# BepInEx\config\<GUID>.cfg, as BepInEx writes it at the plugin's first start (bepcfg.py reads and writes it). The file
+# is the mod's text: what is shown is cleaned and capped, and nothing in it can stop the page.
+MAX_SETTINGS_BYTES = 1 << 20         # a settings file larger than this is not shown
+MAX_SETTINGS = 200                   # entries shown from one file
+MAX_SETTING_VALUE = 2000             # characters: a longer value is shown cut short and cannot be edited here
+MAX_DESC_LINES = 12                  # lines of one description
+MAX_CHOICES = 100                    # values of one drop-down
+
+
+def settings_path(data, guid):
+    """BepInEx\\config\\<GUID>.cfg, or None for a GUID that cannot be a file name"""
+    g = str(guid or '')
+    if not g or len(g) > 200 or g != g.strip() or g.endswith('.') or g in ('.', '..') or RESERVED.match(g) or \
+            any(c in '<>:"/\\|?*' or ord(c) < 32 for c in g):
+        return None
+    return os.path.join(bep(data), 'config', g + '.cfg')
+
+
+def _plugin_row(data, ident):
+    row = find(data, ident)
+    if row['kind'] != 'bepinex' or row.get('type') != 'plugin' or not row.get('guid'):
+        raise Refuse(T('settings_not_plugin'))
+    return row
+
+
+def _read_settings(path):
+    """(bom, text) of a settings file; None when there is none; raises Refuse when it is too large or unreadable"""
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, 'rb') as f:
+            blob = f.read(MAX_SETTINGS_BYTES + 1)
+    except OSError:
+        raise Refuse(T('settings_unreadable'))
+    if len(blob) > MAX_SETTINGS_BYTES:
+        raise Refuse(T('settings_too_large'))
+    return bepcfg.decode(blob)
+
+
+def _clean_value(s, cap=MAX_SETTING_VALUE):
+    """a value for an edit box: control and format characters out, spaces kept, at most cap characters"""
+    out = ''.join(c for c in str(s)[:cap * 2] if unicodedata.category(c) not in ('Cc', 'Cf', 'Cs', 'Co', 'Cn', 'Zl', 'Zp'))
+    return out[:cap]
+
+
+def _setting(e):
+    """one entry as the window shows it"""
+    value = bepcfg.value_of(e)
+    default = bepcfg.default_of(e)
+    desc = [clean(x, 300) for x in e['description'] if clean(x, 300)][:MAX_DESC_LINES]
+    low, high = e['range'] or (None, None)
+    choices = []
+    if e['kind'] == 'choice':
+        choices = [clean(c, 120) for c in e['choices'][:MAX_CHOICES] if clean(c, 120)]
+        if not any(c.lower() == value.lower() for c in choices):
+            choices.append(_clean_value(value, 120))        # a value written by hand: shown, and kept unless changed
+    return {'ref': e['ref'], 'section': clean(e['section'], 120), 'key': clean(e['key'], 120) or '?', 'kind': e['kind'],
+            'type': clean(e['type'], 60), 'value': _clean_value(value), 'readonly': len(value) > MAX_SETTING_VALUE,
+            'default': None if default is None else _clean_value(default), 'description': '\n'.join(desc)[:1500],
+            'choices': choices, 'low': clean(low, 40), 'high': clean(high, 40)}
+
+
+def settings(data, ident, running=False):
+    """the Settings view of a BepInEx plugin -> {'id', 'name', 'version', 'file', 'exists', 'entries' [_setting],
+    'message' (instead of the list: no file yet, none in it, cannot be read), 'more' (under the list: not all shown),
+    'note' (under the buttons: the game runs), 'can_save'}. Raises Refuse for a row that is not a plugin."""
+    row = _plugin_row(data, ident)
+    out = {'id': row['id'], 'name': row['name'], 'version': row.get('version'), 'file': '', 'exists': False,
+           'entries': [], 'message': '', 'more': '', 'note': T('settings_running') if running else '', 'can_save': False}
+    path = settings_path(data, row['guid'])
+    if path:
+        out['file'] = os.path.relpath(path, root(data))
+    try:
+        got = _read_settings(path) if path else None
+    except Refuse as e:
+        out.update(exists=True, message=str(e))
+        return out
+    if got is None:
+        out['message'] = T('settings_none')
+        return out
+    _, entries = bepcfg.parse(got[1])
+    out['exists'] = True
+    out['entries'] = [_setting(e) for e in entries[:MAX_SETTINGS]]
+    if not entries:
+        out['message'] = T('settings_empty')
+    if len(entries) > MAX_SETTINGS:
+        out['more'] = T('settings_more', count=MAX_SETTINGS)
+    out['can_save'] = bool(entries) and not running
+    return out
+
+
+def _invalid_text(e):
+    entry, name = e.entry, clean(e.entry['key'], 120)
+    if e.reason == 'range':
+        low, high = entry['range'] or bepcfg.INT_RANGE.get(entry['type'], ('', ''))
+        return T('settings_range', setting=name, low=clean(str(low), 40), high=clean(str(high), 40))
+    return T('settings_' + e.reason, setting=name)
+
+
+def read_changes(blob):
+    """what the window sends to save: base64 of UTF-8 JSON, [[ref, value], ...] -> {ref: value}. Raises Refuse."""
+    import base64
+    try:
+        doc = json.loads(base64.b64decode(str(blob).strip(), validate=True).decode('utf-8'))
+        if not isinstance(doc, list) or len(doc) > 1000:
+            raise ValueError
+        out = {}
+        for pair in doc:
+            ref, value = pair
+            if not isinstance(ref, str) or not isinstance(value, str) or len(ref) > 64 or len(value) > 100000:
+                raise ValueError
+            out[ref] = value
+        return out
+    except (ValueError, TypeError, UnicodeDecodeError):
+        raise Refuse(T('settings_bad_request'))
+
+
+def save_settings(data, ident, changes, running=False):
+    """the changed values written into the plugin's settings file in place (bepcfg.apply: every other byte stays) ->
+    {'ok', 'id', 'line', 'written', 'missing'}. Refused while the game runs: BepInEx writes the same file whenever a
+    setting changes in the game, and would write over these. Raises Refuse."""
+    row = _plugin_row(data, ident)
+    if running:
+        raise Refuse(T('settings_running'))
+    path = settings_path(data, row['guid'])
+    got = _read_settings(path) if path else None
+    if got is None:
+        raise Refuse(T('settings_none'))
+    bom, text = got
+    try:
+        new, written, missing = bepcfg.apply(text, changes)
+    except bepcfg.Invalid as e:
+        raise Refuse(_invalid_text(e))
+    if not written:
+        return {'ok': True, 'id': row['id'], 'line': T('settings_unchanged'), 'written': 0, 'missing': len(missing)}
+    tmp = path + '.retubed.tmp'
+    try:
+        with open(tmp, 'wb') as f:
+            f.write(bepcfg.encode(bom, new))
+        os.replace(tmp, path)
+    except OSError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise Refuse(T('settings_not_saved', why=e.strerror or e.__class__.__name__))
+    return {'ok': True, 'id': row['id'], 'line': T('settings_saved', name=row['name']), 'written': len(written),
+            'missing': len(missing)}
 
 
 def uninstall(data, ident):

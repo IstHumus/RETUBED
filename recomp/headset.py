@@ -1156,7 +1156,7 @@ def next_steps(apk, content):
         say('', 'Without RecompLauncher, start RETUBED.exe (in ' + r + '): it finds these files, builds the game and',
             'then starts it.')
         if interactive():
-            say('', 'Building takes about half an hour and needs about 10 GB of free disk space.',
+            say('', 'Building takes about half an hour and needs about 14 GB of free disk space.',
                 'If you use RecompLauncher, answer n and press Set Up there instead.')
             if ask_yes('Build the game now?', default=True):
                 return build_now(r, apk, content)
@@ -2358,7 +2358,10 @@ def cmd_restore(a, side='pc'):
 #   a set of slots   SaveData\Profile0..2 together, with the Vault beside SaveData (Vault\Objects|Loadouts|Scenes)
 # so a picked Profile folder, a SaveData folder, the game's data folder (Quest: Android\data\com.rustltd.h3vr2\files,
 # Venture: ...\external-data\files), any folder above those, the game's own SaveData.zip, an export of this tool, and a
-# .tar / .tar.gz / .zip of any of these (a Quest backup with the data folder at any depth) all work.
+# .tar / .tar.gz / .zip of any of these (a Quest backup with the data folder at any depth) all work. A small .json
+# that a backup tool writes beside its archive, naming the game and that archive, stands for the archive. A picked
+# folder with no slot of its own stands for the newest backup file in it or up to two folders down (its .json's time,
+# else the file's), so a backup tool's folder of dated backups works; the others count as "more saves inside".
 # SaveData\Global and Profile3 and above are left out: the game does not read them.
 # Every save file is checked (gzip that unpacks to a JSON object); a slot with a damaged file is not offered.
 FOUND_MAX_ENTRIES = 100_000      # entries of an archive, or files and folders of a picked folder, looked at
@@ -2369,6 +2372,12 @@ FOUND_MAX_HEADER = 1 << 20       # tar: one header read (long names, pax records
 FOUND_MAX_ZIP_DIR = 16 << 20     # zip: its central directory, read whole by zipfile
 FOUND_MAX_NAME = 100             # one part of a save file's name
 FOUND_STALE = 3600               # seconds: a working folder this old was left by a run that did not finish
+FOUND_MAX_SIDECAR = 64 << 10     # a backup tool's .json beside its archive: a few hundred bytes
+FOUND_BACKUP_DEPTH = 2           # folders below a picked folder with no slot of its own searched for backup files
+FOUND_MAX_BACKUP_SEEN = 5_000    # files and folders looked at in that search
+FOUND_MAX_SIDECARS = 500         # .json files read in that search
+FOUND_BACKUP_TRIES = 4           # backups opened in turn, newest first, until one holds a slot
+BACKUP_ENDS = ('.tar', '.tar.gz', '.tgz', '.zip')
 VAULT_KINDS = ('Objects', 'Loadouts', 'Scenes')
 RESERVED_NAMES = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'} | {f'{p}{i}' for p in ('COM', 'LPT') for i in range(10)}
 FOUND_WHY = {    # Refused.why -> what the tool says (the Saves page has its own words for each in SavesText)
@@ -2661,8 +2670,123 @@ def arrange_found(stage, places, use):
     return {'more': more, 'damaged': damaged}
 
 
+def backup_sidecar(p):
+    """(the archive that a backup tool's small .json beside it names, the backup's time from the .json or None), or
+    None. One Quest backup tool keeps each backup as <date>-<time>.tar.gz with <date>-<time>.json beside it:
+    {"package": the game, "created": a Unix time, "archive": "<that file's name>", ...}. Only a file in the same
+    folder is followed, and not a link."""
+    try:
+        if not p.lower().endswith('.json') or os.path.getsize(p) > FOUND_MAX_SIDECAR:
+            return None
+        with open(p, 'rb') as f:
+            doc = json.loads(f.read(FOUND_MAX_SIDECAR + 1).decode('utf-8-sig'))
+    except (OSError, ValueError, RecursionError):
+        return None
+    name = doc.get('archive') if isinstance(doc, dict) and doc.get('package') == PACKAGE else None
+    if not isinstance(name, str) or not safe_name(name):
+        return None
+    t = os.path.join(os.path.dirname(p), name)
+    if not os.path.isfile(t) or os.path.islink(t) or os.path.normcase(t) == os.path.normcase(p):
+        return None
+    created = doc.get('created')
+    ok = isinstance(created, (int, float)) and not isinstance(created, bool) and 0 < created < 4102444800
+    return t, (float(created) if ok else None)
+
+
+def sidecar_archive(p):
+    """the archive a backup tool's .json names (backup_sidecar), or None: a player who picks the .json means it"""
+    s = backup_sidecar(p)
+    return s[0] if s else None
+
+
+def folder_backups(root):
+    """The backups in a picked folder and up to FOUND_BACKUP_DEPTH folders below it, newest first: [(time, path)].
+    A backup tool's .json stands for the archive it names, at the time it gives (else the archive's file time); any
+    other .tar, .tar.gz, .tgz, or .zip is a backup by itself, at its file time. Links and junctions are not followed;
+    more than FOUND_MAX_BACKUP_SEEN files and folders, or FOUND_MAX_SIDECARS .json files, is Refused('too_many')."""
+    seen = reads = 0
+    found, named = {}, set()          # normcased path -> (time, path); archives a .json stands for
+    stack = [(root, 0)]
+    while stack:
+        d, depth = stack.pop()
+        entries = []
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    seen += 1
+                    if seen > FOUND_MAX_BACKUP_SEEN:
+                        raise Refused('too_many')
+                    entries.append(e)
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                if e.is_symlink() or (hasattr(e, 'is_junction') and e.is_junction()):
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    if depth < FOUND_BACKUP_DEPTH:
+                        stack.append((e.path, depth + 1))
+                    continue
+                if not e.is_file(follow_symlinks=False):
+                    continue
+                low = e.name.lower()
+                if low.endswith('.json'):
+                    reads += 1
+                    if reads > FOUND_MAX_SIDECARS:
+                        raise Refused('too_many')
+                    s = backup_sidecar(e.path)
+                    if s:
+                        key = os.path.normcase(os.path.abspath(s[0]))
+                        named.add(key)
+                        found[key] = (s[1] if s[1] is not None else os.path.getmtime(s[0]), s[0])
+                elif low.endswith(BACKUP_ENDS):
+                    key = os.path.normcase(os.path.abspath(e.path))
+                    if key not in named:
+                        found[key] = (e.stat(follow_symlinks=False).st_mtime, e.path)
+            except OSError:
+                continue
+    return sorted(found.values(), key=lambda x: (-x[0], x[1]))
+
+
+UNREADABLE = (OSError, EOFError, zlib.error, tarfile.TarError, zipfile.BadZipFile, NotImplementedError, RuntimeError,
+              ValueError, struct.error)
+
+
+def take_file(p, stage):
+    """take_saves of one file: a tar, gzip-compressed or not, or a zip, told apart by how it starts"""
+    with open(p, 'rb') as raw:
+        head = raw.read(4)
+        raw.seek(0)
+        if head[:2] == b'\x1f\x8b':
+            with gzip.GzipFile(fileobj=raw, mode='rb') as gz:
+                return take_saves(tar_entries(gz), stage)
+        if head in (b'PK\x03\x04', b'PK\x05\x06'):
+            return take_saves(zip_entries(raw), stage)
+        return take_saves(tar_entries(raw), stage)
+
+
+def backup_in_folder(root, stage, use):
+    """The newest backup in a picked folder (folder_backups) that holds a slot, laid out in `use`, trying at most
+    FOUND_BACKUP_TRIES of them; one that cannot be read or holds no slot is passed over. -> (its path, arrange_found's
+    result with the older backups added to 'more' and the newer ones passed over to 'damaged'); Refused('none')"""
+    backups = folder_backups(root)
+    for i, (_, b) in enumerate(backups[:FOUND_BACKUP_TRIES]):
+        s = os.path.join(stage, f'b{i}')
+        shutil.rmtree(use, ignore_errors=True)
+        try:
+            os.makedirs(s)
+            got = arrange_found(s, take_file(b, s), use)
+        except (Refused,) + UNREADABLE:
+            continue
+        got['more'] += len(backups) - i - 1
+        got['damaged'] += i
+        return b, got
+    raise Refused('none')
+
+
 def find_saves(path, work):
-    """The saves in a picked folder or file, laid out in <work>\\use as a game data folder.
+    """The saves in a picked folder or file, laid out in <work>\\use as a game data folder. A folder with no slot of
+    its own stands for the newest backup file in it that holds one (backup_in_folder).
     -> {'folder', 'name', 'kind' ('folder' or 'file'), 'more', 'damaged'}; raises Refused"""
     p = os.path.abspath(path)
     stage = os.path.join(work, 'found')
@@ -2674,22 +2798,19 @@ def find_saves(path, work):
             places = take_saves(folder_entries(p), stage)
         elif os.path.isfile(p):
             kind = 'file'
-            with open(p, 'rb') as raw:
-                head = raw.read(4)
-                raw.seek(0)
-                if head[:2] == b'\x1f\x8b':
-                    with gzip.GzipFile(fileobj=raw, mode='rb') as gz:
-                        places = take_saves(tar_entries(gz), stage)
-                elif head in (b'PK\x03\x04', b'PK\x05\x06'):
-                    places = take_saves(zip_entries(raw), stage)
-                else:
-                    places = take_saves(tar_entries(raw), stage)
+            p = sidecar_archive(p) or p
+            places = take_file(p, stage)
         else:
             raise Refused('missing')
-    except (OSError, EOFError, zlib.error, tarfile.TarError, zipfile.BadZipFile, NotImplementedError, RuntimeError,
-            ValueError, struct.error):
+    except UNREADABLE:
         raise Refused('unreadable')
-    got = arrange_found(stage, places, use)
+    try:
+        got = arrange_found(stage, places, use)
+    except Refused:
+        if kind != 'folder':
+            raise
+        p, got = backup_in_folder(p, stage, use)
+        kind = 'file'
     shutil.rmtree(stage, ignore_errors=True)
     return dict(got, folder=use, kind=kind, name=os.path.basename(p.rstrip('\\/')) or p)
 

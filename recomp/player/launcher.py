@@ -121,7 +121,8 @@ def main():
     first = not os.path.isdir(logs)
     os.makedirs(logs, exist_ok=True)
     if first: print(FIRST_RUN)
-    # Play (Debug): rl_play.py names its session; the engine log takes the same stamp (RETUBED_LOG_STAMP, debug only)
+    # rl_play.py names its session; the engine log takes the same stamp (RETUBED_LOG_STAMP, every start since 0.2.14,
+    # Play (Debug) only before); without one (run by hand, an earlier rl_play.py) the time now
     stamp = os.environ.get('RETUBED_LOG_STAMP', '')
     if not (len(stamp) == 15 and stamp[8] == '_' and (stamp[:8] + stamp[9:]).isdigit()):
         stamp = time.strftime('%Y%m%d_%H%M%S')

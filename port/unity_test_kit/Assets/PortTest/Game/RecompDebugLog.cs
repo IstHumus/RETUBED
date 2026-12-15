@@ -1067,12 +1067,14 @@ namespace PortTest
     // it lasts, the end with a plausible length), the slow frame, mirrored Unity messages. Also the graphics memory and
     // XR frame parts of the heartbeat (RecompGpuMemory, RecompXrFrameStats): dedicated use > 0 and within the budget,
     // the game's frames counted every second; and the one-time "Graphics memory is full" line, made to appear with a
-    // threshold of 0 (TestFullFraction), exactly once in the debug log and in the engine log, after the start line.
+    // threshold of 0 (TestFullFraction), exactly once in the debug log and in the engine log, after the start line; and
+    // the line after a graphics change: Anti-Aliasing changed and set back within a few frames (never saved) gives one
+    // "Graphics memory after Anti-Aliasing <the value it had>" line in the engine log.
     //   [PortTest] debuglog: N passed, M failed      (selftest.py's "debuglog" probe)
     public sealed class RecompDebugLogCheck : MonoBehaviour
     {
         const int StallMs = 2000;
-        int passed, failed;
+        int passed, failed, msaaBefore;
 
         static void Log(string s) => Debug.Log("[PortTest] debuglog: " + s);
 
@@ -1082,6 +1084,12 @@ namespace PortTest
             // the Hub is up when it has a player (Unity's name of a content scene is the SceneDef's GUID, not "Hub")
             while (FindFirstObjectByType<Player>() == null && Time.realtimeSinceStartup - t0 < 100f) yield return null;
             RecompGpuMemory.TestFullFraction = 0;     // any use counts as full: the one-time line comes at the next heartbeat
+            // Anti-Aliasing changed and set back a few frames later (not saved): one line after AfterSeconds, the last value
+            var settings = RecompSettings.Current;
+            msaaBefore = settings.msaa;
+            settings.msaa = msaaBefore == 1 ? 4 : 1;
+            for (int k = 0; k < 3; k++) yield return null;
+            settings.msaa = msaaBefore;
             for (float until = Time.realtimeSinceStartup + 5f; Time.realtimeSinceStartup < until;) yield return null;
             Log($"deliberate main-thread stall of {StallMs} ms now (scene '{SceneManager.GetActiveScene().name}')");
             Thread.Sleep(StallMs);
@@ -1174,6 +1182,13 @@ namespace PortTest
             int fullAgain = fullAt >= 0 ? engineText.IndexOf(RecompGpuMemory.FullPrefix, fullAt + 10, StringComparison.Ordinal) : -1;
             Expect(fullLines == 1 && RecompGpuMemory.FullLineWritten && startAt >= 0 && fullAt > startAt && fullAgain < 0,
                    $"the start line, then the one-time full line once (threshold 0): debug log {fullLines}, engine log start {(startAt >= 0 ? "yes" : "no")}, full {(fullAt >= 0 ? (fullAgain < 0 ? "once" : "more than once") : "no")}: {RecompGpuMemory.FullLine}");
+            string afterWant = "Anti-Aliasing " + RecompGraphics.MsaaLabels(new System.Collections.Generic.List<int> { msaaBefore })[0] + ": ";
+            var afterRx = new System.Text.RegularExpressions.Regex(System.Text.RegularExpressions.Regex.Escape(RecompGpuMemory.AfterPrefix + afterWant) + @"(\d+) MB of (\d+) MB budget\.");
+            var afterHits = afterRx.Matches(engineText);
+            int afterAll = 0;
+            for (int at = engineText.IndexOf(RecompGpuMemory.AfterPrefix, StringComparison.Ordinal); at >= 0; at = engineText.IndexOf(RecompGpuMemory.AfterPrefix, at + 10, StringComparison.Ordinal)) afterAll++;
+            Expect(afterAll == 1 && afterHits.Count == 1 && long.Parse(afterHits[0].Groups[1].Value, CultureInfo.InvariantCulture) > 0 && RecompGpuMemory.AfterLines == 1,
+                   $"two Anti-Aliasing changes a few frames apart make one graphics memory line, with the last value: {afterAll} line(s) in the engine log, want '{RecompGpuMemory.AfterPrefix}{afterWant}...': {RecompGpuMemory.AfterLine}");
             // the engine log with time stamps (-timestamps, which the launcher's debug start passes): information only
             try
             {

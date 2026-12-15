@@ -206,9 +206,11 @@ class TagTests(Fixture):
         MG.tag(self.work, jobs=1, progress=self.say)
         self.assertTrue(MG.up_to_date(self.work))
         st = MG.read_stamp(self.work)
-        # another tool
-        with mock.patch.object(MG, 'tool_hash', lambda: 'another'):
+        # another rule (an edit of the tool that tags the same textures keeps the stamp)
+        with mock.patch.object(MG, 'RULE', MG.RULE + 1):
             self.assertFalse(MG.up_to_date(self.work))
+        with mock.patch.object(MG, 'tool_hash', lambda: 'another'):
+            self.assertTrue(MG.up_to_date(self.work))
         # a new conversion rewrote a file (another size)
         p = os.path.join(self.work, 'footlong.base.1.hdog')
         raw = rd(p)
@@ -255,15 +257,31 @@ class TagTests(Fixture):
 
 class InstallTests(Fixture):
     def test_build_links_into_the_game_folder(self):
-        s = MG.install_state(self.work, self.game)
-        self.assertEqual((s['built'], s['wanted']), (False, False))
-        self.assertGreater(s['need_bytes'], os.path.getsize(os.path.join(self.work, 'footlong.base.hdog')))
+        self.assertFalse(MG.game_built(self.game))
         MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
         for n in ('footlong.base.hdog', 'footlong.base.1.hdog', MG.STAMP, MG.RECORD, MG.INDEX):
             self.assertTrue(os.path.samefile(os.path.join(self.work, n), os.path.join(self.game, n)), n)
         self.assertTrue(MG.game_built(self.game))
-        s = MG.install_state(self.work, self.game)
-        self.assertEqual((s['built'], s['wanted']), (True, True))
+        self.assertTrue(MG.up_to_date(self.work))
+
+    def test_a_first_setup_has_no_game_folder_yet(self):
+        shutil.rmtree(os.path.dirname(self.game))
+        MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)   # assemble.py links it all next
+        self.assertTrue(MG.up_to_date(self.work))
+        self.assertFalse(os.path.exists(os.path.dirname(self.game)))
+
+    def test_room_for_the_largest_file_until_it_is_tagged(self):
+        self.assertEqual(MG.need_bytes(os.path.join(self.tmp, 'nothing yet')), MG.LARGEST_FILE + MG.MARGIN)
+        largest = max(os.path.getsize(os.path.join(self.work, n)) for n in ('footlong.base.hdog', 'footlong.base.1.hdog'))
+        self.assertEqual(MG.need_bytes(self.work), largest + MG.MARGIN)
+        MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
+        self.assertEqual(MG.need_bytes(self.work), 0)
+        import rl_build as RB                                               # the setup's own space check adds it
+        fake = types.SimpleNamespace(work=os.path.dirname(self.work))
+        self.assertEqual(RB.Build.texture_room(fake), 0)
+        fake.work = os.path.join(self.tmp, 'fresh')
+        self.assertEqual(RB.Build.texture_room(fake), MG.LARGEST_FILE + MG.MARGIN)
+        self.assertGreaterEqual(RB.TEXTURE_ROOM_BYTES, MG.LARGEST_FILE + MG.MARGIN)
 
     def test_the_game_never_sees_it_built_while_files_change(self):
         MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
@@ -278,15 +296,15 @@ class InstallTests(Fixture):
                        ('b_world', 'UABR', b'b_world|' + b'w' * 81)])
         TABLE['b_world']['tex'] = [[('CAB-w', 1), tex('Wall_BC')], [('CAB-w', 2), tex('Wall_N')]]
         MG.place(p, os.path.join(self.game, 'footlong.base.hdog'))
-        s = MG.install_state(self.work, self.game)
-        self.assertEqual((s['built'], s['wanted']), (False, True))           # the button is offered again; the row greys
+        self.assertFalse(MG.up_to_date(self.work))
+        self.assertFalse(MG.game_built(self.game))                         # the row greys out until the stage runs
         with mock.patch.object(MG, 'rewrite_container', watch):
             with self.assertRaises(OSError):
                 MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
         self.assertEqual(seen, [False])
         self.assertFalse(MG.game_built(self.game))
         MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
-        self.assertTrue(MG.install_state(self.work, self.game)['built'])
+        self.assertTrue(MG.up_to_date(self.work) and MG.game_built(self.game))
 
     def test_a_stale_stamp_in_the_game_folder_does_not_count(self):
         MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
@@ -296,30 +314,185 @@ class InstallTests(Fixture):
         wr(g, b'HDOG\0other')
         self.assertFalse(MG.game_built(self.game))
 
-    def test_the_build_keeps_them_built_only_where_they_were_built(self):
-        import rl_build as RB
-        calls = []
-        fake = types.SimpleNamespace(work=os.path.dirname(self.work), game=os.path.dirname(self.game),
-                                     p=types.SimpleNamespace(frac=0.9, progress=lambda *a: None, note=lambda *a: None))
-        with mock.patch.object(MG, 'build_for_install', lambda *a, **k: calls.append(a)):
-            RB.Build.keep_textures(fake)                                     # never built here: nothing to do
-            self.assertEqual(calls, [])
-        MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
-        with mock.patch.object(MG, 'build_for_install', lambda *a, **k: calls.append(a)):
-            RB.Build.keep_textures(fake)                                     # built and current: nothing to do
-            self.assertEqual(calls, [])
-            p = os.path.join(self.work, 'footlong.base.1.hdog')               # a new conversion
-            wr(p, b'\0', 'ab')
-            RB.Build.keep_textures(fake)
-            self.assertEqual(len(calls), 1)
-        with mock.patch.object(MG, 'build_for_install', mock.Mock(side_effect=OSError('no room'))):
-            RB.Build.keep_textures(fake)                                     # never fails the build
-
     def test_clean_parts(self):
         p = os.path.join(self.work, 'footlong.base.hdog.part')
         wr(p, b'x')
         MG.clean_parts(self.work)
         self.assertFalse(os.path.exists(p))
+
+
+# convert.py's texture stage runs `python mipgroups.py <content> --game <Content>`: here the same command line through
+# a stand-in that puts the table's bundle reader and writer in place first
+DRIVER = '''import sys
+sys.path[:0] = [{tests!r}, {player!r}]
+import mipgroups as MG, test_mipgroups as T
+MG.scan_bundle, MG.tag_bundle = T.fake_scan, T.fake_tag
+if {fail!r}:
+    raise SystemExit('{fail}')
+sys.argv = ['mipgroups.py'] + sys.argv[1:] + ['--jobs', '1']
+MG.main()
+'''
+
+
+class StageTests(Fixture):
+    """the build's texture stage (convert.py textures): in every build, after the content, before assemble"""
+
+    def setUp(self):
+        super().setUp()
+        sys.path.insert(0, os.path.join(HERE, '..'))
+        import convert
+        from recomplib.manifest import Manifest
+        import convert_content
+        self.CV, self.CC = convert, convert_content
+        root = os.path.dirname(self.work)
+        self.c = types.SimpleNamespace(m=Manifest(root), p=lambda *x: os.path.join(root, *x),
+                                       out=os.path.dirname(self.game), root=self.tmp)
+        # the content stage as convert.py recorded it when the content was converted
+        self.c.m.set_stage('content', {'input': 'CONTENT-IN', 'output': convert.content_out(self.c)})
+        self.record = jload(os.path.join(self.work, MG.RECORD))
+        self.driver(None)
+
+    def driver(self, fail):
+        p = os.path.join(self.tmp, 'driver.py')
+        wr(p, DRIVER.format(tests=HERE, player=os.path.join(HERE, '..', 'player'), fail=fail).encode())
+        real = self.CV.player_script
+        self.addCleanup(lambda: setattr(self.CV, 'player_script', real))
+        self.CV.player_script = lambda c, name: p if name == 'mipgroups.py' else real(c, name)
+
+    def run_stage(self):
+        with mock.patch('builtins.print'):
+            return self.CV.textures_run(self.c)
+
+    def assert_converter_up_to_date(self):
+        """convert_content.py finds every stage of its record up to date (by size and by hash), as it recorded them:
+        the same tools, the same inputs, so nothing is converted again"""
+        rec = jload(os.path.join(self.work, MG.RECORD))
+        for name, st in rec['stages'].items():
+            self.assertEqual((st.get('tool'), st.get('inputs')), (self.record['stages'][name].get('tool'),
+                                                                 self.record['stages'][name].get('inputs')), name)
+            self.assertTrue(self.CC.outputs_ok(self.work, st, True) or not st.get('outputs'), name)
+        idx = {b['name']: b for b in jload(os.path.join(self.work, MG.INDEX))['bundles']}
+        for e in MG.hdog.manifest(os.path.join(self.work, 'footlong.base.hdog')):
+            if e['fourcc'] == 'UABR':
+                self.assertEqual((idx[e['name']]['offset'], idx[e['name']]['size']), (e['off'], e['size']))
+
+    def assert_playable(self, content):
+        """every module file whole, and the index names the offsets of the base file next to it"""
+        for n in ('footlong.base.hdog', 'footlong.base.1.hdog'):
+            self.assertTrue(MG.hdog.manifest(os.path.join(content, n)), n)
+        idx = {b['name']: b for b in jload(os.path.join(content, MG.INDEX))['bundles']}
+        for e in MG.hdog.manifest(os.path.join(content, 'footlong.base.hdog')):
+            if e['fourcc'] == 'UABR':
+                self.assertEqual((idx[e['name']]['offset'], idx[e['name']]['size']), (e['off'], e['size']))
+
+    def test_the_stage_sits_between_content_and_assemble(self):
+        st = self.CV.STAGES
+        self.assertEqual(st.index('textures'), st.index('content') + 1)
+        self.assertEqual(st.index('assemble'), st.index('textures') + 1)
+
+    def test_an_install_without_them_gets_them_once_and_the_content_stays(self):
+        fp = self.CV.textures_fp(self.c)
+        rec = self.run_stage()
+        self.assertNotIn(rec['output'], ('failed', 'not tagged'))
+        self.assertEqual(rec['output'], self.CV.textures_out(self.c))
+        self.assertTrue(MG.up_to_date(self.work) and MG.game_built(self.game))
+        self.assertTrue(entry_bytes(os.path.join(self.game, 'footlong.base.hdog'), 'b_world').endswith(b'|tagged'))
+        self.assertFalse(os.path.exists(self.c.p(self.CV.TEXTURES_RUNNING)))
+        # the content stage: the same input, its output follows the record; convert_content.py's stages up to date
+        content = self.c.m.stage('content')
+        self.assertEqual(content['input'], 'CONTENT-IN')
+        self.assertEqual(content['output'], self.CV.content_out(self.c))
+        self.assertTrue(self.CV.content_current(self.c, content))
+        self.assert_converter_up_to_date()
+        # the next build: the same fingerprint and output, so the stage is up to date (and assemble with it)
+        self.assertEqual(self.CV.textures_fp(self.c), fp)
+        self.assertEqual(self.CV.textures_out(self.c), rec['output'])
+        shas = {n: sha(os.path.join(self.work, n)) for n in os.listdir(self.work)}
+        self.run_stage()                                                    # and run again, it changes nothing
+        self.assertEqual({n: sha(os.path.join(self.work, n)) for n in os.listdir(self.work)}, shas)
+
+    def test_an_install_tagged_by_0_2_13_is_done(self):
+        # 0.2.13's Options button: tagged after the build, outside convert.py's manifest; its stamp has no rule and no
+        # record, and another tool hash
+        MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
+        p = os.path.join(self.work, MG.STAMP)
+        old = jload(p)
+        for k in ('rule', 'record'):
+            old.pop(k)
+        old['tool'] = '3b3163146c8f392ab6aa8fc78a1d04aeb4873d3218f399823cd3f0656a2e4ee1'
+        jdump(old, p)
+        shas = {n: sha(os.path.join(self.work, n)) for n in os.listdir(self.work)}
+        # the content stage's record hash is behind (the button changed the record): its record counts as current
+        content = self.c.m.stage('content')
+        self.assertNotEqual(content['output'], self.CV.content_out(self.c))
+        with mock.patch('builtins.print'):
+            self.assertTrue(self.CV.content_current(self.c, content))
+        self.assertEqual(self.c.m.stage('content')['output'], self.CV.content_out(self.c))
+        self.run_stage()
+        self.assertEqual({n: sha(os.path.join(self.work, n)) for n in os.listdir(self.work)}, shas)   # the same stamp
+        self.assertTrue(MG.game_built(self.game))
+        self.assert_converter_up_to_date()
+
+    def test_a_stopped_stage_leaves_the_game_playable_and_the_row_greyed(self):
+        # stopped right after footlong.base.hdog was put in place and its record followed, before the index's record
+        # did (RecompLauncher's Stop ends the whole process tree: no clean-up runs)
+        self.stopped_at(2)
+
+    def test_a_stage_stopped_before_the_record_followed(self):
+        # stopped right after footlong.base.hdog was put in place, before its record and the index followed
+        self.stopped_at(1)
+
+    def stopped_at(self, n):
+        open(self.c.p(self.CV.TEXTURES_RUNNING), 'w').close()
+        real, calls = MG._update_record, []
+
+        def stop(*a):
+            calls.append(a)
+            if len(calls) == n:
+                raise KeyboardInterrupt('stopped')
+            real(*a)
+        with mock.patch.object(MG, '_update_record', stop):
+            with self.assertRaises(KeyboardInterrupt):
+                MG.build_for_install(self.work, self.game, jobs=1, progress=self.say)
+        self.assertFalse(MG.game_built(self.game))                         # the row is greyed out
+        self.assert_playable(self.game)                                    # the game folder: whole files that agree
+        if n > 1:
+            self.assert_playable(self.work)
+        # the next build: the content stays as converted (the record changed with the texture stage only) ...
+        content = self.c.m.stage('content')
+        with mock.patch('builtins.print'):
+            self.assertTrue(self.CV.content_current(self.c, content))
+        # ... and the stage goes on where it was, and repairs the record
+        self.run_stage()
+        self.assertTrue(MG.up_to_date(self.work) and MG.game_built(self.game))
+        self.assert_converter_up_to_date()
+        self.assert_playable(self.game)
+
+    def test_a_record_changed_by_anything_else_is_not_current(self):
+        rec = jload(os.path.join(self.work, MG.RECORD))
+        rec['note'] = 'changed by hand'
+        jdump(rec, os.path.join(self.work, MG.RECORD))
+        self.assertFalse(self.CV.content_current(self.c, self.c.m.stage('content')))   # the content stage runs again
+
+    def test_a_failed_stage_does_not_fail_the_build(self):
+        self.driver('no room')
+        rec = self.run_stage()
+        self.assertEqual(rec['output'], 'failed')
+        self.assertNotEqual(self.CV.textures_out(self.c), rec['output'])   # the next build runs it again
+        self.assertTrue(os.path.exists(self.c.p(self.CV.TEXTURES_RUNNING)))
+        self.assertFalse(MG.game_built(self.game))
+        self.assert_playable(self.game)
+
+    def test_a_failed_stage_leaves_no_stale_stamp_for_assemble(self):
+        self.run_stage()
+        # the pre-order DLC: one more module file, then the stage fails
+        write_hdog(os.path.join(self.work, 'footlong.preorder_meta.hdog'), [('manifest', 'INFO', b'i'), ('b_icon', 'UABR', b'b_icon|x')])
+        rec = jload(os.path.join(self.work, MG.RECORD))
+        rec['stages']['addons']['outputs']['footlong.preorder_meta.hdog'] = {'size': 1, 'sha256': 'x'}
+        jdump(rec, os.path.join(self.work, MG.RECORD))
+        self.driver('no room')
+        self.assertEqual(self.run_stage()['output'], 'failed')
+        self.assertIsNone(MG.read_stamp(self.work))                        # assemble links no stamp: the row greys out
 
 
 class QuestModTests(unittest.TestCase):

@@ -221,6 +221,64 @@ class HostileTest(unittest.TestCase):
             p = tar_with(os.path.join(self.tmp, 'd.tar'), [({'name': 'a/b/c/d/e/' + GOOD}, SAVE)])
             self.assertEqual(self.find(p)[0], 'none')
 
+    # ---- a picked folder searched for backup files (it holds no slot of its own)
+    def link_to(self, link, target):
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except OSError:
+            import subprocess                                          # no symlink right: a junction instead
+            if subprocess.run(['cmd', '/c', 'mklink', '/J', link, target], capture_output=True).returncode:
+                self.skipTest('neither a link nor a junction can be made here')
+
+    def test_a_folder_of_backups_thousands_of_json_files(self):
+        picked = os.path.join(self.tmp, 'picked')
+        os.makedirs(picked)
+        tar_with(os.path.join(picked, 'good.tar'), [({'name': GOOD}, SAVE)])
+        for i in range(2000):                                         # none of them is a backup's .json
+            put(os.path.join(picked, 'j', f'{i}.json'), json.dumps({'package': H.PACKAGE, 'archive': f'{i}.tar'}).encode())
+        got, made = self.find(picked)
+        self.assertEqual(got, 'too_many', 'more .json files than are read')
+        self.assertEqual(made, {})
+        shutil.rmtree(os.path.join(picked, 'j'))
+        with mock.patch.object(H, 'FOUND_MAX_BACKUP_SEEN', 100):
+            for i in range(120):
+                put(os.path.join(picked, 'k', f'{i}.txt'), b'x')
+            self.assertEqual(self.find(picked)[0], 'too_many', 'more files than are looked at')
+        shutil.rmtree(os.path.join(picked, 'k'))
+        put(os.path.join(picked, 'big.json'), b' ' * (H.FOUND_MAX_SIDECAR + 1))     # too big to be read: not one
+        got, made = self.find(picked)
+        self.assertEqual((got['name'], sorted(made)), ('good.tar', ['use/SaveData/Profile0/footlong.base/PlayStats.json.gz']))
+        self.assert_contained(made)
+
+    def test_backups_deeper_than_two_folders_or_behind_a_link_are_not_used(self):
+        picked = os.path.join(self.tmp, 'picked')
+        os.makedirs(os.path.join(picked, 'a', 'b', 'c'))
+        tar_with(os.path.join(picked, 'a', 'b', 'c', 'deep.tar'), [({'name': GOOD}, SAVE)])
+        elsewhere = os.path.join(self.tmp, 'elsewhere')
+        os.makedirs(elsewhere)
+        tar_with(os.path.join(elsewhere, 'out.tar'), [({'name': GOOD}, SAVE)])
+        self.link_to(os.path.join(picked, 'link'), elsewhere)
+        self.before = self.snapshot()
+        self.assertEqual(self.find(picked)[0], 'none')
+        put(os.path.join(picked, 'a', 'aim.json'), json.dumps({'package': H.PACKAGE, 'archive': '..'}).encode())
+        put(os.path.join(picked, 'b.json'), json.dumps({'package': H.PACKAGE, 'archive': 'link'}).encode())
+        self.assertEqual(self.find(picked)[0], 'none', 'a .json names only a file beside it, never a folder or link')
+        os.replace(os.path.join(picked, 'a', 'b', 'c', 'deep.tar'), os.path.join(picked, 'a', 'b', 'two.tar'))
+        got, made = self.find(picked)
+        self.assertEqual((got['name'], got['more']), ('two.tar', 0))
+        self.assert_contained(made)
+
+    def test_many_damaged_backups_stop_after_a_few(self):
+        picked = os.path.join(self.tmp, 'picked')
+        os.makedirs(picked)
+        tar_with(os.path.join(picked, 'oldest.tar'), [({'name': GOOD}, SAVE)])
+        os.utime(os.path.join(picked, 'oldest.tar'), (1, 1))
+        for i in range(H.FOUND_BACKUP_TRIES):
+            put(os.path.join(picked, f'bad{i}.tar.gz'), b'\x1f\x8b\x08\x00' + os.urandom(500))
+        with mock.patch.object(H, 'take_file', wraps=H.take_file) as opened:
+            self.assertEqual(self.find(picked)[0], 'none')
+            self.assertEqual(opened.call_count, H.FOUND_BACKUP_TRIES)
+
     # ---- not an archive at all, a damaged one, nothing run, the working folder removed
     def test_garbage_and_damage(self):
         for name, data in (('a.tar', os.urandom(5000)), ('b.zip', b'PK\x03\x04' + os.urandom(4000)),

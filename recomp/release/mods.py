@@ -13,8 +13,11 @@ folder, outside the game folder (a rebuild deletes and makes <data>\\game again;
   <data>\\mods\\BepInEx\\core\\...            BepInEx, HarmonyX, MonoMod, Mono.Cecil (from the zip)
   <data>\\mods\\BepInEx\\plugins\\            the player's plugins (.dll files)
   <data>\\mods\\BepInEx\\patchers\\           preloader patchers
-  <data>\\mods\\BepInEx\\config\\BepInEx.cfg  written once, when it is not there (console off, log file on); the
-                                          player's own is never written over
+  <data>\\mods\\BepInEx\\config\\BepInEx.cfg  written once, when it is not there (console window on, log file on); the
+                                          player's own is never written over. One line in it is RETUBED's to change
+                                          in place: [Logging.Console] Enabled, the Mods page's "Console window" box
+                                          (set_console). Installs from before 0.2.14 had the console off: it is turned
+                                          on once (migrate_console, "console_once" in mods.json), and never again
   <data>\\mods\\BepInEx\\LogOutput.log       BepInEx's log of the last start (BepInEx writes it)
   <data>\\mods\\doorstop\\winhttp.dll        UnityDoorstop from the zip, kept here
 The download itself waits in <data>\\cache\\downloads (a part continues where it stopped; a whole one that is already
@@ -27,7 +30,13 @@ doorstop_config.ini is needed; BepInEx takes the folder above `core` as its own)
 the game program that RETUBED put there (the same bytes as the kept one, or as the pinned one) is removed, and nothing
 is added.
 For tests: the environment variable RETUBED_MODS_SOURCE (or gui.py mods on --source) is another address or a local
-file to take the zip from; it is checked against PIN all the same.
+file to take the zip from; it is checked against PIN all the same. RETUBED_NO_CONSOLE=1 adds `--enable-console false`
+(BepInEx's own override of the console setting, read from the command line) so an automated start opens no console.
+
+The console window: BepInEx creates it itself when the setting is on (ConsoleManager -> ConsoleWindow.Attach: the
+game has no console of its own, so AllocConsole, then CONOUT$ as its output). The game is a windowed program started
+by pythonw (rl_play.py -> launch.py, subprocess without flags or redirected handles), so nothing in the way. It
+closes with the game. Closing it ends the game, as in every BepInEx game (PreventClose stays BepInEx's default).
 """
 import hashlib
 import json
@@ -37,6 +46,8 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+
+import bepcfg
 
 # the one BepInEx release RETUBED uses: BepInEx 5.4.23.6 for Windows x64 (Unity Mono games), with UnityDoorstop 4.
 # winhttp_sha256: the zip's winhttp.dll, so a copy beside the game program is known as RETUBED's even without the kept one
@@ -53,18 +64,49 @@ AGENT = 'RETUBED-setup'
 STATE = 'mods.json'
 PROXY = 'winhttp.dll'
 SOURCE_ENV = 'RETUBED_MODS_SOURCE'
+NO_CONSOLE_ENV = 'RETUBED_NO_CONSOLE'
+CONSOLE = ('Logging.Console', 'Enabled')
+CONSOLE_ADD = ['## Enables showing a console for log output.', '# Setting type: Boolean', '# Default value: false']
+MAX_CONFIG = 1 << 20                  # BepInEx.cfg: bytes read
 
-# BepInEx.cfg as written at the first enable: only what differs from a game started by hand, keys of BepInEx 5's own
-# [Logging.Console] Enabled and [Logging.Disk] Enabled. BepInEx adds every other key with its default when it starts.
-CONFIG = """## BepInEx settings, written by RETUBED when mods were turned on. RETUBED does not write this file again.
-## The game runs in a headset and is started from a window: no console window, and the log goes to LogOutput.log.
+# BepInEx.cfg as written at the first enable: the console window on, as BepInEx games ship it, with BepInEx 5's
+# defaults for the rest of [Logging.Console] (it closes with the game, closing it ends the game, and it shows every
+# level but Debug), and the log file on. BepInEx writes every other key with its default when it starts.
+CONFIG = """## BepInEx settings, written by RETUBED when mods were turned on.
+## The Mods page's Console window box changes Enabled under [Logging.Console]. RETUBED changes nothing else here.
 
 [Logging.Console]
 
 ## Enables showing a console for log output.
 # Setting type: Boolean
 # Default value: false
-Enabled = false
+Enabled = true
+
+## If enabled, will prevent closing the console (either by deleting the close button or in other platform-specific way).
+# Setting type: Boolean
+# Default value: false
+PreventClose = false
+
+## If true, console is set to the Shift-JIS encoding, otherwise UTF-8 encoding.
+# Setting type: Boolean
+# Default value: false
+ShiftJisEncoding = false
+
+## Hints console manager on what handle to assign as StandardOut. Possible values:
+## Auto - lets BepInEx decide how to redirect console output
+## ConsoleOut - prefer redirecting to console output; if possible, closes original standard output
+## StandardOut - prefer redirecting to standard output; if possible, closes console out
+# Setting type: ConsoleOutRedirectType
+# Default value: Auto
+# Acceptable values: Auto, ConsoleOut, StandardOut
+StandardOutType = Auto
+
+## Which log levels to show in the console output.
+# Setting type: LogLevel
+# Default value: Fatal, Error, Warning, Message, Info
+# Acceptable values: None, Fatal, Error, Warning, Message, Info, Debug, All
+# Multiple values can be set at the same time by separating them with , (e.g. Debug, Warning)
+LogLevels = Fatal, Error, Warning, Message, Info
 
 [Logging.Disk]
 
@@ -139,8 +181,69 @@ def is_on(data):
 
 
 def view(data):
-    """what the window shows (gui.py status)"""
-    return {'on': is_on(data), 'folder': bepinex_dir(data), 'version': PIN['version']}
+    """what the window shows (gui.py status). console: the Console window box (None: BepInEx is not here)"""
+    if installed(data):
+        migrate_console(data)
+    return {'on': is_on(data), 'folder': bepinex_dir(data), 'version': PIN['version'], 'console': console(data)}
+
+
+# ------------------------------------------------------------------------------------------------- the console window
+def config_path(data):
+    return os.path.join(bepinex_dir(data), 'config', 'BepInEx.cfg')
+
+
+def _read_config(data):
+    """BepInEx.cfg as (bom, text), or None when it is not there or cannot be read"""
+    try:
+        with open(config_path(data), 'rb') as f:
+            blob = f.read(MAX_CONFIG + 1)
+    except OSError:
+        return None
+    return None if len(blob) > MAX_CONFIG else bepcfg.decode(blob)
+
+
+def console(data):
+    """whether BepInEx opens its console window: [Logging.Console] Enabled in BepInEx.cfg (BepInEx's default, off,
+    when the line or the file is not there). None when BepInEx is not here."""
+    if not installed(data):
+        return None
+    got = _read_config(data)
+    if got is None:
+        return False
+    e = bepcfg.find(bepcfg.parse(got[1])[1], *CONSOLE)
+    return e is not None and e['raw'].strip().lower() == 'true'
+
+
+def set_console(data, on):
+    """the console window on or off: that one line of BepInEx.cfg changed in place (added when it is not there; the
+    whole file written when there is none), nothing else in the file. It counts as the one-time change too."""
+    path = config_path(data)
+    if not os.path.exists(path):
+        write_config(data)
+    got = _read_config(data)
+    if got is None:
+        raise OSError(f'{path} could not be read')
+    bom, text = got
+    new = bepcfg.set_value(text, *CONSOLE, 'true' if on else 'false', add=CONSOLE_ADD)
+    if new != text:
+        with open(path + '.tmp', 'wb') as f:
+            f.write(bepcfg.encode(bom, new))
+        os.replace(path + '.tmp', path)
+    save_state(data, console_once=True)
+    return on
+
+
+def migrate_console(data):
+    """once per install: the console window turned on in a BepInEx.cfg written before 0.2.14 (console off then), and
+    remembered in mods.json, so a player who turns it off later keeps it off. True when the file was changed."""
+    if state(data).get('console_once') or not os.path.isfile(config_path(data)):
+        return False
+    try:
+        was = console(data)
+        set_console(data, True)
+        return not was
+    except OSError:
+        return False                                  # in use or read-only: the next look tries again
 
 
 # ------------------------------------------------------------------------------------------------- turning it on
@@ -279,6 +382,10 @@ def enable(data, source=None, progress=None):
         for sub in ('plugins', 'patchers', 'config'):
             os.makedirs(os.path.join(bepinex_dir(data), sub), exist_ok=True)
         config = write_config(data)
+        if config:
+            save_state(data, console_once=True)       # written with the console on: nothing to change later
+        else:
+            migrate_console(data)
         save_state(data, on=True, bepinex=PIN['version'], changed=time.time())
     except OSError as e:
         raise Stop(T('bepinex_not_writable', folder=folder(data))) from e
@@ -374,8 +481,15 @@ def start(data, game, log=None):
                 'Turn mods off and on again in Options to get it again.')
         return []
     how = place_proxy(where, kept)
-    say(f'mods are on: BepInEx {PIN["version"]} from {bepinex_dir(data)}; {PROXY} {how} beside the game program')
-    return doorstop_args(preloader(data))
+    if migrate_console(data):
+        say('mods: the BepInEx console window is on now (once, for installs from before 0.2.14)')
+    say(f'mods are on: BepInEx {PIN["version"]} from {bepinex_dir(data)}; {PROXY} {how} beside the game program; '
+        f'console window {"on" if console(data) else "off"}')
+    args = doorstop_args(preloader(data))
+    if os.environ.get(NO_CONSOLE_ENV):
+        args += ['--enable-console', 'false']           # tests: BepInEx's own override, the file stays as it is
+        say(f'mods: {NO_CONSOLE_ENV} is set, so no console window')
+    return args
 
 
 # ------------------------------------------------------------------------------------------------- the logs zip

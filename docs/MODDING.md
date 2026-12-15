@@ -2,7 +2,7 @@
 
 RETUBED runs two kinds of mods. [BepInEx](https://github.com/BepInEx/BepInEx) 5 plugins are code mods for PC.
 Quest mods are `.h3mod` files made for the Quest version of the game, and ready-made `.hdog` content packs. Players
-install and manage both on the Mods page. See [Mods](../README.md#mods) in the README.
+install and manage both on the Mods page. See [Mods](MODS.md).
 
 Mods are unsupported. A mod's problems go to its author, not to RETUBED. Never share the game's files with a mod.
 That includes its DLLs, its content files, and anything taken out of them. Every player has their own copy.
@@ -102,11 +102,12 @@ lists it too.
 ### Logs and settings
 
 - **BepInEx's log.** `recompdata\mods\BepInEx\LogOutput.log` holds the last start. Your plugin's `Logger` lines go
-  here.
+  here, and to BepInEx's console window while the game runs.
 - **The game's own log.** `recompdata\logs\game\player_<date>_<time>.log`, one per start.
-- **Plugin settings.** `Config.Bind` writes `recompdata\mods\BepInEx\config\<your GUID>.cfg`.
-- **BepInEx's settings.** RETUBED writes `recompdata\mods\BepInEx\config\BepInEx.cfg` once, with the console off and
-  the log file on. It never writes over your changes.
+- **Plugin settings.** `Config.Bind` writes `recompdata\mods\BepInEx\config\<your GUID>.cfg`. Players change them with
+  **Settings** on the Mods page. A string setting whose key ends in `Path` or `Folder` gets **Browse...**.
+- **BepInEx's settings.** RETUBED writes `recompdata\mods\BepInEx\config\BepInEx.cfg` once, with the console window and
+  the log file on. After that it changes only the console line, from the **Console window** box on the Mods page.
 - **A freeze or a crash.** Hold Shift and press **Play (Debug)**. **Zip my logs...** includes `LogOutput.log`.
 
 ### Things to know
@@ -190,8 +191,7 @@ manager does.
 - **Works as on the Quest.** Cloned and edited objects, new content names, options, and item bundles.
 - **Converted.** Quest textures are re-encoded for PC. That includes raw texture data a mod writes over a game
   texture. Uncompressed texture data is used as it is.
-- **Texture Quality.** When the player has built Texture Quality, a Quest mod's world textures follow that setting
-  like the game's.
+- **Texture Quality.** A Quest mod's world textures follow that setting like the game's.
 - **Limits.** A texture can be up to 8192 pixels on a side. The textures converted for one mod can add up to about
   268 million pixels, mip levels included. Texture arrays cannot be converted. All Quest mods together can be up to
   4 GB.

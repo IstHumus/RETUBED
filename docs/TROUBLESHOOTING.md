@@ -96,12 +96,26 @@ support for it.
   authors for an update. **Play anyway** starts the game without them.
 - BepInEx writes its log of the last start to `recompdata\mods\BepInEx\LogOutput.log`. **Open mods folder** on the
   Mods page opens that folder. **Zip my logs...** includes the log and lists your mods.
+- BepInEx's console window shows the same log while the game runs. Closing it also closes the game, as in other
+  BepInEx games. To hide it, uncheck **Console window** on the Mods page.
+- A plugin's **Settings** say "Start the game once to see this mod's settings." BepInEx writes a plugin's settings file
+  the first time the plugin runs. Start the game once with mods on, then look again. Close the game before you save.
 - Mods are unsupported. Problems caused by mods are not RETUBED's to fix.
 
 ## "This is a mod, not a RETUBED update"
 
 A zip dropped on the main page updates RETUBED only when it is a RETUBED release. A mod's zip, `.dll`, or `.h3mod`
 file goes to the Mods page instead. Press **Install on the Mods page**.
+
+## Linux, Steam Deck, and Steam Frame (Proton)
+
+RETUBED is a Windows program. Under Proton it is untested by me, but players report it working.
+
+- Add `RETUBED.exe` to Steam as a non-Steam game and force a Proton version on it. Start SteamVR first, then start
+  RETUBED from Steam. Proton only connects a game to SteamVR when Steam starts it.
+- Under Wine or Proton the RETUBED window never says that no headset was found. Play always lets the game try.
+- If no picture comes in the headset, press **Zip my logs...** and send the zip. The launcher's log says which Wine
+  version it ran under and what it found of Proton's OpenXR bridge.
 
 ## "The VR session was lost"
 
@@ -157,14 +171,12 @@ that folder, open **Options** in the RETUBED window and choose **Restart setup**
 When the game needs more graphics memory than your card has, the picture slows down or freezes. The log
 (`Player.log`) then says "Graphics memory is full".
 
-- In the RETUBED window, open **Options** and press **Build texture quality options**. It takes a few minutes and
-  needs about 4 GB of free space, once. You can stop it and go on later. Updates keep the options built.
-- Then set *Recomp Graphics > Texture Quality* to Half Res. Each step down uses about a quarter of the texture memory
+- Set *RETUBED Graphics > Texture Quality* to Half Res. Each step down uses about a quarter of the texture memory
   of the one before. Half Res frees about 600 MB in the Hub. Text, icons, scope reticles, and the in-game screens stay
   sharp.
 - A lower *Render Scale* or *Anti-Aliasing* also needs less memory.
 - To try a setting for one start only, start the game with `RETUBED.exe -- -pcvr-texture-quality half`. You can also
-  use `quarter`, `eighth`, or `full`. The saved setting does not change. This needs the options built too.
+  use `quarter`, `eighth`, or `full`. The saved setting does not change.
 
 ## Controllers do not work with an eye tracker
 
@@ -192,10 +204,9 @@ For controllers that SteamVR reports as Touch although they are not (PICO 4 Ultr
 Finger poses are used whenever your PC VR app gives the game finger data for the hand (Valve Index, Steam Frame).
 The grabbing rule below is for the Valve Index.
 
-Grabbing works like the "Grab" mode of SteamVR's own binding editor: a light squeeze picks something up, and you
-keep it for as long as your hand stays closed on the handle, without squeezing. Lifting a finger does not drop it.
-Open your hand to let go; when you throw, the item leaves as soon as you stop squeezing. None of this was tested
-on a real Index controller, so if it does not feel right, these options (added after `--`) change it:
+An item is held whenever your hand is closed around the controller. No squeeze is needed. Open your hand to let go.
+Before 0.2.14 a light squeeze was needed to grab. `-pcvr-index-grip hybrid` brings that back, and the first four
+options below apply to it. Options go after `--`:
 
 | Option | Default | What it does |
 |---|---|---|
@@ -203,7 +214,7 @@ on a real Index controller, so if it does not feel right, these options (added a
 | `-pcvr-index-release 0.35` | 0.35 | how far the hand must open to let go; raise it if items stick to your hand, lower it if they drop |
 | `-pcvr-index-release-force 0.05` | 0.05 | squeeze below this counts as "not squeezing" |
 | `-pcvr-index-throw-speed 1` | 1 | hand speed (m/s) above which letting go of the squeeze throws; 0 turns that off |
-| `-pcvr-index-grip force` or `value` | `hybrid` | `force`: hold only while squeezing; `value`: hold whenever the hand is closed |
+| `-pcvr-index-grip hybrid` or `force` | `value` | `value` holds whenever the hand is closed around the controller, with no squeeze needed. `hybrid` grabs on a squeeze and holds while the hand is closed. `force` holds only while squeezing. |
 
 The fingers of your empty hand follow your own fingers one by one. There is no setting for it. To turn it off, set
 `"fingerTracking": 0` in `recomp_settings.json` (2 keeps it to Index controllers only).
@@ -213,7 +224,7 @@ The fingers of your empty hand follow your own fingers one by one. There is no s
 Sony's PC software supports neither of these features. The game can use them through the third-party **PSVR2 Toolkit** driver, which
 you install yourself over Sony's SteamVR driver (see that project's own installation page). Nothing of it comes with RETUBED.
 
-- When the game finds the toolkit and its driver is running, a tab **Recomp PSVR2 (Experimental)** appears in the
+- When the game finds the toolkit and its driver is running, a tab **RETUBED PSVR2 (Experimental)** appears in the
   settings with *Adaptive Triggers*, *Trigger Strength*, *Headset Vibration*, and *Vibration Strength*. Without the
   toolkit the tab does not exist.
 - **Adaptive triggers**: the trigger of the firearm in your hand has a wall that gives way where that firearm
@@ -240,7 +251,7 @@ which steps you felt.
 
 ## Foveated rendering
 
-*Recomp Graphics > Foveated Rendering* (Off, Low, Medium, High; Off is the default) makes the graphics card work less
+*RETUBED Graphics > Foveated Rendering* (Off, Low, Medium, High; Off is the default) makes the graphics card work less
 hard on the edge of the picture: the middle is drawn as usual, and further out one shaded value is used for 2x2 and
 then 4x4 pixels. It helps when the graphics card is the limit (high render scale, a high-resolution headset). It is
 new and marked experimental.

@@ -19,6 +19,8 @@ stages (in order; each is resumable and recorded with hashes in <work>/manifest.
             recomp/tools/ilpp/IlppHost; checks that no Burst direct-call stub is left    -> <work>/ilpp/
   stubs     the 4 signature stubs from the APK made inert (QuietStubs); the final DLL set -> <work>/dlls/
   content   recomp/player/convert_content.py (bundles, resources, loading scene) -> <work>/content/
+  textures  recomp/player/mipgroups.py: the world textures join the group the in-game Texture Quality row moves, in
+            <work>/content/ (rewritten files linked into <out>/Content at once); never fails the build
   assemble  recomp/player/assemble.py: empty player + DLLs + content     -> <out>/ (playable)
 
 options:
@@ -77,7 +79,8 @@ from recomplib import codegen as CG  # noqa: E402
 from recomplib.effects import PatchEffects  # noqa: E402
 from recomplib.manifest import Manifest, file_sha256, tree_digest, text_digest  # noqa: E402
 
-STAGES = ['verify', 'unpack', 'recover', 'sanitize', 'derive', 'patch', 'compile', 'ilpp', 'stubs', 'content', 'assemble']
+STAGES = ['verify', 'unpack', 'recover', 'sanitize', 'derive', 'patch', 'compile', 'ilpp', 'stubs', 'content', 'textures',
+          'assemble']
 SUPPORTED = json.load(open(os.path.join(HERE, 'supported.json'), encoding='utf-8'))
 
 
@@ -832,7 +835,7 @@ def content_beside_wanted(c, wanted, force=()):
     forced = any(s in force for s in STAGES[:STAGES.index('content') + 1])
     if rec and not forced and rec.get('input') == content_fp(c):
         try:
-            if content_out(c) == rec['output']:
+            if content_current(c, rec):
                 return False   # already done
         except (OSError, KeyError, TypeError):
             pass
@@ -849,6 +852,97 @@ def content_out(c):
     return file_sha256(c.p('content', 'recomp_content.json'))
 
 
+TEXTURES_RUNNING = 'textures.running'   # in <work>: the texture stage started and has not finished yet
+
+
+def mipgroups():
+    sys.path.insert(0, os.path.join(HERE, 'player'))
+    import mipgroups as MG
+    return MG
+
+
+def content_current(c, rec):
+    """The content stage's output (the hash of its record) is still the recorded one. The texture stage after it
+    rewrites module files and brings the record up to date with them (convert_content.py's stages stay up to date), so
+    a record changed by that stage alone counts as current: a run of it that was stopped or failed (TEXTURES_RUNNING is
+    still there: it goes on), or 0.2.13's texture quality options, built outside this manifest. The record as it is
+    becomes the content stage's output then, and nothing is converted again."""
+    out = content_out(c)
+    if out == rec.get('output'):
+        return True
+    if rec.get('skipped'):
+        return False
+    try:
+        ours = os.path.exists(c.p(TEXTURES_RUNNING)) or mipgroups().record_ours(c.p('content'))
+    except Exception:  # noqa: BLE001 - not sure: the content stage runs and finds out
+        ours = False
+    if ours:
+        log('content: its record changed with the texture stage only; the content stays as converted')
+        rec['output'] = out
+        c.m.save()
+    return ours
+
+
+def textures_fp(c):
+    rec = c.m.stage('content')
+    MG = mipgroups()
+    return text_digest('textures', rec.get('input'), bool(rec.get('skipped')), MG.VERSION, MG.RULE, MG.GROUP)
+
+
+def textures_run(c):
+    """The texture quality options (recomp/player/mipgroups.py --game): the converted content's world textures join the
+    mipmap limit group the in-game Texture Quality row moves, in <work>/content; each rewritten file is linked into
+    <out>/Content at once (the old copy's space comes back then), and assemble links all of it again next. Tagged files
+    are left as they are, so a stopped run goes on where it was. Never the reason a build fails: without it the game
+    greys the row out (the stamp is missing or stale), and the next build tries again."""
+    if c.m.stage('content').get('skipped'):
+        log('textures: SKIPPED (no content)')
+        return {'skipped': True, 'output': 'skipped'}
+    work = c.p('content')
+    open(c.p(TEXTURES_RUNNING), 'w').close()
+    cmd = [sys.executable, player_script(c, 'mipgroups.py'), work, '--game', os.path.join(c.out, 'Content')]
+    tail = []
+    with open(c.p('textures.log'), 'w', encoding='utf-8') as f:
+        p = subprocess.Popen(cmd, cwd=c.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8',
+                             errors='replace')
+        try:
+            for line in p.stdout:
+                f.write(line)
+                f.flush()
+                m = re.match(r'^\[mipgroups\] (\d+) %$', line.strip())
+                if m:
+                    log(f'textures: {m.group(1)} %')
+                elif line.strip():
+                    tail = (tail + [line.strip()])[-3:]
+            rc = p.wait()
+        except BaseException:
+            procmon.kill_tree(p)
+            raise
+    if rc:
+        MG = mipgroups()
+        if not MG.up_to_date(work) and os.path.exists(os.path.join(work, MG.STAMP)):
+            os.remove(os.path.join(work, MG.STAMP))      # stale: assemble must not link it into the game folder
+        log(f'textures: not built ({tail[-1] if tail else f"exit {rc}"}); the Texture Quality row stays greyed out '
+            f'until the next build. See {c.p("textures.log")}')
+        return {'failed': True, 'output': 'failed'}
+    rec = c.m.stage('content')
+    rec['output'] = content_out(c)      # its record changed with the files (see content_current)
+    c.m.save()
+    os.remove(c.p(TEXTURES_RUNNING))
+    st = mipgroups().read_stamp(work) or {}
+    log(f'textures: {st.get("tagged")} textures in the group')
+    return {'output': textures_out(c), 'tagged': st.get('tagged')}
+
+
+def textures_out(c):
+    rec = c.m.stage('textures')
+    if rec and rec.get('skipped'):
+        return 'skipped'
+    MG = mipgroups()
+    work = c.p('content')
+    return file_sha256(os.path.join(work, MG.STAMP)) if MG.up_to_date(work) else 'not tagged'
+
+
 def empty_player(c):
     return os.path.abspath(c.a.empty_player) if c.a.empty_player else None
 
@@ -859,7 +953,8 @@ def assemble_fp(c):
     # game_settings.py decides what assemble writes into globalgamemanagers (--game-settings-from-apk): a change there
     # (e.g. the nav mesh agent settings, port/REPAIRS.md #566) must assemble an already built game again
     settings = player_script(c, 'game_settings.py')
-    return text_digest('assemble', c.m.stage('stubs')['output'], c.m.stage('content')['output'], ep or '',
+    return text_digest('assemble', c.m.stage('stubs')['output'], c.m.stage('content')['output'],
+                       (c.m.stage('textures') or {}).get('output', ''), ep or '',
                        tree_digest(ep)[0] if ep else '', file_sha256(script) if script else 'none', c.out,
                        c.a.vendor or '', bool(c.a.settings_from_apk), c.a.content_mode,
                        file_sha256(settings) if settings and c.a.settings_from_apk else 'none')
@@ -999,7 +1094,7 @@ def main():
             forced = s in force or any(p in force for p in prev)
             if rec and not forced and rec.get('input') == fp and not (s == 'content' and beside):
                 try:
-                    same = out_f(c) == rec['output']
+                    same = content_current(c, rec) if s == 'content' else out_f(c) == rec['output']
                 except (OSError, KeyError, TypeError):
                     same = False
                 if same:

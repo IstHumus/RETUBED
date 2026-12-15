@@ -45,10 +45,11 @@
 //          page SavesView's own: drag=pc,1,hs,3, pickfile=PATH, dest=pc|hs|venture, select=pc,2, export=PATH,
 //          holddelete=SECONDS ... (SavesView.Auto); modspage (the Mods page, from the main page or Options), and on
 //          it: mods / nomods (the switch), install=PATH[|PATH...], toggle=ID, select=ID, uninstall=ID (then confirm or
-//          cancel), move=ID,up|down, option=ID,OPTION,on|off, prepare (the Quest mods prepared as before Play, then
+//          cancel), move=ID,up|down, option=ID,OPTION,on|off, console=on|off (the Console window box), settings=ID
+//          (a plugin's Settings view, and on it: set=KEY=VALUE or set=SECTION/KEY=VALUE, defaults, save, cancel),
+//          prepare (the Quest mods prepared as before Play, then
 //          back to the page), back; drop=PATH[|PATH...] there installs too), --shots DIR (a PNG of every page), --saves-dest DIR and
-//          --saves-adb EXE (the Saves page works on that saves folder / with that adb); textures (Options: build the
-//          texture quality options); Play (Debug): --test-shift
+//          --saves-adb EXE (the Saves page works on that saves folder / with that adb); Play (Debug): --test-shift
 //          (Shift counts as held), steps shift / unshift (the same, with a picture), playcmd=FILE (what Play would run,
 //          written to FILE; nothing is started), debug-running and debug-finished=CODE (the two debug pages, no game)
 //
@@ -221,11 +222,6 @@ internal static class LauncherText
     public const string DlcInGame = "Pre-order DLC already added";           // message headline (no text)
     public const string NoDlcTitle = "Pre-order DLC not found";              // message headline
     public const string NoDlcText = "If you own it, install it on your Quest or in Venture, connect the Quest, and look again. Or browse for footlong.preorder_meta.hdog.";  // its text, after what was looked at
-    public const string TexturesBuild = "Build texture quality options";     // link (Options, under the Mods link): makes Recomp Graphics > Texture Quality usable in the game
-    public const string TexturesBuilt = "Texture quality options are built";  // the same link, greyed out, once they are
-    public const string TexturesTitle = "Building texture quality options";  // progress page headline
-    public const string TexturesText = "This takes a few minutes. You can stop and go on later. The game stays playable.";  // its text
-    public const string TexturesFailed = "The texture quality options were not built";  // message headline
 
     // ---- another build of the game (the checksum bypass)
     public const string Anyway = "I DON'T CARE, DO IT ANYWAY!";              // link under a wrong-build message
@@ -369,9 +365,9 @@ internal sealed class Launcher : Form
     LinkLabel lnkBrowse;              // "Browse this PC...": the pre-order pack file, chosen by hand
     LinkLabel lnkAnyway;              // "I DON'T CARE, DO IT ANYWAY!": build from another build of the game
     readonly ModsView modsView;       // the Mods page (ModsView.cs)
+    readonly SettingsView settingsView;   // a BepInEx plugin's settings, in place of the Mods page (ModsView.cs)
     LinkLabel lnkModsPage;            // the main page: "Mods", beside Saves and Options
     LinkLabel lnkModsOpt;             // Options: "Manage mods...", to the Mods page
-    LinkLabel lnkTextures;            // Options: "Build texture quality options" (greyed out once built)
     Action modsAfter;                 // what to do once the Mods page has its list (install the files dropped on the main page)
     bool anyBuild;                    // the player typed the sentence: the build check is bypassed from now on
     Action afterAnyway;               // what to try again once it is
@@ -438,7 +434,13 @@ internal sealed class Launcher : Form
         modsView.MoveMod = ModsMove;
         modsView.Option = ModsOption;
         modsView.Selected = () => { if (page == "mods" && automated) Shot("mods_select"); };
+        modsView.ConsoleWindow = ModsConsole;
+        modsView.Settings = ModsSettings;
         Controls.Add(modsView);
+        settingsView = new SettingsView(scale) { Visible = false, Bounds = new Rectangle(0, 0, S(W), S(ModsView.H)) };
+        settingsView.SaveChanges = SettingsSave;
+        settingsView.Cancel = SettingsCancel;
+        Controls.Add(settingsView);
         KeyPreview = true;
         KeyDown += (s, e) => { if (page == "saves") saves.Key(e.KeyCode); };
 
@@ -610,7 +612,7 @@ internal sealed class Launcher : Form
         afterAddon = null;
         foreach (LinkLabel l in optLinks) l.Visible = false;
         lnkBrowse.Visible = lnkAnyway.Visible = false;
-        lnkModsOpt.Visible = lnkTextures.Visible = false;
+        lnkModsOpt.Visible = false;
         tick.Stop();
         acts.Clear();
         acts.AddRange(actions);
@@ -688,6 +690,11 @@ internal sealed class Launcher : Form
                 if (modsView.IsBusy || task != null) return;              // one step at a time: the page says when it is settled
                 if (ModsAuto(t)) return;
             }
+            if (page == "modsettings")
+            {
+                if (settingsView.IsBusy || task != null) return;
+                if (SettingsAuto(t)) return;
+            }
             if (t == "saves" && canOptions) { auto.Dequeue(); Saves(); return; }
             if (t == "modspage" && (canOptions || page == "options")) { auto.Dequeue(); ModsPage(); return; }
             if (t == "nosaves" || t == "noupdates" || t == "nodlc")
@@ -702,7 +709,7 @@ internal sealed class Launcher : Form
             {
                 if (task != null || playing) return;             // when what is running has come to an end
                 auto.Dequeue();
-                ExitCode = page == "ready" || page == "mods" ? 0 : page == "message" ? 1 : 2;
+                ExitCode = page == "ready" || page == "mods" || page == "modsettings" ? 0 : page == "message" ? 1 : 2;
                 Close();
                 return;
             }
@@ -710,7 +717,6 @@ internal sealed class Launcher : Form
             if (t == "check" && page == "options") { auto.Dequeue(); CheckNow(); return; }
             if ((t == "mods" || t == "nomods") && page == "options" && task == null) { ModsPage(); return; }      // the switch is on the Mods page now
             if (t == "addons" && page == "options") { auto.Dequeue(); LookForAddons(); return; }
-            if (t == "textures" && page == "options") { auto.Dequeue(); BuildTextures(); return; }
             if (t.StartsWith("logs=") && (page == "options" || page == "debugdone")) { auto.Dequeue(); SaveLogsTo(t.Substring(5)); return; }
             if (t.StartsWith("addon=") && (lnkBrowse.Visible || afterAddon != null)) { auto.Dequeue(); PickAddon(t.Substring(6)); return; }
             if (t.StartsWith("drop=") && CanDrop()) { auto.Dequeue(); Dropped(t.Substring(5).Split('|')); return; }       // files dropped on the window
@@ -750,7 +756,7 @@ internal sealed class Launcher : Form
     // look again at what is here, then show the page that fits (no buttons of the page before in the meantime)
     void Reload() { Reload(null); }
 
-    // the same, then the given page instead of the one that fits (Options after building the texture quality options)
+    // the same, then the given page instead of the one that fits
     void Reload(Action then)
     {
         Page("loading", "", st == null ? LauncherText.Loading : "");
@@ -1215,27 +1221,7 @@ internal sealed class Launcher : Form
         lnkModsOpt.Text = ModsText.OptionsLink;
         lnkModsOpt.Left = Math.Max(S(Left_ + 300), chkOpt.Left + chkOpt.PreferredSize.Width + S(28));
         lnkModsOpt.Visible = true;
-        // under it: the texture quality options (greyed out once they are built); only once the game is set up
-        IDictionary tex = Sub(st, "textures");
-        bool texBuilt = Get(tex, "built", false);
-        lnkTextures.Text = texBuilt ? LauncherText.TexturesBuilt : LauncherText.TexturesBuild;
-        lnkTextures.Enabled = !texBuilt;
-        lnkTextures.Left = lnkModsOpt.Left;
-        lnkTextures.Visible = Get(st, "built", false);
         Entered();
-    }
-
-    // Options > "Build texture quality options" (gui.py textures): the game's world textures get the mipmap limit group
-    // the in-game Texture Quality row moves. Back on Options afterwards, with the link greyed out once it is done.
-    void BuildTextures()
-    {
-        if (task != null || playing) return;
-        Work("textures", LauncherText.TexturesTitle, LauncherText.TexturesText);
-        Run("textures", true, OnEvent, (code, res) =>
-        {
-            if (stopping || Get(res, "ok", false)) { Reload(Options); return; }
-            Message(LauncherText.TexturesFailed, Join(Lines(res), LauncherText.Failed), new Act("back", LauncherText.Back, () => Reload(Options), true));
-        });
     }
 
     // ------------------------------------------------------------------------------------------------ mods
@@ -1246,8 +1232,6 @@ internal sealed class Launcher : Form
     {
         lnkModsOpt = Link(ModsText.OptionsLink, Left_ + 300, 150, () => { if (task == null) ModsPage(); });
         lnkModsOpt.LinkColor = Soft;
-        lnkTextures = Link(LauncherText.TexturesBuild, Left_ + 300, 176, () => { if (task == null && page == "options") BuildTextures(); });
-        lnkTextures.LinkColor = Soft;
     }
 
     public static bool IsDroppable(string f)
@@ -1259,6 +1243,7 @@ internal sealed class Launcher : Form
     void ShowMain()
     {
         modsView.Visible = false;
+        settingsView.Visible = false;
         main.Visible = true;
         ClientSize = new Size(S(W), S(details ? H + LogH : H));
     }
@@ -1273,6 +1258,7 @@ internal sealed class Launcher : Form
             Rectangle area = Screen.FromControl(this).WorkingArea;
             Location = new Point(Math.Max(area.Left, Math.Min(Left, area.Right - Width)), Math.Max(area.Top, Math.Min(Top, area.Bottom - Height)));
         }
+        settingsView.Visible = false;
         modsView.Visible = true;
         acts.Clear();
         AcceptButton = null;
@@ -1343,6 +1329,91 @@ internal sealed class Launcher : Form
         modsView.Busy(true, "");
         Run("mods option " + Retubed.Quote(id) + " " + Retubed.Quote(option) + " " + (on ? "on" : "off"), false, null,
             (code, res) => ShowModsWith(res, id, Quiet(res)));
+    }
+
+    // the Console window box: BepInEx's console on or off (one line of BepInEx.cfg)
+    void ModsConsole(bool on)
+    {
+        if (task != null) return;
+        string keep = modsView.Current != null ? modsView.Current.Id : null;
+        modsView.Busy(true, "");
+        Run("mods console " + (on ? "on" : "off"), false, null, (code, res) => ShowModsWith(res, keep, Quiet(res)));
+    }
+
+    // a BepInEx plugin's settings: read, then shown in place of the Mods page (a refusal stays on the Mods page)
+    void ModsSettings(string id)
+    {
+        if (task != null) return;
+        modsView.Busy(true, ModsText.Loading);
+        Run("mods settings " + Retubed.Quote(id), false, null, (code, res) =>
+        {
+            IDictionary s = res != null && res.Contains("settings") ? res["settings"] as IDictionary : null;
+            if (!Get(res, "ok", false) || s == null)
+            {
+                modsView.Busy(false);
+                modsView.Say(Join(Lines(res), ModsText.Failed));
+                Shot("mods");
+                if (auto.Count > 0) Post(AutoStep);
+                return;
+            }
+            modsView.Busy(false, "");
+            settingsView.Fill(s);
+            modsView.Visible = false;
+            settingsView.Bounds = new Rectangle(0, 0, S(W), S(ModsView.H));
+            settingsView.Visible = true;
+            page = "modsettings";
+            Shot("mods_settings");
+            if (auto.Count > 0) Post(AutoStep);
+        });
+    }
+
+    // Save on the Settings view: the values that changed are written in place; back to the Mods page when it worked,
+    // else the reason under the buttons. Many changes go through a file (a command line has a length limit).
+    void SettingsSave(string id, List<string[]> changed)
+    {
+        if (task != null) return;
+        string blob = Convert.ToBase64String(Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(changed)));
+        string arg = blob;
+        if (blob.Length > 16000)
+        {
+            string file = Path.Combine(data, "mods", "settings_changes.tmp");
+            try { Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllText(file, blob); arg = "@" + file; }
+            catch (Exception e) { settingsView.Say(e.Message, true); return; }
+        }
+        settingsView.Busy(true);
+        Run("mods settings " + Retubed.Quote(id) + " " + Retubed.Quote(arg), false, null, (code, res) =>
+        {
+            if (Get(res, "ok", false) && res.Contains("items")) { ShowModsWith(res, id, Join(Lines(res), "")); return; }
+            settingsView.Busy(false);
+            settingsView.Say(Join(Lines(res), ModsText.Failed), true);
+            Shot("mods_settings_refused");
+            if (auto.Count > 0) Post(AutoStep);
+        });
+    }
+
+    // Cancel: back to the Mods page, nothing changed
+    void SettingsCancel()
+    {
+        ModsShown();
+        modsView.Say("");
+        Shot("mods");
+        if (auto.Count > 0) Post(AutoStep);
+    }
+
+    // tests, on the Settings view: set=KEY=VALUE, defaults, save, cancel (back too) -> true when the step was taken
+    bool SettingsAuto(string t)
+    {
+        if (t == "back") t = "cancel";
+        if (t == "save" || t == "cancel") { auto.Dequeue(); settingsView.Auto(t); return true; }
+        if (t == "defaults" || t.StartsWith("set="))
+        {
+            auto.Dequeue();
+            if (!settingsView.Auto(t)) { Log("Not a setting on this page: " + t); Shot("mods_settings_missing"); }
+            else Shot(t == "defaults" ? "mods_settings_defaults" : "mods_settings_set");
+            Post(AutoStep);
+            return true;
+        }
+        return false;
     }
 
     // the switch: on downloads BepInEx the first time (the progress page, as before); off is quick
@@ -1546,6 +1617,18 @@ internal sealed class Launcher : Form
             modsView.Select(it.Id);
             if (t.StartsWith("move=")) ModsMove(it.Id, w[1] == "up" ? "up" : "down");
             else ModsOption(it.Id, w[1], w[2] == "on");
+            return true;
+        }
+        // console=on|off: the Console window box; settings=ID: that plugin's Settings view (its own steps: SettingsAuto)
+        if (t.StartsWith("console=")) { auto.Dequeue(); ModsConsole(t.Substring(8) == "on"); return true; }
+        if (t.StartsWith("settings="))
+        {
+            auto.Dequeue();
+            string id = t.Substring(9);
+            ModItem it = modsView.Find(id);
+            if (it == null) { Log("No mod with the id " + id + " on the Mods page."); modsView.Say(string.Format(ModsText.NoSuchMod, id)); Shot("mods_missing"); Post(AutoStep); return true; }
+            modsView.Select(it.Id);
+            ModsSettings(it.Id);
             return true;
         }
         // prepare: the Quest mods prepared now, as Play does first (its progress page), then back here: what the compile

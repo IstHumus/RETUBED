@@ -205,6 +205,19 @@ namespace PortTest
             return true;
         }
 
+        // ControllerProfiles.IndexGripMode is read once from -pcvr-index-grip and cached in a private field: the probe pins
+        // a mode for its cases by setting that field (null: read the command line again, this run's own mode). False when
+        // the field is not there.
+        static readonly System.Reflection.FieldInfo IndexGripModeField =
+            typeof(ControllerProfiles).GetField("indexGripMode", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+
+        static bool SetIndexGripMode(string mode)
+        {
+            if (IndexGripModeField == null || IndexGripModeField.FieldType != typeof(string)) return false;
+            IndexGripModeField.SetValue(null, mode);
+            return true;
+        }
+
         // run a gesture on one hand: rest 2 frames, then hold `frames` frames; check(frameIndex) after each held frame
         IEnumerator Run(string k, string action, Footlong.Input.XRHand hand, Gesture g, int frames, Func<int, string> check, string gapWhy)
         {
@@ -337,29 +350,69 @@ namespace PortTest
                     // profile specifics
                     if (k == "index")
                     {
+                        // the default grip mode (RETUBED 0.2.14: "value"; the switch absent from this run's command line)
+                        bool argGiven = Has("-pcvr-index-grip");
+                        SetIndexGripMode(null);
+                        string mode = ControllerProfiles.IndexGripMode;
+                        Log(k, "grip mode default is value (no -pcvr-index-grip)", argGiven ? "GAP" : mode == "value" ? "PASS" : "FAIL",
+                            argGiven ? "-pcvr-index-grip is on this run's command line" : $"IndexGripMode {mode}");
+
+                        // value (the default): the game's grip is the capacitive squeeze value as the runtime gives it
+                        // (ControllerProfiles.IndexGrip returns at once). The game's own grip button rule then applies:
+                        // held while the value is above Footlong.Input.triggerButtonDeadzone (0.5), the same threshold to
+                        // grab and to let go. Force, -pcvr-index-release, -pcvr-index-grab-force, and the throw speed are
+                        // hybrid's and play no part.
+                        if (SetIndexGripMode("value"))
+                        {
+                            float dz = I.triggerButtonDeadzone;
+                            yield return Run(k, "value (default): a relaxed hand resting closed on the handle grabs (squeeze value 1, no force), as chosen", L, (f, i) => Set(f, "Grip", 1f) & Set(f, "GripForce", 0f), 3,
+                                i => (i == 0 && !I.GetButtonDown(Footlong.Input.XRKeyCode.Grip, L)) ? "no Grip down" : !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "Grip not held" : null, "-");
+                            yield return Run(k, $"value (default): the grab comes when the value passes the game's grip threshold ({dz:F2}): {dz - 0.05f:F2} no, {dz + 0.05f:F2} yes", L, (f, i) => Set(f, "Grip", i < 2 ? dz - 0.05f : dz + 0.05f) & Set(f, "GripForce", 0f), 4,
+                                i => i < 2 && I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "Grip on below the threshold" : i >= 2 && !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "no Grip above the threshold" : null, "-");
+                            yield return Run(k, $"value (default): the hold ends when the value falls to the same threshold ({dz:F2}), not at -pcvr-index-release ({ControllerProfiles.IndexReleaseValue:F2}, hybrid only)", L, (f, i) => Set(f, "Grip", i < 2 ? 1f : i < 4 ? dz + 0.05f : (dz + ControllerProfiles.IndexReleaseValue) * 0.5f) & Set(f, "GripForce", 0f), 6,
+                                i => i < 4 && !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "dropped above the threshold" : i >= 4 && I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "still held below the threshold" : null, "-");
+                            yield return Run(k, "value (default): force plays no part (value 0.1 with force 0.8 does not grab)", L, (f, i) => Set(f, "Grip", 0.1f) & Set(f, "GripForce", 0.8f), 3,
+                                i => I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "Grip on from force" : null, "-");
+                            yield return Run(k, "value (default): a fast swing changes nothing (2 m/s: held while the value stays 1 with the squeeze let go, released when the hand opens)", L, (f, i) => { f.vectors3["DeviceVelocity"] = new Vector3(0f, 0f, 2f); return Set(f, "Grip", i < 4 ? 1f : 0.2f) & Set(f, "GripForce", i < 2 ? 0.8f : 0f); }, 6,
+                                i => i < 4 && !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "dropped in the swing with the hand still closed" : i >= 4 && I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "still held after the hand opened" : null, "-");
+                        }
+                        else Log(k, "value (default) cases", "FAIL", "cannot pin the grip mode (ControllerProfiles.indexGripMode not found)");
+
+                        // force (-pcvr-index-grip force): the game's grip is the force
+                        if (SetIndexGripMode("force"))
+                        {
+                            yield return Run(k, "force (-pcvr-index-grip force): a closed hand without force does not grab (value 1, force 0)", L, (f, i) => Set(f, "Grip", 1f) & Set(f, "GripForce", 0f), 3,
+                                i => I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "Grip on without force" : null, "-");
+                            yield return Run(k, "force (-pcvr-index-grip force): a squeeze past the threshold grabs, easing off below it drops (0.8, then 0.3)", L, (f, i) => Set(f, "Grip", 1f) & Set(f, "GripForce", i < 2 ? 0.8f : 0.3f), 4,
+                                i => i < 2 && !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "no Grip at force 0.8" : i >= 2 && I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "still held at force 0.3" : null, "-");
+                        }
+
+                        // hybrid (-pcvr-index-grip hybrid, the default before 0.2.14): the cases below, unchanged
+                        if (!SetIndexGripMode("hybrid")) Log(k, "hybrid cases", "FAIL", "cannot pin the grip mode (ControllerProfiles.indexGripMode not found)");
                         // holding the Index naturally (curl -> squeeze value 1, no force) must not grab; opening the hand releases
-                        yield return Run(k, "rest grip does not grab (squeeze value 1, force 0)", L, (f, i) => Set(f, "Grip", 1f) & Set(f, "GripForce", 0f), 3,
+                        yield return Run(k, "hybrid: rest grip does not grab (squeeze value 1, force 0)", L, (f, i) => Set(f, "Grip", 1f) & Set(f, "GripForce", 0f), 3,
                             i => I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "Grip on without force" : null, "-");
-                        yield return Run(k, "grab holds without force, opening releases", L, (f, i) => i == 0 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : i < 4 ? Set(f, "Grip", 0.9f) & Set(f, "GripForce", 0f) : Set(f, "Grip", 0.1f) & Set(f, "GripForce", 0f), 6,
+                        yield return Run(k, "hybrid: grab holds without force, opening releases", L, (f, i) => i == 0 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : i < 4 ? Set(f, "Grip", 0.9f) & Set(f, "GripForce", 0f) : Set(f, "Grip", 0.1f) & Set(f, "GripForce", 0f), 6,
                             i => i < 4 && !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "dropped while the hand stayed closed" : i >= 4 && I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "still held after opening" : null, "-");
                     }
                     if (k == "index")
                     {
                         // the rule follows SteamVR's own "Grab" input mode (ControllerProfiles.IndexGrip)
-                        yield return Run(k, "a light squeeze grabs (force 0.2)", L, (f, i) => Set(f, "Grip", 1f) & Set(f, "GripForce", 0.2f), 2,
+                        yield return Run(k, "hybrid: a light squeeze grabs (force 0.2)", L, (f, i) => Set(f, "Grip", 1f) & Set(f, "GripForce", 0.2f), 2,
                             i => !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "no Grip at force 0.2" : null, "-");
                         // lifting fingers lowers the capacitive value; how far one finger takes it on real hardware is not
                         // documented, so the hold is tested down to just above the release value
-                        yield return Run(k, "lifted fingers keep the hold (value 1 -> 0.7 -> 0.4, no force)", L, (f, i) => i == 0 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : Set(f, "Grip", i < 3 ? 0.7f : 0.4f) & Set(f, "GripForce", 0f), 6,
+                        yield return Run(k, "hybrid: lifted fingers keep the hold (value 1 -> 0.7 -> 0.4, no force)", L, (f, i) => i == 0 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : Set(f, "Grip", i < 3 ? 0.7f : 0.4f) & Set(f, "GripForce", 0f), 6,
                             i => !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "dropped with the hand still on the handle" : null, "-");
-                        yield return Run(k, "a little force keeps the hold with the capacitive value gone (value 0.1, force 0.08)", L, (f, i) => i == 0 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : Set(f, "Grip", 0.1f) & Set(f, "GripForce", 0.08f), 4,
+                        yield return Run(k, "hybrid: a little force keeps the hold with the capacitive value gone (value 0.1, force 0.08)", L, (f, i) => i == 0 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : Set(f, "Grip", 0.1f) & Set(f, "GripForce", 0.08f), 4,
                             i => !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "dropped while still squeezed" : null, "-");
-                        yield return Run(k, "relaxing the squeeze with a slow hand keeps the hold (0.3 m/s)", L, (f, i) => { f.vectors3["DeviceVelocity"] = new Vector3(0f, 0f, 0.3f); return i == 0 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : Set(f, "Grip", 1f) & Set(f, "GripForce", 0f); }, 4,
+                        yield return Run(k, "hybrid: relaxing the squeeze with a slow hand keeps the hold (0.3 m/s)", L, (f, i) => { f.vectors3["DeviceVelocity"] = new Vector3(0f, 0f, 0.3f); return i == 0 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : Set(f, "Grip", 1f) & Set(f, "GripForce", 0f); }, 4,
                             i => !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "dropped" : null, "-");
-                        yield return Run(k, "letting go in a swing releases at once (2 m/s, value still 1)", L, (f, i) => { f.vectors3["DeviceVelocity"] = new Vector3(0f, 0f, 2f); return i < 2 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : Set(f, "Grip", 1f) & Set(f, "GripForce", 0f); }, 4,
+                        yield return Run(k, "hybrid: letting go in a swing releases at once (2 m/s, value still 1)", L, (f, i) => { f.vectors3["DeviceVelocity"] = new Vector3(0f, 0f, 2f); return i < 2 ? Set(f, "Grip", 1f) & Set(f, "GripForce", 0.8f) : Set(f, "Grip", 1f) & Set(f, "GripForce", 0f); }, 4,
                             i => i < 2 && !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "not held while squeezed in the swing" : i >= 2 && I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "still held after letting go in the swing" : null, "-");
-                        yield return Run(k, "a fast hand with the squeeze kept does not drop (2 m/s, force 0.3)", L, (f, i) => { f.vectors3["DeviceVelocity"] = new Vector3(0f, 0f, 2f); return Set(f, "Grip", 1f) & Set(f, "GripForce", i == 0 ? 0.8f : 0.3f); }, 4,
+                        yield return Run(k, "hybrid: a fast hand with the squeeze kept does not drop (2 m/s, force 0.3)", L, (f, i) => { f.vectors3["DeviceVelocity"] = new Vector3(0f, 0f, 2f); return Set(f, "Grip", 1f) & Set(f, "GripForce", i == 0 ? 0.8f : 0.3f); }, 4,
                             i => !I.GetButton(Footlong.Input.XRKeyCode.Grip, L) ? "dropped while squeezed" : null, "-");
+                        SetIndexGripMode(null);   // back to this run's own mode
                     }
                     if (k == "vive")
                     {
@@ -374,6 +427,7 @@ namespace PortTest
                 ControllerProfiles.TestSource = null;
                 ControllerProfiles.DeltaTime = null;
                 ControllerProfiles.ResetState();
+                SetIndexGripMode(null);
             }
 
             yield return SenseThumbChecks();

@@ -1,11 +1,14 @@
-// The Mods page of RETUBED.exe's window (Retubed.cs shows it in place of its other pages, at the window's own size).
+// The Mods page of RETUBED.exe's window (Retubed.cs shows it in place of its other pages, at the window's own size),
+// and the Settings view of a BepInEx plugin (SettingsView, at the end: shown in place of the Mods page).
 // One list of every mod, BepInEx plugins and Quest mods, as recomp/release/gui.py `mods list` gives it ("items"):
 //   a row      [x] Name  v1.2.3                     short state      [BepInEx]
 //              the box turns the mod on or off; the state says what stands in its way ("made for another game
 //              version", "missing dependency X", ...), in amber when it is a problem
 //   below      the selected mod: what it is, who made it, its size and install date, its problems or description
 //   buttons    Install... (several files at once), Uninstall (the selected mod, asked first), Open the mods folder, Back
-//   at the top the master switch, "Mods on": off starts the game without any mod and keeps them all installed
+//   at the top the master switch, "Mods on": off starts the game without any mod and keeps them all installed; while
+//              mods are on, the "Console window" box left of it (BepInEx's console, BepInEx.cfg; on by default)
+//   Settings   a small button beside the selected BepInEx plugin: its settings file in a view of its own
 // It changes nothing itself: it says what was asked (the Action fields) and Retubed.cs runs gui.py, then calls Fill
 // with the result. While a command runs, Busy(true) greys it out; anything long happens on the window's progress page.
 using System;
@@ -13,6 +16,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 // Every text of the mod manager that the window itself shows: the Mods page (ModsView.cs) and the mod pages and messages
@@ -29,6 +35,10 @@ internal static class ModsText
     // ---- the Mods page
     public const string Title = "Mods";                                      // the page's title, top left
     public const string Switch = "Mods on";                                  // the master switch, top right
+    public const string ConsoleBox = "Console window";                        // the box left of it, while mods are on
+    public const string ConsoleTip = "Shows the BepInEx log in its own window while the game runs.";  // its tooltip
+    public const string Settings = "Settings";                               // small button beside the selected BepInEx plugin
+    public const string SettingsTip = "Change this mod's settings.";         // its tooltip
     public const string Empty = "No mods installed. Press Install... or drop BepInEx plugins and Quest mods here.\n\nMods are unsupported. Turn mods off and check again before you report a problem.";  // the empty list
     public const string TagBepInEx = "BepInEx";                              // the small label at the right of a BepInEx row
     public const string TagQuest = "Quest";                                  // the small label at the right of a Quest row
@@ -59,6 +69,16 @@ internal static class ModsText
     public const string SummaryRefusedOne = " 1 file was not installed. Point here for why.";      // added to the three above
     public const string SummaryRefused = " {0} files were not installed. Point here for why.";     // the same; {0}: how many
     public const string NoSuchMod = "No mod with the ID {0}.";               // scripted tests only; {0}: the ID
+
+    // ---- a plugin's settings (the Settings view; its sentences, like "Start the game once...", are in modman.py TEXT)
+    public const string SettingsTitle = "Settings";                          // the view's title, top left
+    public const string Save = "Save";                                       // its buttons
+    public const string Defaults = "Defaults";
+    public const string DefaultsTip = "Set every value to its default. Nothing is saved until you press Save.";  // tooltip of Defaults
+    public const string DefaultValue = "Default: {0}";                       // tooltip of a setting's name; {0}: its default value
+    public const string DefaultEmpty = "Default: empty";                     // the same, when the default is empty
+    public const string Browse = "Browse...";                                // button beside a folder setting
+    public const string BrowseTitle = "Choose the folder for {0}.";          // the folder window's text; {0}: the setting
 
     // ---- turning mods on (the progress page, and its message when it did not work)
     public const string OnTitle = "Turning mods on";                         // progress page headline
@@ -138,19 +158,21 @@ internal sealed class ModsView : Panel
     readonly float scale;
     readonly Label title, empty, detailHead, status;
     readonly RichTextBox details;               // below the list: every line about the selected mod, scrolling when long
-    readonly CheckBox master;
+    readonly CheckBox master, consoleBox;
     readonly Panel frame;
     readonly ListBox list;
-    readonly Button install, uninstall, open, back, up, down;
+    readonly Button install, uninstall, open, back, up, down, settingsButton;
     readonly Label orderLine;
     readonly FlowLayoutPanel optionsPanel;
     readonly Font nameFont, smallFont, tagFont;
     readonly List<ModItem> items = new List<ModItem>();
     readonly ToolTip tip = new ToolTip { InitialDelay = 300, AutoPopDelay = 30000 };
-    bool settling, busy, on, questAvailable = true;
+    bool settling, busy, on, questAvailable = true, consoleKnown, consoleOn;
 
     public Action<string, bool> Toggle;          // a row's box: the mod's id, on or off
     public Action<bool> Switch;                  // the master switch
+    public Action<bool> ConsoleWindow;           // the Console window box (BepInEx.cfg, [Logging.Console] Enabled)
+    public Action<string> Settings;              // a BepInEx plugin's id: its Settings view
     public Action InstallFiles, OpenFolder, Back;
     public Action<string> Uninstall;             // the selected mod's id (Retubed.cs asks first)
     public Action Selected;                      // tests: a picture of what selecting shows
@@ -177,6 +199,18 @@ internal sealed class ModsView : Panel
         master.FlatAppearance.MouseOverBackColor = Panel_;
         master.CheckedChanged += (s, e) => { if (!settling && Switch != null) Switch(master.Checked); };
         Controls.Add(master);
+        // BepInEx's console window, left of the switch while mods are on (on by default, as BepInEx games ship it)
+        consoleBox = new CheckBox
+        {
+            Text = ModsText.ConsoleBox, Font = new Font("Segoe UI", 9f), ForeColor = Soft, BackColor = Bg, AutoSize = true,
+            Cursor = Cursors.Hand, FlatStyle = FlatStyle.Flat, Visible = false,
+        };
+        consoleBox.FlatAppearance.BorderColor = Edge;
+        consoleBox.FlatAppearance.CheckedBackColor = Panel_;
+        consoleBox.FlatAppearance.MouseOverBackColor = Panel_;
+        consoleBox.CheckedChanged += (s, e) => { if (!settling && !busy && ConsoleWindow != null) ConsoleWindow(consoleBox.Checked); };
+        tip.SetToolTip(consoleBox, ModsText.ConsoleTip);
+        Controls.Add(consoleBox);
 
         // the list: a thin frame around an owner-drawn list box (rows with a box, the name, version, state and kind)
         frame = new Panel { BackColor = Edge, Bounds = new Rectangle(S(Left_), S(62), S(Wide), S(RowH * 6 + 2)), Padding = new Padding(1) };
@@ -222,8 +256,14 @@ internal sealed class ModsView : Panel
         // options, then the buttons
         detailHead = Text_("", smallFont, Dim, Left_ + 1, 226, Wide, 18);
         detailHead.AutoEllipsis = true;
-        up = SmallButton(ModsText.MoveUp, Left_ + Wide - 114, () => { ModItem it = Current; if (it != null && MoveMod != null) MoveMod(it.Id, "up"); });
-        down = SmallButton(ModsText.MoveDown, Left_ + Wide - 56, () => { ModItem it = Current; if (it != null && MoveMod != null) MoveMod(it.Id, "down"); });
+        up = SmallButton(ModsText.MoveUp, Left_ + Wide - 114, ModsText.MoveTip, () => { ModItem it = Current; if (it != null && MoveMod != null) MoveMod(it.Id, "up"); });
+        down = SmallButton(ModsText.MoveDown, Left_ + Wide - 56, ModsText.MoveTip, () => { ModItem it = Current; if (it != null && MoveMod != null) MoveMod(it.Id, "down"); });
+        // a BepInEx plugin's settings: in the same place, as wide as its word needs
+        settingsButton = SmallButton(ModsText.Settings, Left_ + Wide - 56, ModsText.SettingsTip, () => { ModItem it = Current; if (it != null && Settings != null) Settings(it.Id); });
+        settingsButton.Width = Math.Max(S(54), TextRenderer.MeasureText(ModsText.Settings, smallFont).Width + S(18));
+        settingsButton.Left = S(Left_ + Wide) - settingsButton.Width;
+        // "Settings" has a letter that hangs below the line, which the arrows' height cuts off
+        settingsButton.Top = S(222); settingsButton.Height = S(25); settingsButton.Padding = new Padding(0, 0, 0, S(2));
         orderLine = Text_(ModsText.OrderRule, smallFont, Dim, Left_ + 1, 248, Wide, 32);
         details = new RichTextBox
         {
@@ -263,7 +303,7 @@ internal sealed class ModsView : Panel
         return l;
     }
 
-    Button SmallButton(string text, int x, Action act)
+    Button SmallButton(string text, int x, string tipText, Action act)
     {
         var b = new Button
         {
@@ -274,7 +314,7 @@ internal sealed class ModsView : Panel
         b.FlatAppearance.MouseOverBackColor = Color.FromArgb(76, 76, 76);
         b.FlatAppearance.MouseDownBackColor = Color.FromArgb(50, 50, 50);
         b.Click += (s, e) => { if (!busy) act(); };
-        tip.SetToolTip(b, ModsText.MoveTip);
+        tip.SetToolTip(b, tipText);
         Controls.Add(b);
         return b;
     }
@@ -323,7 +363,13 @@ internal sealed class ModsView : Panel
     {
         if (res == null) return;
         IDictionary m = res.Contains("mods") ? res["mods"] as IDictionary : null;
-        if (m != null) { on = Get(m, "on", false); questAvailable = Get(m, "quest_available", true); }
+        if (m != null)
+        {
+            on = Get(m, "on", false);
+            questAvailable = Get(m, "quest_available", true);
+            consoleKnown = m.Contains("console") && m["console"] is bool;
+            consoleOn = consoleKnown && (bool)m["console"];
+        }
         var list_ = res.Contains("items") ? res["items"] as IEnumerable : null;
         if (list_ == null) { Show_(); return; }
         string keep = select ?? (Current != null ? Current.Id : null);
@@ -367,6 +413,10 @@ internal sealed class ModsView : Panel
         settling = true;
         master.Checked = on;
         master.Left = S(Left_ + Wide) - master.PreferredSize.Width;
+        consoleBox.Checked = consoleOn;
+        consoleBox.Visible = on && consoleKnown;
+        consoleBox.Left = master.Left - S(18) - consoleBox.PreferredSize.Width;
+        consoleBox.Top = master.Top + (master.PreferredSize.Height - consoleBox.PreferredSize.Height) / 2;
         list.BeginUpdate();
         list.Items.Clear();
         foreach (ModItem it in items) list.Items.Add(it.Name);
@@ -414,11 +464,12 @@ internal sealed class ModsView : Panel
 
     void Enable()
     {
-        list.Enabled = master.Enabled = install.Enabled = open.Enabled = back.Enabled = !busy;
+        list.Enabled = master.Enabled = consoleBox.Enabled = install.Enabled = open.Enabled = back.Enabled = !busy;
         uninstall.Enabled = !busy && Current != null;
         ModItem it = Current;
         up.Enabled = !busy && it != null && it.CanUp;
         down.Enabled = !busy && it != null && it.CanDown;
+        settingsButton.Enabled = !busy && it != null;
         optionsPanel.Enabled = !busy;
     }
 
@@ -434,8 +485,10 @@ internal sealed class ModsView : Panel
         ModItem it = Current;
         bool quest = it != null && it.Kind == "quest" && items.FindAll(i => i.Kind == "quest").Count > 1;
         bool opts = it != null && it.Options.Count > 0;
+        bool plugin = it != null && it.Kind == "bepinex" && it.Type == "plugin";
         orderLine.Visible = up.Visible = down.Visible = quest;
-        detailHead.Width = S(quest ? Wide - 124 : Wide);
+        settingsButton.Visible = plugin;
+        detailHead.Width = quest ? S(Wide - 124) : plugin ? S(Wide - 10) - settingsButton.Width : S(Wide);
         int top = quest ? 282 : 248, bottom = opts ? 320 : 350;
         details.Bounds = new Rectangle(S(Left_ + 1), S(top), S(Wide - 1), S(bottom - top));
         optionsPanel.Visible = opts;
@@ -552,5 +605,416 @@ internal sealed class ModsView : Panel
         int nw = Math.Min(TextRenderer.MeasureText(it.Name, nameFont).Width, Math.Max(S(40), right - x - vw - S(6)));
         TextRenderer.DrawText(g, it.Name, nameFont, new Rectangle(x, r.Y, nw, r.Height), it.Enabled ? Ink : Dim, flags);
         TextRenderer.DrawText(g, ver, smallFont, new Rectangle(x + nw + S(4), r.Y, Math.Max(0, right - x - nw - S(4)), r.Height), Dim, flags);
+    }
+}
+
+// one setting of a plugin, as gui.py `mods settings ID` gives it, with the editor the view made for it
+internal sealed class PluginSetting
+{
+    public string Ref = "", Section = "", Key = "", Kind = "", Value = "", Default, Description = "", Low = "", High = "";
+    public bool ReadOnly;
+    public List<string> Choices = new List<string>();
+    public Control Editor;                       // CheckBox, ComboBox, or TextBox
+    public string Initial = "";                  // the editor's value as shown: only what differs from it is saved
+}
+
+// a label that wraps like a text box (a long word breaks too), so nothing of a mod's text is cut off
+internal sealed class WrapLabel : Control
+{
+    public const TextFormatFlags Flags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
+
+    public WrapLabel()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        TabStop = false;
+    }
+
+    public static int Measure(string text, Font font, int width)
+    {
+        return TextRenderer.MeasureText(text.Length > 0 ? text : " ", font, new Size(Math.Max(1, width), int.MaxValue), Flags).Height;
+    }
+
+    public bool Center;                          // each line centered
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(BackColor);
+        TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor, BackColor, Center ? Flags | TextFormatFlags.HorizontalCenter : Flags);
+    }
+}
+
+// The Settings view of a BepInEx plugin (its BepInEx\config\<GUID>.cfg; gui.py reads and writes it, see modman.py
+// settings): every setting with its name, its description below, and an editor at the right (a box for true or false,
+// a list for a set of values, a text box otherwise, with Browse... for a folder). Save sends what changed; Cancel goes
+// back without a change; Defaults puts each default in its editor (saved only with Save). Retubed.cs shows it in place
+// of the Mods page, at the same size; the settings scroll when there are more than fit.
+internal sealed class SettingsView : Panel
+{
+    static readonly Color Bg = Color.FromArgb(43, 43, 43), Panel_ = Color.FromArgb(60, 60, 60), Edge = Color.FromArgb(98, 98, 98);
+    static readonly Color Ink = Color.FromArgb(236, 236, 236), Soft = Color.FromArgb(206, 206, 206), Dim = Color.FromArgb(150, 150, 150);
+    static readonly Color ListBg = Color.FromArgb(34, 34, 34), Amber = Color.FromArgb(240, 180, 70);
+    static readonly Color Accent = Color.FromArgb(228, 228, 228), AccentOver = Color.White, OnAccent = Color.FromArgb(30, 30, 30);
+    const int Left_ = 32, Wide = 560 - 2 * Left_, NameW = 180;
+
+    readonly float scale;
+    readonly Label title, sub, status;
+    readonly WrapLabel message;
+    readonly Panel frame, body;
+    readonly Button save, cancel, defaults;
+    readonly Font nameFont, textFont, smallFont, sectionFont;
+    readonly ToolTip tip = new ToolTip { InitialDelay = 300, AutoPopDelay = 30000 };
+    readonly List<PluginSetting> entries = new List<PluginSetting>();
+    bool busy, canSave;
+    string note = "", more = "";
+
+    public string Id = "", ModName = "";
+    public Action<string, List<string[]>> SaveChanges;     // the plugin's id, [ref, value] of each value that changed
+    public Action Cancel;
+
+    public SettingsView(float scale)
+    {
+        this.scale = scale;
+        BackColor = Bg;
+        ForeColor = Ink;
+        nameFont = new Font("Segoe UI", 9.5f);
+        textFont = new Font("Segoe UI", 9f);
+        smallFont = new Font("Segoe UI", 8.5f);
+        sectionFont = new Font("Segoe UI Semibold", 9f);
+
+        title = Text_(ModsText.SettingsTitle, new Font("Segoe UI Semibold", 20f), Ink, Left_, 14, Wide, 42);
+        sub = Text_("", new Font("Segoe UI", 9f), Dim, Left_ + 1, 54, Wide, 18);
+        sub.AutoEllipsis = true;
+        frame = new Panel { BackColor = Edge, Bounds = new Rectangle(S(Left_), S(76), S(Wide), S(270)), Padding = new Padding(1) };
+        body = new Panel { BackColor = ListBg, Dock = DockStyle.Fill, AutoScroll = true };
+        frame.Controls.Add(body);
+        message = new WrapLabel { Font = new Font("Segoe UI", 9.5f), ForeColor = Dim, BackColor = ListBg, Visible = false, Center = true };
+        Controls.Add(frame);
+
+        int x = S(Left_);
+        save = MakeButton(ModsText.Save, true, ref x, DoSave);
+        cancel = MakeButton(ModsText.Cancel, false, ref x, DoCancel);
+        defaults = MakeButton(ModsText.Defaults, false, ref x, DoDefaults);
+        tip.SetToolTip(defaults, ModsText.DefaultsTip);
+        status = Text_("", new Font("Segoe UI", 9f), Dim, Left_ + 1, 402, Wide, 20);
+        status.AutoEllipsis = true;
+    }
+
+    int S(float v) { return (int)Math.Round(v * scale); }
+
+    Label Text_(string text, Font font, Color color, int x, int y, int w, int h)
+    {
+        var l = new Label
+        {
+            Text = text, Font = font, ForeColor = color, BackColor = Bg, AutoSize = false, UseMnemonic = false,
+            Bounds = new Rectangle(S(x), S(y), S(w), S(h)),
+        };
+        Controls.Add(l);
+        return l;
+    }
+
+    Button MakeButton(string text, bool primary, ref int x, Action act)
+    {
+        var b = new Button
+        {
+            Text = text, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI Semibold", 10f), Height = S(38), Top = S(356),
+            Cursor = Cursors.Hand, UseVisualStyleBackColor = false, BackColor = primary ? Accent : Panel_, ForeColor = primary ? OnAccent : Ink,
+        };
+        b.Width = Math.Max(S(84), TextRenderer.MeasureText(text, b.Font).Width + S(22));
+        b.Left = x;
+        x += b.Width + S(8);
+        b.FlatAppearance.BorderSize = primary ? 0 : 1;
+        b.FlatAppearance.BorderColor = Edge;
+        b.FlatAppearance.MouseOverBackColor = primary ? AccentOver : Color.FromArgb(76, 76, 76);
+        b.FlatAppearance.MouseDownBackColor = primary ? Accent : Color.FromArgb(50, 50, 50);
+        b.Click += (s, e) => { if (!busy) act(); };
+        Controls.Add(b);
+        return b;
+    }
+
+    static T Get<T>(IDictionary d, string key, T fallback)
+    {
+        if (d == null || !d.Contains(key) || d[key] == null) return fallback;
+        try { return (T)Convert.ChangeType(d[key], typeof(T)); } catch (Exception) { return fallback; }
+    }
+
+    public bool IsBusy { get { return busy; } }
+
+    // gui.py mods settings ID: its "settings" block
+    public void Fill(IDictionary s)
+    {
+        entries.Clear();
+        Id = Get(s, "id", "");
+        ModName = Get(s, "name", "");
+        string version = Get(s, "version", "");
+        sub.Text = ModName + (version.Length > 0 ? "  " + string.Format(ModsText.Version, version) : "");
+        tip.SetToolTip(sub, Get(s, "file", ""));
+        canSave = Get(s, "can_save", false);
+        note = Get(s, "note", "");
+        more = Get(s, "more", "");
+        var list = s != null && s.Contains("entries") ? s["entries"] as IEnumerable : null;
+        if (list != null)
+            foreach (object o in list)
+            {
+                var d = o as IDictionary;
+                if (d == null) continue;
+                var p = new PluginSetting
+                {
+                    Ref = Get(d, "ref", ""), Section = Get(d, "section", ""), Key = Get(d, "key", ""), Kind = Get(d, "kind", "text"),
+                    Value = Get(d, "value", ""), Default = d.Contains("default") && d["default"] != null ? d["default"].ToString() : null,
+                    Description = Get(d, "description", ""), Low = Get(d, "low", ""), High = Get(d, "high", ""),
+                    ReadOnly = Get(d, "readonly", false),
+                };
+                var ch = d.Contains("choices") ? d["choices"] as IEnumerable : null;
+                if (ch != null && !(d["choices"] is string)) foreach (object c in ch) if (c != null) p.Choices.Add(c.ToString());
+                entries.Add(p);
+            }
+        string msg = Get(s, "message", "");
+        message.Text = msg;
+        message.Visible = entries.Count == 0;
+        // nothing to change: one button, Back (Save and Defaults would do nothing)
+        save.Visible = defaults.Visible = entries.Count > 0;
+        cancel.Text = entries.Count > 0 ? ModsText.Cancel : ModsText.Back;
+        cancel.Width = Math.Max(S(84), TextRenderer.MeasureText(cancel.Text, cancel.Font).Width + S(22));
+        cancel.Left = entries.Count > 0 ? save.Right + S(8) : save.Left;
+        defaults.Left = cancel.Right + S(8);
+        Build();
+        Say(note, false);
+        busy = false;
+        Enable();
+    }
+
+    void Enable()
+    {
+        save.Enabled = !busy && canSave;
+        save.BackColor = save.Enabled ? Accent : Panel_;           // a Save that cannot be pressed does not look like one
+        defaults.Enabled = !busy && canSave && entries.Exists(p => p.Default != null && !p.ReadOnly);
+        cancel.Enabled = !busy;
+        body.Enabled = !busy;
+    }
+
+    public void Busy(bool now)
+    {
+        busy = now;
+        Enable();
+    }
+
+    // the line under the buttons: a note, or why Save did not work (amber)
+    public void Say(string text, bool problem)
+    {
+        status.Text = text ?? "";
+        status.ForeColor = problem ? Amber : Dim;
+        tip.SetToolTip(status, text ?? "");
+    }
+
+    // ------------------------------------------------------------------------------------------------ the rows
+    void Build()
+    {
+        body.SuspendLayout();
+        body.AutoScrollPosition = new Point(0, 0);
+        var old = new List<Control>();
+        foreach (Control c in body.Controls) if (c != message) old.Add(c);
+        body.Controls.Clear();
+        foreach (Control c in old) c.Dispose();
+        // the message, when there is no list: in the middle of the frame, wrapped
+        body.Controls.Add(message);
+        int mw = frame.Width - S(48), mh = WrapLabel.Measure(message.Text, message.Font, mw);
+        message.Bounds = new Rectangle(S(24), Math.Max(S(8), (frame.Height - mh) / 2), mw, mh);
+        int inner = frame.Width - 2 - SystemInformation.VerticalScrollBarWidth;
+        int pad = S(12), nameW = S(NameW), edX = pad + nameW + S(12), edW = inner - edX - pad, y = S(10);
+        string section = null;
+        foreach (PluginSetting p in entries)
+        {
+            if (p.Section != section)
+            {
+                section = p.Section;
+                if (section.Length > 0)
+                {
+                    if (y > S(10)) y += S(4);
+                    y += Wrap(section, sectionFont, Dim, pad, y, inner - 2 * pad).Height + S(8);
+                }
+            }
+            var name = Wrap(p.Key, nameFont, ReadOnlyColor(p, Ink), pad, y + S(3), nameW);
+            tip.SetToolTip(name, p.Default == null ? "" : p.Default.Length == 0 ? ModsText.DefaultEmpty : string.Format(ModsText.DefaultValue, p.Default));
+            Control ed = Editor(p, edX, y, edW);
+            y = Math.Max(name.Bottom, ed.Bottom) + S(4);
+            if (p.Description.Length > 0) y = Wrap(p.Description, smallFont, Dim, pad, y, inner - 2 * pad).Bottom;
+            y += S(14);
+        }
+        if (more.Length > 0) y = Wrap(more, smallFont, Dim, pad, y, inner - 2 * pad).Bottom + S(10);
+        if (entries.Count > 0) body.Controls.Add(new Panel { Bounds = new Rectangle(0, y, 1, 1), BackColor = ListBg });   // room below the last
+        body.ResumeLayout();
+    }
+
+    static Color ReadOnlyColor(PluginSetting p, Color c) { return p.ReadOnly ? Dim : c; }
+
+    WrapLabel Wrap(string text, Font font, Color color, int x, int y, int w)
+    {
+        var l = new WrapLabel { Text = text, Font = font, ForeColor = color, BackColor = ListBg };
+        l.Bounds = new Rectangle(x, y, w, WrapLabel.Measure(text, font, w));
+        body.Controls.Add(l);
+        return l;
+    }
+
+    Control Editor(PluginSetting p, int x, int y, int w)
+    {
+        Control ed;
+        if (p.Kind == "bool")
+        {
+            var box = new CheckBox
+            {
+                Checked = p.Value == "true", AutoSize = true, BackColor = ListBg, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+                Location = new Point(x, y + S(4)), Enabled = !p.ReadOnly,
+            };
+            box.FlatAppearance.BorderColor = Edge;
+            box.FlatAppearance.CheckedBackColor = Panel_;
+            box.FlatAppearance.MouseOverBackColor = Panel_;
+            ed = box;
+        }
+        else if (p.Kind == "choice" && p.Choices.Count > 0)
+        {
+            var combo = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Panel_, ForeColor = Ink,
+                Font = textFont, Location = new Point(x, y), Width = w, Enabled = !p.ReadOnly, MaxDropDownItems = 12,
+            };
+            foreach (string c in p.Choices) combo.Items.Add(c);
+            combo.SelectedIndex = Math.Max(0, p.Choices.FindIndex(c => string.Equals(c, p.Value, StringComparison.OrdinalIgnoreCase)));
+            // the wheel scrolls the settings, not the value, unless the list is open
+            combo.MouseWheel += (s, e) =>
+            {
+                if (combo.DroppedDown) return;
+                var he = e as HandledMouseEventArgs;
+                if (he != null) he.Handled = true;
+                body.AutoScrollPosition = new Point(0, Math.Max(0, -body.AutoScrollPosition.Y - e.Delta));
+            };
+            ed = combo;
+        }
+        else
+        {
+            int browseW = 0;
+            if (p.Kind == "folder" && !p.ReadOnly)
+            {
+                var b = new Button
+                {
+                    Text = ModsText.Browse, FlatStyle = FlatStyle.Flat, Font = smallFont, Cursor = Cursors.Hand, UseVisualStyleBackColor = false,
+                    BackColor = Panel_, ForeColor = Ink, Height = S(24),
+                };
+                b.Width = TextRenderer.MeasureText(ModsText.Browse, smallFont).Width + S(18);
+                b.FlatAppearance.BorderColor = Edge;
+                b.FlatAppearance.MouseOverBackColor = Color.FromArgb(76, 76, 76);
+                b.FlatAppearance.MouseDownBackColor = Color.FromArgb(50, 50, 50);
+                b.Location = new Point(x + w - b.Width, y);
+                b.Click += (s, e) => { if (!busy) Browse(p); };
+                body.Controls.Add(b);
+                browseW = b.Width + S(6);
+            }
+            var text = new TextBox
+            {
+                Text = p.Value, BorderStyle = BorderStyle.FixedSingle, BackColor = Panel_, ForeColor = ReadOnlyColor(p, Ink), Font = textFont,
+                Location = new Point(x, y), Width = w - browseW, ReadOnly = p.ReadOnly, MaxLength = 100000,
+            };
+            if ((p.Kind == "int" || p.Kind == "number") && !p.ReadOnly)
+            {
+                // a number that BepInEx would not take is amber (Save says why)
+                text.ForeColor = NumberOk(p, text.Text) ? Ink : Amber;
+                text.TextChanged += (s, e) => text.ForeColor = NumberOk(p, text.Text) ? Ink : Amber;
+            }
+            ed = text;
+        }
+        body.Controls.Add(ed);
+        p.Editor = ed;
+        p.Initial = ValueOf(p);
+        return ed;
+    }
+
+    static bool NumberOk(PluginSetting p, string s)
+    {
+        s = s.Trim();
+        double v;
+        if (p.Kind == "int" ? !Regex.IsMatch(s, @"^[+-]?\d+$") : false) return false;
+        if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v)) return false;
+        double lo, hi;
+        if (double.TryParse(p.Low, NumberStyles.Float, CultureInfo.InvariantCulture, out lo) && v < lo) return false;
+        if (double.TryParse(p.High, NumberStyles.Float, CultureInfo.InvariantCulture, out hi) && v > hi) return false;
+        return true;
+    }
+
+    static string ValueOf(PluginSetting p)
+    {
+        var box = p.Editor as CheckBox;
+        if (box != null) return box.Checked ? "true" : "false";
+        var combo = p.Editor as ComboBox;
+        if (combo != null) return combo.SelectedItem == null ? "" : combo.SelectedItem.ToString();
+        return p.Editor == null ? p.Value : p.Editor.Text;
+    }
+
+    static void Put(PluginSetting p, string value)
+    {
+        var box = p.Editor as CheckBox;
+        var combo = p.Editor as ComboBox;
+        if (box != null) box.Checked = string.Equals(value.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+        else if (combo != null)
+        {
+            int i = p.Choices.FindIndex(c => string.Equals(c, value.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) combo.SelectedIndex = i;
+        }
+        else if (p.Editor != null) p.Editor.Text = value;
+    }
+
+    void Browse(PluginSetting p)
+    {
+        using (var d = new FolderBrowserDialog { Description = string.Format(ModsText.BrowseTitle, p.Key), ShowNewFolderButton = false })
+        {
+            string now = ValueOf(p).Trim();
+            try { if (now.Length > 0 && Directory.Exists(now)) d.SelectedPath = now; } catch (Exception) { }
+            if (d.ShowDialog(FindForm()) == DialogResult.OK) Put(p, d.SelectedPath);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ the buttons
+    void DoSave()
+    {
+        if (busy || !canSave || SaveChanges == null) return;
+        var changed = new List<string[]>();
+        foreach (PluginSetting p in entries)
+        {
+            if (p.ReadOnly || p.Editor == null) continue;
+            string v = ValueOf(p);
+            if (v != p.Initial) changed.Add(new[] { p.Ref, v });
+        }
+        SaveChanges(Id, changed);
+    }
+
+    void DoCancel()
+    {
+        if (!busy && Cancel != null) Cancel();
+    }
+
+    void DoDefaults()
+    {
+        if (busy || !canSave) return;
+        foreach (PluginSetting p in entries)
+            if (p.Default != null && !p.ReadOnly) Put(p, p.Default);
+    }
+
+    // tests (Retubed.cs --auto): set=KEY=VALUE (or SECTION/KEY=VALUE), defaults, save, cancel -> true when taken; the
+    // setting that was set is scrolled into view
+    public bool Auto(string t)
+    {
+        if (t == "save") { DoSave(); return true; }
+        if (t == "cancel") { DoCancel(); return true; }
+        if (t == "defaults") { DoDefaults(); return true; }
+        if (!t.StartsWith("set=")) return false;
+        string rest = t.Substring(4);
+        int eq = rest.IndexOf('=');
+        if (eq < 0) return false;
+        string key = rest.Substring(0, eq), value = rest.Substring(eq + 1);
+        PluginSetting p = entries.Find(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase))
+                          ?? entries.Find(e => string.Equals(e.Section + "/" + e.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (p == null || p.Editor == null) return false;
+        Put(p, value);
+        p.Editor.Focus();
+        body.ScrollControlIntoView(p.Editor);
+        return true;
     }
 }
