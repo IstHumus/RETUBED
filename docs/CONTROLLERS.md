@@ -17,11 +17,8 @@ Back to the [front page](../README.md).
 
 ## Valve Index
 
-- **Grabbing.** An item is held whenever your hand is closed around the controller. No squeeze is needed. Open your hand to let go.
 - **Fingers.** The fingers of your empty hand follow your own fingers one by one. This also works on Steam Frame.
 - **Powerups.** Squeeze hard to pop the powerup you're holding.
-
-Prefer the old grabbing? `RETUBED.exe -- -pcvr-index-grip hybrid` grabs on a squeeze and holds while the hand is closed. Every option is listed in [Troubleshooting](TROUBLESHOOTING.md#valve-index-and-steam-frame-grabbing-and-fingers).
 
 ## PlayStation VR2 extras (experimental)
 
